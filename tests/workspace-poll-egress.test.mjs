@@ -1,3 +1,4 @@
+import { readSnapshotPages } from '../src/snapshotTransport.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
@@ -12,7 +13,9 @@ function watcher(kind, options) {
   const originalFrom = db.from.bind(db)
   db.from = table => { const query = originalFrom(table), select = query.select; query.select = columns => { queries.push({ table, columns }); return select(columns) }; return query }
   let poll
-  const context = vm.createContext({ getSupabaseClient: () => db, WORKSPACE_ID: 'w', mergeBrandWorkspaceSnapshots, brandSnapshotSignature, window: { setInterval: fn => { poll = fn; return 1 }, clearInterval() {} } })
+  db.rpc = async () => ({ error: { code: 'PGRST202' } })
+  const readBrandSnapshotPages = async client => { const { data } = await client.from('brand_scoped_snapshots').select('brand_id,payload,updated_at').eq('workspace_id', 'w').order('brand_id'); return data }
+  const context = vm.createContext({ readSnapshotPages, readBrandSnapshotPages, getSupabaseClient: () => db, WORKSPACE_ID: 'w', mergeBrandWorkspaceSnapshots, brandSnapshotSignature, window: { setInterval: fn => { poll = fn; return 1 }, clearInterval() {} } })
   const source = readFileSync(new URL('../src/backendSync.js', import.meta.url), 'utf8')
   const start = kind === 'full' ? 'export function watchCloudWorkspace(' : 'export function watchBrandCloudWorkspaces('
   const end = kind === 'full' ? 'export async function loadBrandCloudWorkspaces(' : 'const RAW_STATUS_TO_DB'
