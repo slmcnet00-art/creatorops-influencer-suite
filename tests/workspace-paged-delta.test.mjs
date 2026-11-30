@@ -53,6 +53,7 @@ test('paged network reads reconstruct all 7135 records in order, with at most th
   const creators = Array.from({ length: 7135 }, (_, id) => ({ id }))
   let inFlight = 0, peak = 0, pages = 0
   const db = { rpc: async (name, args) => {
+    if (name === 'read_workspace_manifest') return { error: { code: 'PGRST202' } }
     if (!args.p_section) return { data: { payload: { note: 'retained', campaigns: [] }, arrays: { creators: creators.length }, updated_at: 'v1' } }
     inFlight++; peak = Math.max(peak, inFlight); pages++
     await new Promise(resolve => setTimeout(resolve, 1))
@@ -71,6 +72,7 @@ test('paged network reads reconstruct all 7135 records in order, with at most th
 test('version change during pagination discards partial data and retries from a new header', async () => {
   let headers = 0
   const db = { rpc: async (name, args) => {
+    if (name === 'read_workspace_manifest') return { error: { code: 'PGRST202' } }
     if (!args.p_section) return { data: { payload: {}, arrays: { creators: 251 }, updated_at: `v${++headers}` } }
     if (headers === 1) return { data: { status: 'conflict' } }
     return { data: { items: Array.from({ length: Math.min(250, 251 - args.p_offset) }, (_, i) => ({ id: args.p_offset + i, version: headers })) } }
@@ -82,7 +84,7 @@ test('version change during pagination discards partial data and retries from a 
 })
 
 test('missing pages fail closed and never cache a partial list as a writable baseline', async () => {
-  const db = { rpc: async (name, args) => ({ data: args.p_section ? { items: [] } : { payload: {}, arrays: { creators: 251 }, updated_at: 'v1' } }) }
+  const db = { rpc: async (name, args) => name === 'read_workspace_manifest' ? { error: { code: 'PGRST202' } } : ({ data: args.p_section ? { items: [] } : { payload: {}, arrays: { creators: 251 }, updated_at: 'v1' } }) }
   await assert.rejects(readSnapshotPages(db, 'workspace_snapshots', keys), /누락/)
   assert.equal(await saveSnapshotDelta(db, keys, { creators: [] }, 'v1'), null)
 })

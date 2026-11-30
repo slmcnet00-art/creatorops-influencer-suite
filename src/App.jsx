@@ -1,3 +1,4 @@
+import { indexedCreatorsByIds } from './creatorLookup.js'
 import { initialWorkspaceCache, persistWorkspaceCache } from './workspaceCache.js'
 import ListPagination from './ListPagination.jsx'
 import { listPage } from './listPage.js'
@@ -2413,7 +2414,7 @@ function compactAddress(value) {
 }
 
 function getCreatorsByIds(creators, ids) {
-  return ids.map((id) => creators.find((creator) => creator.id === id)).filter(Boolean)
+  return indexedCreatorsByIds(creators, ids)
 }
 
 function getCreatorPriceValue(creator = {}, campaign) {
@@ -8714,7 +8715,7 @@ function AppContent() {
     [creators, selectedCreatorGroup],
   )
   const groupListPageKey = `${activeBrand.id}:${creatorGroupBrandScope}:${creatorGroupQuery}:${creatorGroupTypeFilter}`
-  const pagedCreatorGroups = listPage(visibleCreatorGroups, groupListPage.key === groupListPageKey ? groupListPage.page : 1, 12)
+  const pagedCreatorGroups = listPage(visibleCreatorGroups, groupListPage.key === groupListPageKey ? groupListPage.page : 1, 10)
   const groupMemberPageKey = String(selectedCreatorGroup?.id || '')
   const pagedGroupMembers = listPage(selectedCreatorGroupCreators, groupMemberPage.key === groupMemberPageKey ? groupMemberPage.page : 1, 30)
   const selectedCreatorGroupPriceStats = useMemo(
@@ -19478,6 +19479,8 @@ function AppContent() {
               ))}
             </select>
           </div>
+
+          <ListPagination label="후보 그룹 상단" value={pagedCreatorGroups} onChange={page => setGroupListPage({ key: groupListPageKey, page })} />
 
           <div className="creator-group-workspace">
           <div className="creator-group-grid">

@@ -54,3 +54,21 @@ export async function prepareWorkspaceCache(key) {
 }
 
 export const initialWorkspaceCache = key => initial.get(key)
+
+// Raw cloud snapshots use a different namespace from the editable screen cache.
+// Callers must check the current user's server-side row visibility and version first.
+export async function readCloudSnapshotCache(key) {
+  try {
+    const db = await openDatabase()
+    return await new Promise((resolve, reject) => {
+      const request = db.transaction('workspaces', 'readonly').objectStore('workspaces').get(`cloud:${key}`)
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+  } catch { return undefined }
+}
+
+export function writeCloudSnapshotCache(key, row) {
+  // Cache failure must never turn a confirmed server save into a failed save.
+  return persistWorkspaceCache(`cloud:${key}`, row).catch(() => {})
+}
