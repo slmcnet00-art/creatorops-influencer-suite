@@ -1,3 +1,5 @@
+import { readSnapshotPages, saveSnapshotDelta, snapshotBaseline } from './snapshotTransport.js'
+import { brandSnapshotSignature } from './workspaceSyncGuard.js'
 import { createClient } from '@supabase/supabase-js'
 import { canReadFullWorkspace, canWriteBrandWorkspace, canWriteFullWorkspace } from './workspacePermissions'
 import { compareAndSwapSnapshot } from './snapshotConcurrency.js'
@@ -334,9 +336,10 @@ function normalizeUtmTrackingRow(log = {}, index = 0) {
   }
 }
 
-async function syncUtmTrackingRowsForWorkspace(supabase, workspace = {}) {
+async function syncUtmTrackingRowsForWorkspace(supabase, workspace = {}, previous) {
+  const before = new Map((previous?.utmTrackingLogs || []).map((log, index) => [String(log.id ?? `legacy-index:${index}`), JSON.stringify(log)]))
   const logs = Array.isArray(workspace.utmTrackingLogs) ? workspace.utmTrackingLogs : []
-  const rows = logs.map(normalizeUtmTrackingRow)
+  const rows = logs.flatMap((log, index) => before.get(String(log.id ?? `legacy-index:${index}`)) === JSON.stringify(log) ? [] : [normalizeUtmTrackingRow(log, index)])
 
   for (let index = 0; index < rows.length; index += 500) {
     const { error } = await supabase.from('utm_tracking_rows').upsert(rows.slice(index, index + 500), { onConflict: 'id' })
@@ -377,13 +380,14 @@ function normalizeSnapshotSourceType(value) {
   return allowed.has(value) ? value : 'manual'
 }
 
-async function replaceWorkspaceGeneratedRows(supabase, table, rows) {
-  const { error: deleteError } = await supabase
-    .from(table)
-    .delete()
-    .eq('workspace_id', WORKSPACE_ID)
-    .contains('metadata', { syncSource: 'workspace_snapshot' })
-  if (deleteError) throw deleteError
+async function replaceWorkspaceGeneratedRows(supabase, table, rows, creatorIds) {
+  if (!creatorIds.length) return
+  for (let index = 0; index < creatorIds.length; index += 200) {
+    const { error: deleteError } = await supabase.from(table).delete()
+      .eq('workspace_id', WORKSPACE_ID).contains('metadata', { syncSource: 'workspace_snapshot' })
+      .in('creator_id', creatorIds.slice(index, index + 200))
+    if (deleteError) throw deleteError
+  }
 
   for (let index = 0; index < rows.length; index += 500) {
     const { error } = await supabase.from(table).insert(rows.slice(index, index + 500))
@@ -391,8 +395,12 @@ async function replaceWorkspaceGeneratedRows(supabase, table, rows) {
   }
 }
 
-async function syncCreatorOperationsForWorkspace(supabase, workspace = {}) {
-  const creators = getWorkspaceCreators(workspace)
+async function syncCreatorOperationsForWorkspace(supabase, workspace = {}, previous) {
+  const old = new Map(getWorkspaceCreators(previous || {}).map(creator => [String(creator.id), JSON.stringify(creator)]))
+  const current = getWorkspaceCreators(workspace)
+  const currentIds = new Set(current.map(creator => String(creator.id)))
+  const creators = current.filter(creator => !previous || previous.activeBrandId !== workspace.activeBrandId || old.get(String(creator.id)) !== JSON.stringify(creator))
+  const changedIds = [...creators.map(creator => String(creator.id)), ...[...old.keys()].filter(id => !currentIds.has(id))]
   const contactRows = []
   const rateRows = []
   const today = new Date().toISOString().slice(0, 10)
@@ -487,8 +495,8 @@ async function syncCreatorOperationsForWorkspace(supabase, workspace = {}) {
     }
   })
 
-  await replaceWorkspaceGeneratedRows(supabase, 'creator_contact_points', contactRows)
-  await replaceWorkspaceGeneratedRows(supabase, 'creator_rates', rateRows)
+  await replaceWorkspaceGeneratedRows(supabase, 'creator_contact_points', contactRows, changedIds)
+  await replaceWorkspaceGeneratedRows(supabase, 'creator_rates', rateRows, changedIds)
 
   return {
     status: 'synced',
@@ -577,6 +585,17 @@ export async function saveContentMetricRawSnapshot(snapshot = {}) {
   return { status: 'saved' }
 }
 
+async function readBrandSnapshotPages(supabase) {
+  const { data, error } = await supabase.from('brand_scoped_snapshots').select('brand_id,updated_at').eq('workspace_id', WORKSPACE_ID).order('brand_id')
+  if (error) throw error
+  const snapshots = []
+  for (const row of data || []) {
+    const snapshot = await readSnapshotPages(supabase, 'brand_scoped_snapshots', { workspace_id: WORKSPACE_ID, brand_id: row.brand_id }, row.updated_at)
+    if (snapshot) snapshots.push({ ...snapshot, brand_id: row.brand_id })
+  }
+  return snapshots
+}
+
 export async function loadCloudWorkspace() {
   const supabase = getSupabaseClient()
   if (!supabase) {
@@ -599,19 +618,8 @@ export async function loadCloudWorkspace() {
     }
   }
 
-  const { data, error } = await supabase
-    .from('workspace_snapshots')
-    .select('workspace_id,payload,updated_at')
-    .eq('workspace_id', WORKSPACE_ID)
-    .maybeSingle()
-
-  if (error) throw error
-  const { data: snapshots, error: snapshotsError } = await supabase
-    .from('brand_scoped_snapshots')
-    .select('brand_id,payload,updated_at')
-    .eq('workspace_id', WORKSPACE_ID)
-    .order('brand_id')
-  if (snapshotsError) throw snapshotsError
+  const data = await readSnapshotPages(supabase, 'workspace_snapshots', { workspace_id: WORKSPACE_ID })
+  const snapshots = await readBrandSnapshotPages(supabase)
   return {
     status: data?.payload || snapshots?.length ? 'loaded' : 'empty',
     workspace: data?.payload || snapshots?.length ? mergeBrandWorkspaceSnapshots(data?.payload || {}, snapshots || []) : null,
@@ -638,7 +646,7 @@ export async function saveCloudWorkspace(workspace, options = {}) {
 
   const { data: current, error: currentError } = await supabase
     .from('workspace_snapshots')
-    .select('payload,updated_at')
+    .select('updated_at')
     .eq('workspace_id', WORKSPACE_ID)
     .maybeSingle()
   if (currentError) throw currentError
@@ -647,20 +655,23 @@ export async function saveCloudWorkspace(workspace, options = {}) {
   if (expectedUpdatedAt && current?.updated_at && current.updated_at !== expectedUpdatedAt) {
     return {
       status: 'conflict',
-      workspace: current.payload || null,
+      workspace: (await readSnapshotPages(supabase, 'workspace_snapshots', { workspace_id: WORKSPACE_ID }))?.payload || null,
       updatedAt: current.updated_at,
       message: 'A newer workspace version was saved from another device.',
     }
   }
 
-  const saved = await compareAndSwapSnapshot(supabase, 'workspace_snapshots', { workspace_id: WORKSPACE_ID }, workspace, expectedUpdatedAt)
+  const previous = snapshotBaseline(supabase, { workspace_id: WORKSPACE_ID }, expectedUpdatedAt)
+  let saved = await saveSnapshotDelta(supabase, { workspace_id: WORKSPACE_ID }, workspace, expectedUpdatedAt)
+  if (!saved) saved = await compareAndSwapSnapshot(supabase, 'workspace_snapshots', { workspace_id: WORKSPACE_ID }, workspace, expectedUpdatedAt)
+  if (saved.status === 'conflict' && !saved.payload) saved.payload = (await readSnapshotPages(supabase, 'workspace_snapshots', { workspace_id: WORKSPACE_ID }))?.payload ?? null
   if (saved.status === 'conflict') return { ...saved, workspace: saved.payload, message: 'A newer workspace version exists. Review your local changes before retrying.' }
   const updatedAt = saved.updatedAt
 
   let dataRoomRawSync
   let creatorOperationsSync
   try {
-    dataRoomRawSync = await syncUtmTrackingRowsForWorkspace(supabase, workspace)
+    dataRoomRawSync = await syncUtmTrackingRowsForWorkspace(supabase, workspace, previous)
   } catch (syncError) {
     dataRoomRawSync = {
       status: 'failed',
@@ -670,7 +681,7 @@ export async function saveCloudWorkspace(workspace, options = {}) {
   }
 
   try {
-    creatorOperationsSync = await syncCreatorOperationsForWorkspace(supabase, workspace)
+    creatorOperationsSync = await syncCreatorOperationsForWorkspace(supabase, workspace, previous)
   } catch (syncError) {
     creatorOperationsSync = {
       status: 'failed',
@@ -688,14 +699,23 @@ export function watchCloudWorkspace(callback, options = {}) {
   if (!supabase) return () => {}
 
   let stopped = false
+  let inFlight = false
   let lastUpdatedAt = options.after || ''
   const intervalMs = Math.max(5000, Number(options.intervalMs) || 10000)
 
   async function poll() {
+    if (stopped || inFlight) return
+    inFlight = true
+    try { await pollOnce() }
+    catch (error) { if (!stopped) callback({ status: 'error', error }) }
+    finally { inFlight = false }
+  }
+
+  async function pollOnce() {
     if (stopped) return
     const { data, error } = await supabase
       .from('workspace_snapshots')
-      .select('payload,updated_at')
+      .select('updated_at')
       .eq('workspace_id', WORKSPACE_ID)
       .maybeSingle()
     if (stopped) return
@@ -703,16 +723,16 @@ export function watchCloudWorkspace(callback, options = {}) {
       callback({ status: 'error', error })
       return
     }
-    if (data?.updated_at && data.updated_at !== lastUpdatedAt) {
-      const { data: snapshots, error: snapshotsError } = await supabase
-        .from('brand_scoped_snapshots')
-        .select('brand_id,payload,updated_at')
-        .eq('workspace_id', WORKSPACE_ID)
-        .order('brand_id')
+    if (data?.updated_at && data.updated_at !== lastUpdatedAt && data.updated_at !== options.getAcknowledgedVersion?.()) {
+      const { data: current, error: payloadError } = await readSnapshotPages(supabase, 'workspace_snapshots', { workspace_id: WORKSPACE_ID }).then(data => ({ data }), error => ({ error }))
+      if (stopped) return
+      if (payloadError) { callback({ status: 'error', error: payloadError }); return }
+      if (!current?.updated_at || current.updated_at === options.getAcknowledgedVersion?.()) return
+      const { data: snapshots, error: snapshotsError } = await readBrandSnapshotPages(supabase).then(data => ({ data }), error => ({ error }))
       if (stopped) return
       if (snapshotsError) { callback({ status: 'error', error: snapshotsError }); return }
-      lastUpdatedAt = data.updated_at
-      callback({ status: 'updated', workspace: mergeBrandWorkspaceSnapshots(data.payload || {}, snapshots || []), updatedAt: data.updated_at })
+      lastUpdatedAt = current.updated_at
+      callback({ status: 'updated', workspace: mergeBrandWorkspaceSnapshots(current.payload || {}, snapshots || []), updatedAt: current.updated_at })
     }
   }
 
@@ -735,14 +755,9 @@ export async function loadBrandCloudWorkspaces() {
     return { status: 'forbidden', snapshots: [], message: 'This account has no workspace access.' }
   }
 
-  const { data, error } = await supabase
-    .from('brand_scoped_snapshots')
-    .select('brand_id,payload,updated_at')
-    .eq('workspace_id', WORKSPACE_ID)
-    .order('brand_id')
-  if (error) throw error
+  const data = await readBrandSnapshotPages(supabase)
+  return { status: data.length ? 'loaded' : 'empty', snapshots: data }
 
-  return { status: data?.length ? 'loaded' : 'empty', snapshots: data || [] }
 }
 
 export async function saveBrandCloudWorkspace(brandId, payload, options = {}) {
@@ -763,7 +778,7 @@ export async function saveBrandCloudWorkspace(brandId, payload, options = {}) {
 
   const { data: current, error: currentError } = await supabase
     .from('brand_scoped_snapshots')
-    .select('payload,updated_at')
+    .select('updated_at')
     .eq('workspace_id', WORKSPACE_ID)
     .eq('brand_id', brandId)
     .maybeSingle()
@@ -773,13 +788,15 @@ export async function saveBrandCloudWorkspace(brandId, payload, options = {}) {
   if (expectedUpdatedAt && current?.updated_at && current.updated_at !== expectedUpdatedAt) {
     return {
       status: 'conflict',
-      payload: current.payload || null,
+      payload: (await readSnapshotPages(supabase, 'brand_scoped_snapshots', { workspace_id: WORKSPACE_ID, brand_id: brandId }))?.payload || null,
       updatedAt: current.updated_at,
       message: 'A newer brand version was saved from another device.',
     }
   }
 
-  const saved = await compareAndSwapSnapshot(supabase, 'brand_scoped_snapshots', { workspace_id: WORKSPACE_ID, brand_id: brandId }, payload, expectedUpdatedAt)
+  let saved = await saveSnapshotDelta(supabase, { workspace_id: WORKSPACE_ID, brand_id: brandId }, payload, expectedUpdatedAt)
+  if (!saved) saved = await compareAndSwapSnapshot(supabase, 'brand_scoped_snapshots', { workspace_id: WORKSPACE_ID, brand_id: brandId }, payload, expectedUpdatedAt)
+  if (saved.status === 'conflict' && !saved.payload) saved.payload = (await readSnapshotPages(supabase, 'brand_scoped_snapshots', { workspace_id: WORKSPACE_ID, brand_id: brandId }))?.payload ?? null
   return { ...saved, brandId }
 }
 
@@ -788,14 +805,23 @@ export function watchBrandCloudWorkspaces(callback, options = {}) {
   if (!supabase) return () => {}
 
   let stopped = false
+  let inFlight = false
   let lastVersion = options.after || ''
   const intervalMs = Math.max(5000, Number(options.intervalMs) || 10000)
 
   async function poll() {
+    if (stopped || inFlight) return
+    inFlight = true
+    try { await pollOnce() }
+    catch (error) { if (!stopped) callback({ status: 'error', error }) }
+    finally { inFlight = false }
+  }
+
+  async function pollOnce() {
     if (stopped) return
     const { data, error } = await supabase
       .from('brand_scoped_snapshots')
-      .select('brand_id,payload,updated_at')
+      .select('brand_id,updated_at')
       .eq('workspace_id', WORKSPACE_ID)
       .order('brand_id')
     if (stopped) return
@@ -805,10 +831,16 @@ export function watchBrandCloudWorkspaces(callback, options = {}) {
     }
 
     const snapshots = data || []
-    const version = snapshots.map((item) => `${item.brand_id}:${item.updated_at}`).join('|')
+    const version = brandSnapshotSignature(Object.fromEntries(snapshots.map((item) => [String(item.brand_id), item.updated_at])))
+    if (version === options.getAcknowledgedVersion?.()) { lastVersion = version; return }
     if (version && version !== lastVersion) {
-      lastVersion = version
-      callback({ status: 'updated', snapshots, version })
+      const { data: payloads, error: payloadError } = await readBrandSnapshotPages(supabase).then(data => ({ data }), error => ({ error }))
+      if (stopped) return
+      if (payloadError) { callback({ status: 'error', error: payloadError }); return }
+      const freshVersion = brandSnapshotSignature(Object.fromEntries((payloads || []).map(item => [String(item.brand_id), item.updated_at])))
+      lastVersion = freshVersion
+      if (freshVersion === options.getAcknowledgedVersion?.()) return
+      callback({ status: 'updated', snapshots: payloads || [], version: freshVersion })
     }
   }
 

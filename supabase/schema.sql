@@ -409,6 +409,10 @@ create table if not exists public.job_runs (
   finished_at timestamptz
 );
 
+create unique index if not exists outreach_one_running_job_per_workspace
+  on public.job_runs(workspace_id)
+  where job_name = 'outreach-gmail-batch' and status = 'running';
+
 create table if not exists public.raw_data_sources (
   id text primary key,
   workspace_id text references public.workspaces(id) on delete cascade,
@@ -846,8 +850,14 @@ create policy "Members read self or admins read workspace members"
 
 create policy "Owners and admins manage workspace members"
   on public.workspace_members for all to authenticated
-  using (public.is_workspace_member(workspace_id, array['Owner', 'Admin']))
-  with check (public.is_workspace_member(workspace_id, array['Owner', 'Admin']));
+  using (
+    public.is_workspace_member(workspace_id, array['Owner'])
+    or (role <> 'Owner' and public.is_workspace_member(workspace_id, array['Admin']))
+  )
+  with check (
+    public.is_workspace_member(workspace_id, array['Owner'])
+    or (role <> 'Owner' and public.is_workspace_member(workspace_id, array['Admin']))
+  );
 
 create policy "Members read own or admins read brand memberships"
   on public.brand_memberships for select to authenticated
@@ -890,12 +900,9 @@ create policy "Members can manage own provider connections"
 
 create policy "Members can read outreach messages"
   on public.outreach_messages for select to authenticated
-  using (public.is_workspace_member(workspace_id));
+  using (public.is_workspace_member(workspace_id, array['Owner', 'Admin', 'Manager', 'Marketer']));
 
-create policy "Members can write outreach messages"
-  on public.outreach_messages for all to authenticated
-  using (public.is_workspace_member(workspace_id))
-  with check (public.is_workspace_member(workspace_id));
+-- Authenticated clients never write outreach delivery or suppression records.
 
 create policy "Members can read content tracking"
   on public.content_tracking for select to authenticated
@@ -928,56 +935,101 @@ alter table public.metric_definition_versions enable row level security;
 drop policy if exists "Members can manage creator profile snapshots" on public.creator_profile_snapshots;
 create policy "Members can manage creator profile snapshots"
   on public.creator_profile_snapshots for all to authenticated
-  using (public.is_workspace_member(workspace_id))
-  with check (public.is_workspace_member(workspace_id));
+  using (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']))
+  with check (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']));
+
+drop policy if exists "Brand members can read creator profile snapshots" on public.creator_profile_snapshots;
+create policy "Brand members can read creator profile snapshots"
+  on public.creator_profile_snapshots for select to authenticated
+  using (public.has_brand_access(workspace_id, brand_id));
 
 drop policy if exists "Members can manage content metric snapshots" on public.content_metric_snapshots;
 create policy "Members can manage content metric snapshots"
   on public.content_metric_snapshots for all to authenticated
-  using (public.is_workspace_member(workspace_id))
-  with check (public.is_workspace_member(workspace_id));
+  using (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']))
+  with check (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']));
+
+drop policy if exists "Brand members can read content metric snapshots" on public.content_metric_snapshots;
+create policy "Brand members can read content metric snapshots"
+  on public.content_metric_snapshots for select to authenticated
+  using (public.has_brand_access(workspace_id, brand_id));
 
 drop policy if exists "Members can manage audience demographic snapshots" on public.audience_demographic_snapshots;
 create policy "Members can manage audience demographic snapshots"
   on public.audience_demographic_snapshots for all to authenticated
-  using (public.is_workspace_member(workspace_id))
-  with check (public.is_workspace_member(workspace_id));
+  using (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']))
+  with check (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']));
+
+drop policy if exists "Brand members can read audience demographic snapshots" on public.audience_demographic_snapshots;
+create policy "Brand members can read audience demographic snapshots"
+  on public.audience_demographic_snapshots for select to authenticated
+  using (public.has_brand_access(workspace_id, brand_id));
 
 drop policy if exists "Members can manage creator contact points" on public.creator_contact_points;
 create policy "Members can manage creator contact points"
   on public.creator_contact_points for all to authenticated
-  using (public.is_workspace_member(workspace_id))
-  with check (public.is_workspace_member(workspace_id));
+  using (public.is_workspace_member(workspace_id, array['Owner', 'Admin']))
+  with check (public.is_workspace_member(workspace_id, array['Owner', 'Admin']));
+
+drop policy if exists "Brand members can read creator contact points" on public.creator_contact_points;
+create policy "Brand members can read creator contact points"
+  on public.creator_contact_points for select to authenticated
+  using (public.has_brand_access(workspace_id, brand_id));
 
 drop policy if exists "Members can manage creator rates" on public.creator_rates;
 create policy "Members can manage creator rates"
   on public.creator_rates for all to authenticated
-  using (public.is_workspace_member(workspace_id))
-  with check (public.is_workspace_member(workspace_id));
+  using (public.is_workspace_member(workspace_id, array['Owner', 'Admin']))
+  with check (public.is_workspace_member(workspace_id, array['Owner', 'Admin']));
+
+drop policy if exists "Brand members can read creator rates" on public.creator_rates;
+create policy "Brand members can read creator rates"
+  on public.creator_rates for select to authenticated
+  using (public.has_brand_access(workspace_id, brand_id));
 
 drop policy if exists "Members can manage brand mention evidence" on public.brand_mention_evidence;
 create policy "Members can manage brand mention evidence"
   on public.brand_mention_evidence for all to authenticated
-  using (public.is_workspace_member(workspace_id))
-  with check (public.is_workspace_member(workspace_id));
+  using (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']))
+  with check (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']));
+
+drop policy if exists "Brand members can read brand mention evidence" on public.brand_mention_evidence;
+create policy "Brand members can read brand mention evidence"
+  on public.brand_mention_evidence for select to authenticated
+  using (public.has_brand_access(workspace_id, brand_id));
 
 drop policy if exists "Members can manage ad disclosure evidence" on public.ad_disclosure_evidence;
 create policy "Members can manage ad disclosure evidence"
   on public.ad_disclosure_evidence for all to authenticated
-  using (public.is_workspace_member(workspace_id))
-  with check (public.is_workspace_member(workspace_id));
+  using (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']))
+  with check (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']));
+
+drop policy if exists "Brand members can read ad disclosure evidence" on public.ad_disclosure_evidence;
+create policy "Brand members can read ad disclosure evidence"
+  on public.ad_disclosure_evidence for select to authenticated
+  using (public.has_brand_access(workspace_id, brand_id));
 
 drop policy if exists "Members can manage creator quality signals" on public.creator_quality_signals;
 create policy "Members can manage creator quality signals"
   on public.creator_quality_signals for all to authenticated
-  using (public.is_workspace_member(workspace_id))
-  with check (public.is_workspace_member(workspace_id));
+  using (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']))
+  with check (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']));
+
+drop policy if exists "Brand members can read creator quality signals" on public.creator_quality_signals;
+create policy "Brand members can read creator quality signals"
+  on public.creator_quality_signals for select to authenticated
+  using (public.has_brand_access(workspace_id, brand_id));
 
 drop policy if exists "Members can manage related content edges" on public.related_content_edges;
 create policy "Members can manage related content edges"
   on public.related_content_edges for all to authenticated
-  using (public.is_workspace_member(workspace_id))
-  with check (public.is_workspace_member(workspace_id));
+  using (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']))
+  with check (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']));
+
+drop policy if exists "Brand members can read related content edges" on public.related_content_edges;
+create policy "Brand members can read related content edges"
+  on public.related_content_edges for select to authenticated
+  using (public.has_brand_access(workspace_id, brand_id));
 
 drop policy if exists "Members can read metric definition versions" on public.metric_definition_versions;
 create policy "Members can read metric definition versions"
@@ -987,8 +1039,8 @@ create policy "Members can read metric definition versions"
 drop policy if exists "Owners and managers can manage metric definition versions" on public.metric_definition_versions;
 create policy "Owners and managers can manage metric definition versions"
   on public.metric_definition_versions for all to authenticated
-  using (workspace_id is null or public.is_workspace_member(workspace_id, array['Owner', 'Admin', 'Manager']))
-  with check (workspace_id is null or public.is_workspace_member(workspace_id, array['Owner', 'Admin', 'Manager']));
+  using (workspace_id is not null and public.is_workspace_member(workspace_id, array['Owner', 'Admin', 'Manager']))
+  with check (workspace_id is not null and public.is_workspace_member(workspace_id, array['Owner', 'Admin', 'Manager']));
 
 create policy "Owners and admins read audit logs"
   on public.audit_logs for select to authenticated
@@ -1008,8 +1060,8 @@ create policy "Members can read raw data sources"
 
 create policy "Owners and managers can manage raw data sources"
   on public.raw_data_sources for all to authenticated
-  using (workspace_id is null or public.is_workspace_member(workspace_id, array['Owner', 'Admin', 'Manager']))
-  with check (workspace_id is null or public.is_workspace_member(workspace_id, array['Owner', 'Admin', 'Manager']));
+  using (workspace_id is not null and public.is_workspace_member(workspace_id, array['Owner', 'Admin', 'Manager']))
+  with check (workspace_id is not null and public.is_workspace_member(workspace_id, array['Owner', 'Admin', 'Manager']));
 
 create policy "Members can read metric definitions"
   on public.metric_definitions for select to authenticated
@@ -1017,8 +1069,8 @@ create policy "Members can read metric definitions"
 
 create policy "Owners and managers can manage metric definitions"
   on public.metric_definitions for all to authenticated
-  using (workspace_id is null or public.is_workspace_member(workspace_id, array['Owner', 'Admin', 'Manager']))
-  with check (workspace_id is null or public.is_workspace_member(workspace_id, array['Owner', 'Admin', 'Manager']));
+  using (workspace_id is not null and public.is_workspace_member(workspace_id, array['Owner', 'Admin', 'Manager']))
+  with check (workspace_id is not null and public.is_workspace_member(workspace_id, array['Owner', 'Admin', 'Manager']));
 
 create policy "Members can read external report imports"
   on public.external_report_imports for select to authenticated
@@ -1048,12 +1100,12 @@ create policy "Members can write external search events"
 
 create policy "Members can read UTM tracking rows"
   on public.utm_tracking_rows for select to authenticated
-  using (public.is_workspace_member(workspace_id));
+  using (public.has_brand_access(workspace_id, brand_id));
 
 create policy "Members can write UTM tracking rows"
   on public.utm_tracking_rows for all to authenticated
-  using (public.is_workspace_member(workspace_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']))
-  with check (public.is_workspace_member(workspace_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']));
+  using (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']))
+  with check (public.has_brand_access(workspace_id, brand_id, array['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst']));
 
 create policy "Members can read content experiments"
   on public.content_experiments for select to authenticated
@@ -1163,3 +1215,140 @@ alter default privileges in schema public
   grant all privileges on sequences to service_role;
 alter default privileges in schema public
   grant execute on functions to service_role;
+
+-- Preserve existing canonical snapshots, row-level policies and legacy writers.
+begin;
+
+create or replace function public.apply_workspace_delta(p_payload jsonb, p_delta jsonb)
+returns jsonb language plpgsql immutable set search_path = public as $$
+declare
+  result jsonb := p_payload;
+  field text;
+  change jsonb;
+  items jsonb;
+begin
+  if jsonb_typeof(p_delta) <> 'object' then raise exception 'Invalid delta'; end if;
+  for field in select jsonb_array_elements_text(coalesce(p_delta->'remove', '[]')) loop
+    result := result - field;
+  end loop;
+  result := result || coalesce(p_delta->'set', '{}');
+  for field, change in select * from jsonb_each(coalesce(p_delta->'arrays', '{}')) loop
+    if jsonb_typeof(result->field) <> 'array' then raise exception 'Invalid array section'; end if;
+    -- Preserve unchanged records and their order. IDs are compared as text (legacy numeric IDs included).
+    select coalesce(jsonb_agg(item order by position), '[]') into items
+    from jsonb_array_elements(result->field) with ordinality as old(item, position)
+    where not exists (select 1 from jsonb_array_elements_text(coalesce(change->'remove', '[]')) as removed(id) where id = item->>'id')
+      and not exists (select 1 from jsonb_array_elements(coalesce(change->'upsert', '[]')) as added(value) where value->>'id' = item->>'id');
+    items := items || coalesce(change->'upsert', '[]');
+    if change ? 'order' then
+      select coalesce(jsonb_agg(item order by requested.position), '[]') into items
+      from jsonb_array_elements_text(change->'order') with ordinality requested(id, position)
+      join jsonb_array_elements(items) existing(item) on item->>'id' = requested.id;
+    else
+      -- An update alone must not move the modified item to the end.
+      select coalesce(jsonb_agg(coalesce(replacement.item, old.item) order by old.position), '[]') into items
+      from jsonb_array_elements(result->field) with ordinality old(item, position)
+      left join lateral (select value as item from jsonb_array_elements(coalesce(change->'upsert', '[]')) where value->>'id' = old.item->>'id') replacement on true;
+    end if;
+    result := jsonb_set(result, array[field], items);
+  end loop;
+  return result;
+end $$;
+
+create or replace function public.read_workspace_page(
+  p_workspace_id text, p_brand_id text default null, p_section text default null,
+  p_offset integer default 0, p_limit integer default 250, p_expected timestamptz default null
+) returns jsonb language plpgsql security invoker set search_path = public as $$
+declare doc jsonb; version timestamptz; result jsonb; counts jsonb;
+begin
+  if p_brand_id is null then
+    select payload, updated_at into doc, version from public.workspace_snapshots where workspace_id = p_workspace_id;
+  else
+    select payload, updated_at into doc, version from public.brand_scoped_snapshots where workspace_id = p_workspace_id and brand_id = p_brand_id;
+  end if;
+  if not found then return null; end if;
+  if p_expected is not null and version <> p_expected then return jsonb_build_object('status','conflict','updated_at',version); end if;
+  if p_section is null then
+    -- Small sections travel with the header; large lists use bounded requests.
+    select coalesce(jsonb_object_agg(key,value), '{}') into result from jsonb_each(doc)
+      where case when jsonb_typeof(value) = 'array' then jsonb_array_length(value) <= 250 else true end;
+    select coalesce(jsonb_object_agg(key,jsonb_array_length(value)), '{}') into counts from jsonb_each(doc)
+      where case when jsonb_typeof(value) = 'array' then jsonb_array_length(value) > 250 else false end;
+    return jsonb_build_object('payload',result,'arrays',counts,'updated_at',version);
+  end if;
+  if p_offset < 0 or p_limit < 1 or p_limit > 250 then raise exception 'Invalid page size'; end if;
+  if jsonb_typeof(doc->p_section) is distinct from 'array' then raise exception 'Unknown list'; end if;
+  select coalesce(jsonb_agg(value order by position), '[]') into result
+    from jsonb_array_elements(doc->p_section) with ordinality list(value,position)
+    where position > p_offset and position <= p_offset + p_limit;
+  return jsonb_build_object('items',result,'updated_at',version);
+end $$;
+
+create or replace function public.patch_workspace_snapshot(
+  p_workspace_id text, p_brand_id text, p_expected timestamptz, p_delta jsonb
+) returns jsonb language plpgsql security invoker set search_path = public as $$
+declare doc jsonb; version timestamptz; next_version timestamptz;
+begin
+  if p_expected is null then raise exception 'Expected version required'; end if;
+  if p_brand_id is null then
+    select payload, updated_at into doc, version from public.workspace_snapshots where workspace_id = p_workspace_id for update;
+  else
+    select payload, updated_at into doc, version from public.brand_scoped_snapshots where workspace_id = p_workspace_id and brand_id = p_brand_id for update;
+  end if;
+  if not found or version <> p_expected then return jsonb_build_object('status','conflict','updated_at',version); end if;
+  doc := public.apply_workspace_delta(doc, p_delta);
+  next_version := greatest(clock_timestamp(), version + interval '1 microsecond');
+  if p_brand_id is null then
+    update public.workspace_snapshots set payload = doc, updated_at = next_version where workspace_id = p_workspace_id;
+  else
+    update public.brand_scoped_snapshots set payload = doc, updated_at = next_version where workspace_id = p_workspace_id and brand_id = p_brand_id;
+  end if;
+  if not found then raise exception 'Snapshot write not permitted' using errcode = '42501'; end if;
+  return jsonb_build_object('status','saved','updated_at',next_version);
+end $$;
+
+revoke all on function public.apply_workspace_delta(jsonb,jsonb) from public, anon;
+revoke all on function public.read_workspace_page(text,text,text,integer,integer,timestamptz) from public, anon;
+revoke all on function public.patch_workspace_snapshot(text,text,timestamptz,jsonb) from public, anon;
+grant execute on function public.apply_workspace_delta(jsonb,jsonb) to authenticated, service_role;
+grant execute on function public.read_workspace_page(text,text,text,integer,integer,timestamptz) to authenticated, service_role;
+grant execute on function public.patch_workspace_snapshot(text,text,timestamptz,jsonb) to authenticated, service_role;
+
+commit;
+
+begin;
+
+-- Hashes are change detectors, not authorization tokens. Every read still uses RLS.
+create or replace function public.read_workspace_manifest(
+  p_workspace_id text, p_brand_id text default null, p_known jsonb default '{}'::jsonb
+) returns jsonb language plpgsql security invoker set search_path = public as $$
+declare
+  doc jsonb; version timestamptz; field text; value jsonb; digest text;
+  changes jsonb := '{}'; hashes jsonb := '{}'; lists jsonb := '{}'; chunks jsonb;
+begin
+  if p_brand_id is null then
+    select payload, updated_at into doc, version from public.workspace_snapshots where workspace_id = p_workspace_id;
+  else
+    select payload, updated_at into doc, version from public.brand_scoped_snapshots where workspace_id = p_workspace_id and brand_id = p_brand_id;
+  end if;
+  if not found then return null; end if;
+  for field, value in select * from jsonb_each(doc) loop
+    digest := md5(value::text);
+    hashes := hashes || jsonb_build_object(field,digest);
+    if (case when jsonb_typeof(value) = 'array' then jsonb_array_length(value) > 250 else false end) then
+      select coalesce(jsonb_agg(page_hash order by page), '[]') into chunks from (
+        select (position - 1) / 250 as page, md5(jsonb_agg(item order by position)::text) as page_hash
+        from jsonb_array_elements(value) with ordinality entries(item,position)
+        group by (position - 1) / 250
+      ) pages;
+      lists := lists || jsonb_build_object(field,jsonb_build_object('count',jsonb_array_length(value),'pages',chunks));
+    elsif p_known->>field is distinct from digest then
+      changes := changes || jsonb_build_object(field,value);
+    end if;
+  end loop;
+  return jsonb_build_object('payload',changes,'hashes',hashes,'lists',lists,'updated_at',version);
+end $$;
+
+revoke all on function public.read_workspace_manifest(text,text,jsonb) from public, anon;
+grant execute on function public.read_workspace_manifest(text,text,jsonb) to authenticated, service_role;
+commit;
