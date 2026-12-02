@@ -19480,8 +19480,6 @@ function AppContent() {
             </select>
           </div>
 
-          <ListPagination label="후보 그룹 상단" value={pagedCreatorGroups} onChange={page => setGroupListPage({ key: groupListPageKey, page })} />
-
           <div className="creator-group-workspace">
           <div className="creator-group-grid">
             {visibleCreatorGroups.length === 0 ? (
