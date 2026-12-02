@@ -1,6 +1,7 @@
 import { readCloudSnapshotCache, writeCloudSnapshotCache } from './workspaceCache.js'
 // Keep wire snapshots separate from the merged screen state. Never diff a partial page.
 const baselines = new WeakMap()
+const pendingReads = new WeakMap()
 const legacyClients = new WeakSet()
 const PAGE_SIZE = 250
 const identity = keys => JSON.stringify([keys.workspace_id, keys.brand_id ?? null])
@@ -105,7 +106,19 @@ async function readChangedPages(client, keys, previous) {
   throw new Error('다른 기기에서 목록이 변경되고 있습니다. 잠시 후 다시 불러와 주세요.')
 }
 
-export async function readSnapshotPages(client, table, keys, knownVersion) {
+export function readSnapshotPages(client, table, keys, knownVersion) {
+  let pending = pendingReads.get(client)
+  if (!pending) { pending = new Map(); pendingReads.set(client, pending) }
+  const key = JSON.stringify([table, keys.workspace_id, keys.brand_id ?? null, knownVersion ?? null])
+  if (pending.has(key)) return pending.get(key)
+  const job = readSnapshotPagesOnce(client, table, keys, knownVersion).finally(() => {
+    if (pending.get(key) === job) pending.delete(key)
+  })
+  pending.set(key, job)
+  return job
+}
+
+async function readSnapshotPagesOnce(client, table, keys, knownVersion) {
   const cached = snapshotBaseline(client, keys, knownVersion)
   if (cached) return { payload: cached, updated_at: knownVersion }
   const cacheKey = await cloudCacheKey(client, keys)

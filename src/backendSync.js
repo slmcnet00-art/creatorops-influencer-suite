@@ -699,10 +699,19 @@ export function watchCloudWorkspace(callback, options = {}) {
   if (!supabase) return () => {}
 
   let stopped = false
+  let inFlight = false
   let lastUpdatedAt = options.after || ''
   const intervalMs = Math.max(5000, Number(options.intervalMs) || 10000)
 
   async function poll() {
+    if (stopped || inFlight) return
+    inFlight = true
+    try { await pollOnce() }
+    catch (error) { if (!stopped) callback({ status: 'error', error }) }
+    finally { inFlight = false }
+  }
+
+  async function pollOnce() {
     if (stopped) return
     const { data, error } = await supabase
       .from('workspace_snapshots')
@@ -796,10 +805,19 @@ export function watchBrandCloudWorkspaces(callback, options = {}) {
   if (!supabase) return () => {}
 
   let stopped = false
+  let inFlight = false
   let lastVersion = options.after || ''
   const intervalMs = Math.max(5000, Number(options.intervalMs) || 10000)
 
   async function poll() {
+    if (stopped || inFlight) return
+    inFlight = true
+    try { await pollOnce() }
+    catch (error) { if (!stopped) callback({ status: 'error', error }) }
+    finally { inFlight = false }
+  }
+
+  async function pollOnce() {
     if (stopped) return
     const { data, error } = await supabase
       .from('brand_scoped_snapshots')
