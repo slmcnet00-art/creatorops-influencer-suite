@@ -12,7 +12,11 @@ export function createDecisionMemory({ getClient, workspaceId, env = process.env
     await updateSettings(getClient(), workspaceId, settings => {
       const memory = decode(settings)
       if (!Number.isInteger(revision) || memory.revision !== revision) throw apiError(409, '다른 관리자가 변경했습니다. 새로고침 후 다시 시도하세요.')
-      fn(memory); memory.revision++; result = memory
+      const companyRevision = memory.companyRevision ?? memory.revision
+      const changesCompanyMemory = fn(memory) !== false
+      memory.revision++
+      memory.companyRevision = companyRevision + Number(changesCompanyMemory)
+      result = memory
       return { ...settings, decisionMemoryVault: seal(memory, env) }
     })
     return result
@@ -21,7 +25,8 @@ export function createDecisionMemory({ getClient, workspaceId, env = process.env
     const memory = await read()
     const rules = memory.cases.filter(c => !c.osSource && c.state === 'approved' && c.featureKey === featureKey)
     if (rules.length > 20) throw apiError(409, '기능별 승인 원칙은 최대 20개입니다. 오래된 원칙을 중지하세요.')
-    return { revision: memory.revision, rules: rules.map(c => ({ caseId: c.id, version: c.version, topic: c.topic, principle: c.principle })) }
+    return { revision: memory.companyRevision ?? memory.revision,
+      rules: rules.map(c => ({ caseId: c.id, version: c.version, topic: c.topic, principle: c.principle })) }
   }
   async function receiveOsCandidate(envelope) {
     const id = 'case-' + envelope.exportId
@@ -40,6 +45,7 @@ export function createDecisionMemory({ getClient, workspaceId, env = process.env
         judgment: envelope.rationale, principle: envelope.candidate, runId: null, state: 'pending', version: 1,
         osSource: { envelope, fingerprint }, createdAt: now, createdBy: 'miping-os',
         history: [{ action: 'received', at: now, by: 'miping-os' }] })
+      memory.companyRevision ??= memory.revision
       memory.revision++
       return { ...settings, decisionMemoryVault: seal(memory, env) }
     })
@@ -103,6 +109,7 @@ export function createDecisionMemory({ getClient, workspaceId, env = process.env
           if (action === 'reject' && c.state !== 'pending') throw apiError(409, '검토 대기 사례만 반려할 수 있습니다.')
           c.state = { approve: 'approved', reject: 'rejected', retire: 'retired', confirm: 'confirmed' }[action]
           c.version++; c.history.push({ action, at: new Date().toISOString(), by: req.adminUser.id })
+          return !c.osSource
         })
         await audit({ action: `decision-memory.${action}`, actorId: req.adminUser.id, targetType: 'decision-case', targetId: req.params.id }).catch(() => {})
         res.json({ data: result })
@@ -111,7 +118,8 @@ export function createDecisionMemory({ getClient, workspaceId, env = process.env
   }
   async function observe() {
     const memory = await read()
-    return { revision: memory.revision, states: memory.cases.filter(c => !c.osSource && c.featureKey !== 'outreach-message').map(c => ({
+    return { revision: memory.companyRevision ?? memory.revision,
+      states: memory.cases.filter(c => !c.osSource && c.featureKey !== 'outreach-message').map(c => ({
       id: c.id, version: c.version, status: { approved: 'approved', retired: 'revoked', pending: 'pending', rejected: 'rejected' }[c.state] || 'unknown',
     })) }
   }

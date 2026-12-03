@@ -69,6 +69,6 @@ test('receives one scoped case, confirms against its OS source, and excludes it 
   const data = (await response.json()).data
   assert.equal(data.cases.length, 1)
   assert.equal(data.cases[0].state, 'confirmed')
-  assert.deepEqual((await memory.retrieve(record.featureKey)).rules, [])
-  assert.deepEqual((await memory.observe()).states, [])
+  assert.deepEqual(await memory.retrieve(record.featureKey), { revision: 0, rules: [] })
+  assert.deepEqual(await memory.observe(), { revision: 0, states: [] })
 })
