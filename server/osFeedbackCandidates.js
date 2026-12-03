@@ -12,12 +12,16 @@ const outcomes = new Set(['accepted', 'rejected', 'needs_revision'])
 const fields = ['schemaVersion', 'sourceSystem', 'exportId', 'projectId', 'caseId', 'caseVersion',
   'principleVersion', 'artifactVersion', 'module', 'osRunId', 'brandId', 'productId', 'market',
   'channel', 'featureKey', 'sourceSha256', 'outcome', 'title', 'candidate', 'rationale']
-const privateText = /https?:\/\/|www\.|data:|file:|\b(?:sk-|ghp_|github_pat_|Bearer\s)|(?:api.?key|password|비밀번호|authorization|secret|token)\s*[:=]|[\w.+-]+@[\w.-]+\.[a-z]{2,}|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/i
+const privateText = /https?:\/\/|www\.|data:|file:|\b(?:sk-|ghp_|github_pat_|Bearer\s)|(?:api.?key|password|비밀번호|authorization|secret|token)\s*[:=]|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i
 
 export const candidateHash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const matches = (value, pattern) => typeof value === 'string' && pattern.test(value)
+const containsUnexpectedControl = value => [...value].some(character => {
+  const code = character.charCodeAt(0)
+  return code === 127 || (code < 32 && !'\t\n\r'.includes(character))
+})
 const wording = (value, min, max) => typeof value === 'string' && value.trim() === value &&
-  value.length >= min && value.length <= max && !privateText.test(value)
+  value.length >= min && value.length <= max && !privateText.test(value) && !containsUnexpectedControl(value)
 
 function credential(env, suffix, alternate) {
   const value = String(env['CREATOROPS_OS_FEEDBACK_' + suffix] ?? '').trim()

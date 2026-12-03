@@ -48,6 +48,7 @@ test('receives one scoped case, confirms against its OS source, and excludes it 
   assert.equal((await intake(record, env.CREATOROPS_OS_FEEDBACK_VERIFY_TOKEN)).status, 401)
   assert.equal((await intake({ ...record, projectId: 'other-project' })).status, 403)
   assert.equal((await intake({ ...record, candidate: '가이드 https://example.test/private' })).status, 422)
+  assert.equal((await intake({ ...record, candidate: '후보\u0007근거' })).status, 422)
   assert.equal((await intake({ ...record, candidate: 'a'.repeat(12500) })).status, 413)
   const first = await intake(record)
   assert.equal(first.status, 200)
