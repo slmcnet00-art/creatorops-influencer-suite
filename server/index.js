@@ -23,6 +23,7 @@ import { createDecisionMemory } from './decisionMemory.js'
 import { config as loadEnv } from 'dotenv'
 import {registerOsLearningBridge,learningFeatures} from './osLearningBridge.js'
 import {registerOsObservations} from './osObservations.js'
+import {registerOsFeedbackCandidates, registerOsFeedbackPrinciples, osFeedbackSourceVerifier} from './osFeedbackCandidates.js'
 import {isOsDiscoveryRead} from './osDiscoveryAccess.js'
 import { createCompanyOs } from './companyOs.js'
 import { createLlmOps } from './llmOps.js'
@@ -140,6 +141,7 @@ app.use(cors({
     callback(new Error(`Origin not allowed: ${origin}`))
   },
 }))
+registerOsFeedbackCandidates(app, { receive: candidate => decisionMemory.receiveOsCandidate(candidate) })
 app.use(express.json({ limit: '5mb' }))
 const PROTECTED_API_PATHS = ['/youtube/channel', '/discovery/youtube/search', '/discovery/google-profiles/search', '/references/search', '/ai/outreach-message', '/ai/content-guide', '/ai/campaign-strategy', '/ai/recommendations/enrich', '/public/profile-snapshot', '/tracking/refresh', '/creators/profile-image']
 app.use(PROTECTED_API_PATHS, requireWorkspaceAccess)
@@ -159,8 +161,10 @@ osWebhooks.register(app, companyOs.access)
 osWebhooks.start()
 const youtubeUsage = createYouTubeUsage({ getClient: getSupabaseAdminClient, workspaceId: WORKSPACE_ID })
 youtubeUsage.register(app, requireAdminWorkspaceAccess)
-const decisionMemory = createDecisionMemory({ getClient: getSupabaseAdminClient, workspaceId: WORKSPACE_ID, audit: safeWriteAuditLog })
+const decisionMemory = createDecisionMemory({ getClient: getSupabaseAdminClient, workspaceId: WORKSPACE_ID,
+  audit: safeWriteAuditLog, verifyOsCandidate: osFeedbackSourceVerifier() })
 decisionMemory.register(app, requireAdminWorkspaceAccess)
+registerOsFeedbackPrinciples(app, { retrieve: decisionMemory.retrieveScoped })
 registerOsObservations(app,{getClient:getSupabaseAdminClient,workspaceId:WORKSPACE_ID,observePrinciples:decisionMemory.observe})
 const llmOps = createLlmOps({ retrieveMemory: decisionMemory.retrieve, getClient: getSupabaseAdminClient, workspaceId: WORKSPACE_ID, publish: osWebhooks.publish, audit: safeWriteAuditLog,
   validateOutput(feature, text) {
