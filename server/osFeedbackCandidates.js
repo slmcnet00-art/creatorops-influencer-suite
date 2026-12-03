@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import express from 'express'
 import { apiError, matchesSecret } from './integrationStore.js'
+import { learningFeatures } from './osLearningBridge.js'
 
 const source = 'https://miping-os-pilot.onrender.com/api/integrations/creatorops/feedback-source-approvals'
 const endpoint = '/os-bridge/v1/feedback-candidates'
@@ -23,10 +24,11 @@ const containsUnexpectedControl = value => [...value].some(character => {
 const wording = (value, min, max) => typeof value === 'string' && value.trim() === value &&
   value.length >= min && value.length <= max && !privateText.test(value) && !containsUnexpectedControl(value)
 
-function credential(env, suffix, alternate) {
+function credential(env, suffix) {
   const value = String(env['CREATOROPS_OS_FEEDBACK_' + suffix] ?? '').trim()
-  const excluded = ['CREATOROPS_OS_FEEDBACK_' + alternate, 'CREATOROPS_OS_TOKEN',
-    'CREATOROPS_DISCOVERY_READ_TOKEN', 'CREATOROPS_OBSERVATION_READ_TOKEN']
+  const excluded = ['TOKEN', 'VERIFY_TOKEN', 'SCOPED_READ_TOKEN'].filter(key => key !== suffix)
+    .map(key => 'CREATOROPS_OS_FEEDBACK_' + key).concat('CREATOROPS_OS_TOKEN',
+    'CREATOROPS_DISCOVERY_READ_TOKEN', 'CREATOROPS_OBSERVATION_READ_TOKEN')
   return value.length >= 32 && value.length <= 160 && !excluded.some(key => env[key]?.trim() === value) ? value : null
 }
 
@@ -54,7 +56,7 @@ function normalize(body, env) {
 export function registerOsFeedbackCandidates(app, { receive, env = process.env }) {
   app.post(endpoint, (req, res, next) => {
     res.set('Cache-Control', 'no-store')
-    const token = credential(env, 'TOKEN', 'VERIFY_TOKEN')
+    const token = credential(env, 'TOKEN')
     if (!token || !matchesSecret(req.get('Authorization'), 'Bearer ' + token))
       return next(apiError(401, '피드백 수신 인증이 필요합니다.'))
     if (!req.is('application/json')) return next(apiError(415, 'JSON 요청이 필요합니다.'))
@@ -69,9 +71,34 @@ export function registerOsFeedbackCandidates(app, { receive, env = process.env }
   })
 }
 
+export function registerOsFeedbackPrinciples(app, { retrieve, env = process.env }) {
+  app.get('/os-bridge/v1/feedback-principles', async (req, res, next) => {
+    res.set('Cache-Control', 'no-store')
+    try {
+      const token = credential(env, 'SCOPED_READ_TOKEN')
+      if (!token || !matchesSecret(req.get('Authorization'), 'Bearer ' + token))
+        throw apiError(401, '프로젝트 원칙 조회 인증이 필요합니다.')
+      const { projectId, brandId, productId, market, channel, stage } = req.query
+      if (Object.keys(req.query).length !== 6 || !matches(projectId, projectRef) ||
+          !matches(brandId, ref) || !matches(productId, ref) || !matches(market, /^[A-Z]{2}$/) ||
+          channel !== 'youtube' || !['discovery', 'guide', 'review', 'strategy'].includes(stage)) {
+        throw apiError(400, '프로젝트 원칙 조회 범위를 확인해 주세요.')
+      }
+      if (!allowed(env, projectId)) throw apiError(403, '이 프로젝트는 원칙 조회 범위가 아닙니다.')
+      const scope = { projectId, brandId, productId, market, channel, stage }
+      const rules = await retrieve(scope, learningFeatures(stage))
+      const snapshot = { scope, rules }
+      const payload = { ...snapshot, fingerprint: candidateHash(snapshot) }
+      if (Buffer.byteLength(JSON.stringify(payload)) > 14000)
+        throw apiError(409, '추천에 적용할 프로젝트 원칙의 분량을 정리해 주세요.')
+      res.json(payload)
+    } catch (error) { next(error) }
+  })
+}
+
 export function osFeedbackSourceVerifier({ env = process.env, fetcher = fetch } = {}) {
   return async function verify(envelope) {
-    const token = credential(env, 'VERIFY_TOKEN', 'TOKEN')
+    const token = credential(env, 'VERIFY_TOKEN')
     if (!token || !allowed(env, envelope.projectId)) throw apiError(503, '미핑 OS 원본 승인 연결이 필요합니다.')
     const url = source + '?' + new URLSearchParams({ projectId: envelope.projectId, exports: envelope.exportId })
     const { exportId, caseVersion, principleVersion, artifactVersion, title, candidate, rationale, outcome } = envelope
@@ -102,9 +129,13 @@ export function osFeedbackSourceVerifier({ env = process.env, fetcher = fetch } 
     }
     const approval = result?.approvals?.[0]
     if (result?.projectId !== envelope.projectId || !Array.isArray(result.approvals) || result.approvals.length !== 1 ||
-        !approval || Object.keys(approval).length !== Object.keys(expected).length ||
+        !approval || typeof approval !== 'object') throw apiError(503, '미핑 OS 원본 승인 응답을 확인할 수 없습니다.')
+    if (approval.exportId === exportId && approval.active === false && Object.keys(approval).length === 2)
+      return false
+    if (Object.keys(approval).length !== Object.keys(expected).length ||
         Object.entries(expected).some(([key, value]) => value !== approval[key])) {
-      throw apiError(409, '현재 유효한 미핑 OS 원본 승인과 사례판을 확인해 주세요.')
+      throw apiError(503, '미핑 OS 원본 승인 응답의 범위와 문구를 확인해 주세요.')
     }
+    return true
   }
 }

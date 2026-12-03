@@ -23,7 +23,7 @@ import { createDecisionMemory } from './decisionMemory.js'
 import { config as loadEnv } from 'dotenv'
 import {registerOsLearningBridge,learningFeatures} from './osLearningBridge.js'
 import {registerOsObservations} from './osObservations.js'
-import {registerOsFeedbackCandidates, osFeedbackSourceVerifier} from './osFeedbackCandidates.js'
+import {registerOsFeedbackCandidates, registerOsFeedbackPrinciples, osFeedbackSourceVerifier} from './osFeedbackCandidates.js'
 import {isOsDiscoveryRead} from './osDiscoveryAccess.js'
 import { createCompanyOs } from './companyOs.js'
 import { createLlmOps } from './llmOps.js'
@@ -164,6 +164,7 @@ youtubeUsage.register(app, requireAdminWorkspaceAccess)
 const decisionMemory = createDecisionMemory({ getClient: getSupabaseAdminClient, workspaceId: WORKSPACE_ID,
   audit: safeWriteAuditLog, verifyOsCandidate: osFeedbackSourceVerifier() })
 decisionMemory.register(app, requireAdminWorkspaceAccess)
+registerOsFeedbackPrinciples(app, { retrieve: decisionMemory.retrieveScoped })
 registerOsObservations(app,{getClient:getSupabaseAdminClient,workspaceId:WORKSPACE_ID,observePrinciples:decisionMemory.observe})
 const llmOps = createLlmOps({ retrieveMemory: decisionMemory.retrieve, getClient: getSupabaseAdminClient, workspaceId: WORKSPACE_ID, publish: osWebhooks.publish, audit: safeWriteAuditLog,
   validateOutput(feature, text) {

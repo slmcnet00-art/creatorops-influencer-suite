@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 
 const features = [['campaign-strategy', '캠페인 전략'], ['creator-recommendation', '인플루언서 추천'], ['content-guide', '콘텐츠 가이드'], ['outreach-message', '섭외 문구']]
 const initial = { featureKey: 'campaign-strategy', topic: '', feedback: '', judgment: '', principle: '', runId: '' }
-const stateNames = { pending: '검토 대기', confirmed: '원본 확인됨', approved: '다음 생성에 적용', rejected: '반려', retired: '적용 중지' }
+const stateNames = { pending: '검토 대기', confirmed: '원본 확인됨', 'scoped-approved': '같은 범위의 다음 추천에 적용',
+  approved: '다음 생성에 적용', rejected: '반려', retired: '적용 중지' }
 const outcomeNames = { accepted: '채택', rejected: '탈락', needs_revision: '수정 필요' }
 export default function DecisionMemoryPanel({ apiBaseUrl, accessToken, sourceRun }) {
   const [data, setData] = useState(null), [form, setForm] = useState(initial), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
@@ -45,6 +46,8 @@ export default function DecisionMemoryPanel({ apiBaseUrl, accessToken, sourceRun
       {c.osSource && <p>미핑 OS 전달 · 프로젝트 {c.osSource.envelope.projectId} · 상품 {c.osSource.envelope.productId} · 시장 {c.osSource.envelope.market} · 결과 {c.osSource.envelope.artifactVersion}판</p>}
       <p><b>피드백:</b> {c.osSource ? outcomeNames[c.feedback] : c.feedback}</p><p><b>판단 사례:</b> {c.judgment}</p><p><b>{c.osSource ? '전달한 판단 기준' : '운영 원칙'}:</b> {c.principle}</p>
       <div className="llm-filters">{c.osSource && c.state === 'pending' && <button className="admin-secondary" disabled={busy} onClick={() => write(`/${c.id}/review`, { action: 'confirm' })}>OS 원본 대조 후 확인</button>}
+        {c.osSource && c.state === 'confirmed' && <button className="admin-secondary" disabled={busy} onClick={() => write(`/${c.id}/review`, { action: 'approve-scoped' })}>이 범위의 다음 추천에 적용</button>}
+        {c.osSource && c.state === 'scoped-approved' && <button className="admin-secondary" disabled={busy} onClick={() => write(`/${c.id}/review`, { action: 'retire-scoped' })}>이 원칙 적용 중지</button>}
         {!c.osSource && c.state !== 'approved' && <button className="admin-secondary" disabled={busy} onClick={() => { if (window.confirm('이 원칙을 모든 브랜드의 해당 AI 기능에 적용할까요?')) write(`/${c.id}/review`, { action: 'approve' }) }}>{c.state === 'retired' ? '이전 원칙 다시 승인' : '승인하여 다음 생성에 반영'}</button>}
         {c.state === 'pending' && <button className="admin-secondary" disabled={busy} onClick={() => write(`/${c.id}/review`, { action: 'reject' })}>반려</button>}
         {c.state === 'approved' && <button className="admin-secondary" disabled={busy} onClick={() => write(`/${c.id}/review`, { action: 'retire' })}>적용 중지</button>}</div>
