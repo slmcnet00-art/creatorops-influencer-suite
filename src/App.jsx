@@ -14562,7 +14562,7 @@ function AppContent() {
         }
       }
       const generatedAt = nowLabel()
-      guide += guideEvidenceAppendix(evidenceReferences, campaign.outputLanguage)
+      if (!guide.includes('## 선택한 레퍼런스 원본 근거') && !guide.includes('## 選択した参考資料の原本')) guide += guideEvidenceAppendix(evidenceReferences, campaign.outputLanguage)
       if (appliedTemplateIds.length) sourceRawIds = uniqueList([...sourceRawIds, 'RAW-INT-TEMPLATE-001'])
       const strategyInputRaw = campaign.strategyInputRaw || buildCampaignStrategyInputRaw(campaign, campaignBrief)
 

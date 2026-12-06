@@ -106,6 +106,8 @@ test('모델이 선택 레퍼런스를 누락해도 전략·가이드의 자동 
     const final = preserveSelectedReferenceEvidence(draft, [one, two, one, { url: 'javascript:alert(1)' }])
     assert.ok(final.includes(one.url)); assert.ok(final.includes(two.url)); assert.ok(final.includes('800,000')); assert.ok(final.includes('자동 보존')); assert.ok(!final.includes('javascript:'))
   }
+  const japanese = preserveSelectedReferenceEvidence('撮影ガイド', [one], 'ja')
+  assert.ok(japanese.includes('選択した参考資料の原本')); assert.ok(!japanese.includes('## 참고 콘텐츠'))
 })
 test('30일 지난 작업 결과는 읽을 때 DB에서도 삭제되어 재수집이 필요함을 표시한다', async () => {
   const store = memory(), jobs = service(store)

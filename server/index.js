@@ -1766,7 +1766,7 @@ app.post('/ai/content-guide', async (request, response, next) => {
     if (!config) throw httpError(503, 'An active administrator content-guide policy is required.')
     const knowledge = buildAdminKnowledgeContext(buildContentGuidePrompt({ brand, campaign, seedingType, channel, brief, references, draftGuide, creator, commonGuide, creators: creatorEvidence }), config)
     const generated = await generateReviewedCreative({ prompt: knowledge.prompt + campaignFactsPrompt(campaign), campaign, trace: knowledge.trace, principles: knowledge.principles, source: { references, creator: creator ? creatorGenerationInput(creator) : null, creators: creatorEvidence }, kind: 'guide', run: (prompt, stage) => callOpenAIText(prompt, { featureKey: 'content-guide', policyVersion: config.version, actorId: request.workspaceUser.id, ...stage }) })
-    const guide = preserveSelectedReferenceEvidence(generated.text, references || campaign?.guideReferences || [])
+    const guide = preserveSelectedReferenceEvidence(generated.text, references || campaign?.guideReferences || [], resolveCampaignLanguage(campaign).code)
 
     response.json({
       data: {
