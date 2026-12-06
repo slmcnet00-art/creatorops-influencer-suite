@@ -82,6 +82,14 @@ test('검증 자료 재사용과 페이지 필터는 일치하고 중복 수량�
   assert.equal((await jobs.library(user, { platform: 'Instagram' })).total, 0)
   assert.equal(matchesCollectionTopic(raw(), ['뷰티']), false)
 })
+test('최근 진행 목록 20개를 넘어선 이전 작업의 자료도 라이브러리에서 유지한다', async () => {
+  const store = memory(), jobs = service(store)
+  const old = await jobs.start(user, input), row = store.data.get(old.id)
+  row.metadata.records = [qualifyReference(raw(), collectionCriteria(input), date)]
+  store.list = async () => []
+  store.scan = async after => Number(after) === 0 ? [structuredClone(row)] : []
+  assert.equal((await jobs.library(user)).total, 1)
+})
 test('선택한 레퍼런스의 원본·조회수·분류 한계가 전략 입력과 가이드 근거에 이어진다', () => {
   const ref = qualifyReference(raw(), collectionCriteria(input), date)
   const campaign = attachCollectionReferences({ id: 1, guideReferences: [] }, [ref])

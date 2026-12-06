@@ -1,7 +1,7 @@
 import { referenceKey } from '../shared/referenceCollection.js'
 import { guideEvidenceAppendix } from '../src/campaignGuideEvidence.js'
 export function preserveSelectedReferenceEvidence(text, references = []) {
-  const seen = new Set(), selected = references.filter(r => {
+  const seen = new Set(), selected = (Array.isArray(references) ? references : []).filter(r => {
     const key = referenceKey(r?.url)
     if (!key || seen.has(key)) return false
     seen.add(key); return true

@@ -21,12 +21,12 @@ export function supabaseCollectionStore(getClient, workspaceId) {
     async create(metadata) { const r = await table().insert({ workspace_id: workspaceId, job_name: JOB, status: 'running', metadata, detail: '레퍼런스 대량 수집' }).select('id,metadata').single(); if (r.error) throw r.error; return r.data },
     async read(id) { const r = await scope(table().select('id,metadata')).eq('id', id).maybeSingle(); if (r.error) throw r.error; return r.data },
     async list(user) { let q = scope(table().select('id,metadata')).order('started_at', { ascending: false }).limit(20); if (!full(user)) q = q.eq('metadata->>actorId', user.id); const r = await q; if (r.error) throw r.error; return r.data || [] },
-    async scan(after = 0) { const r = await scope(table().select('id,metadata')).gt('id', after).order('id').limit(10); if (r.error) throw r.error; return r.data || [] },
+    async scan(after = 0, user) { let q = scope(table().select('id,metadata')).gt('id', after).order('id').limit(10); if (user && !full(user)) q = q.eq('metadata->>actorId', user.id); const r = await q; if (r.error) throw r.error; return r.data || [] },
     async swap(row, metadata) { const terminal = ['completed', 'needs_more_sources'].includes(metadata.state); const r = await scope(table().update({ metadata, status: terminal ? 'success' : metadata.state === 'blocked' ? 'failed' : 'running', finished_at: terminal ? new Date().toISOString() : null })).eq('id', row.id).eq('metadata', JSON.stringify(row.metadata)).select('id,metadata').maybeSingle(); if (r.error) throw r.error; return r.data },
   }
 }
 export function createReferenceCollections({ store, search, seed = [], now = () => Date.now(), schedule = fn => setImmediate(fn) }) {
-  const active = new Set(), clock = () => new Date(now()).toISOString()
+  const active = new Set(), libraryCache = new Map(), clock = () => new Date(now()).toISOString()
   async function clean(row) {
     const records = row.metadata.records.filter(r => r.platform !== 'YouTube' || now() - Date.parse(r.collectedAt) < 30 * 86400000)
     if (records.length === row.metadata.records.length) return row
@@ -34,7 +34,7 @@ export function createReferenceCollections({ store, search, seed = [], now = () 
   }
   async function owned(user, id) { staff(user); if (!/^\d+$/.test(String(id))) throw problem(400, '작업 ID가 올바르지 않습니다.'); const row = await store.read(id); if (!row) throw problem(404, '수집 작업을 찾을 수 없습니다.'); if (!full(user) && row.metadata.actorId !== user.id) throw problem(403, '다른 사용자의 작업은 열 수 없습니다.'); return clean(row) }
   const done = m => Object.values(collectionCounts(m.criteria, m.records)).every(n => n >= m.criteria.target)
-  async function change(row, patch) { return store.swap(row, { ...row.metadata, ...patch, revision: row.metadata.revision + 1, updatedAt: clock() }) }
+  async function change(row, patch) { libraryCache.clear(); return store.swap(row, { ...row.metadata, ...patch, revision: row.metadata.revision + 1, updatedAt: clock() }) }
   async function run(id) {
     if (active.has(String(id))) return
     active.add(String(id))
@@ -80,6 +80,7 @@ export function createReferenceCollections({ store, search, seed = [], now = () 
     const records = [], seen = new Set()
     for (const r of validSeed(criteria).filter(r => matchesCollectionTopic(r, criteria.topics))) if (!seen.has(r.key) && records.filter(x => x.platform === r.platform).length < criteria.target) { seen.add(r.key); records.push(r) }
     const row = await store.create({ criteria, actorId: user.id, revision: 0, state: 'queued', records, reused: records.length, tasks: collectionTasks(criteria), cursor: 0, rejected: 0, duplicates: 0, leaseUntil: 0, createdAt: clock(), updatedAt: clock(), message: '기존 검증 자료부터 재사용하고 부족분을 검색합니다.' })
+    libraryCache.clear()
     enqueue(row.id); return present(row)
   }
   const present = row => ({ ...publicJob(row), counts: collectionCounts(row.metadata.criteria, row.metadata.records), total: row.metadata.records.length, taskCount: row.metadata.tasks.length,
@@ -95,11 +96,23 @@ export function createReferenceCollections({ store, search, seed = [], now = () 
     return present(next)
   }
   async function library(user, query = {}) {
-    staff(user); const jobs = await Promise.all((await store.list(user)).map(clean)), all = new Map()
+    staff(user)
+    const cacheKey = full(user) ? 'full-workspace' : user.id, cached = libraryCache.get(cacheKey)
+    let jobs = cached?.expiresAt > now() ? cached.jobs : null
+    if (!jobs) {
+      jobs = []
+      if (store.scan) {
+        let after = 0, batch
+        do { batch = await store.scan(after, user); jobs.push(...await Promise.all(batch.map(clean))); if (batch.length) after = batch.at(-1).id } while (batch.length)
+      } else jobs = await Promise.all((await store.list(user)).map(clean))
+      if (libraryCache.size >= 100) libraryCache.clear()
+      libraryCache.set(cacheKey, { jobs, expiresAt: now() + 30000 })
+    }
+    const all = new Map()
     for (const raw of [...seed, ...jobs.flatMap(j => j.metadata.records || [])]) {
       const p = raw.platform === 'YouTube Shorts' ? 'YouTube' : raw.platform === 'Instagram Reels' ? 'Instagram' : raw.platform
       const r = qualifyReference({ ...raw, platform: p }, { platforms: ['YouTube', 'Instagram', 'TikTok'], countries: [raw.country], minViews: 0, maxDuration: 180 }, now())
-      if (r) all.set(r.key, r)
+      if (r && (!all.has(r.key) || Date.parse(r.collectedAt) >= Date.parse(all.get(r.key).collectedAt))) all.set(r.key, r)
     }
     let items = [...all.values()].filter(r => (!query.platform || r.platform === query.platform) && (!query.country || r.country === query.country) && (!query.format || r.format === query.format) && (!query.q || matchesCollectionTopic(r, [String(query.q).slice(0, 80)]))).sort((a, b) => b.views - a.views)
     const total = items.length, page = Math.max(1, Math.min(Math.ceil(total / 20) || 1, Number(query.page) || 1))
