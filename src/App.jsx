@@ -1,3 +1,5 @@
+import ReferenceCollectionPanel from './ReferenceCollectionPanel.jsx'
+import { attachCollectionReferences } from '../shared/referenceCollection.js'
 import { indexedCreatorsByIds } from './creatorLookup.js'
 import { initialWorkspaceCache, persistWorkspaceCache } from './workspaceCache.js'
 import ListPagination from './ListPagination.jsx'
@@ -20001,10 +20003,19 @@ function AppContent() {
           )}
 
           {referenceMode === 'content' && (
+            <>
+            <ReferenceCollectionPanel campaigns={brandCampaigns} onAttach={(campaignId, references) => {
+              if (!canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) throw new Error('캠페인 편집 권한이 필요합니다.')
+              const target = brandCampaigns.find(c => String(c.id) === String(campaignId))
+              const updated = attachCollectionReferences(target, references)
+              updateWorkspace(current => ({ ...current, campaigns: current.campaigns.map(c => String(c.id) === String(target.id) ? { ...c, guideReferences: updated.guideReferences } : c) }))
+              showToast('전략·촬영 가이드 입력에 연결했습니다. 캠페인에서 생성 또는 재생성해주세요.')
+            }} />
             <details className="workspace-help reference-source-help">
               <summary>추적 콘텐츠 {contentTrackingReferences.length}개 · 제작 저장 {savedProductionReferences.length}개</summary>
               <p>추적한 영상·이미지는 검색 결과와 하단 제작 저장 리스트에서 확인할 수 있습니다. 제작에 활용하려면 분석 후 가이드용으로 저장하세요.</p>
             </details>
+            </>
           )}
 
           {referenceMode !== 'winning' && (

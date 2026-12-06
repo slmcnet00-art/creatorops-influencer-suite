@@ -1,3 +1,6 @@
+import { preserveSelectedReferenceEvidence } from './referenceEvidence.js'
+import { createReferenceCollections, supabaseCollectionStore } from './referenceCollections.js'
+import { referenceSeed, seedStatus, refreshYouTubeReferenceSeed, isoDuration } from './referenceSeed.js'
 import { createCreatorProfileImages } from './creatorProfileImages.js'
 import { createOutreachJobs } from './outreachJobs.js'
 import { compareAndSwapSnapshot } from '../src/snapshotConcurrency.js'
@@ -145,6 +148,16 @@ registerOsFeedbackCandidates(app, { receive: candidate => decisionMemory.receive
 app.use(express.json({ limit: '5mb' }))
 const PROTECTED_API_PATHS = ['/youtube/channel', '/discovery/youtube/search', '/discovery/google-profiles/search', '/references/search', '/ai/outreach-message', '/ai/content-guide', '/ai/campaign-strategy', '/ai/recommendations/enrich', '/public/profile-snapshot', '/tracking/refresh', '/creators/profile-image']
 app.use(PROTECTED_API_PATHS, requireWorkspaceAccess)
+app.use('/references/collections', requireWorkspaceAccess)
+const referenceCollections = createReferenceCollections({
+  store: supabaseCollectionStore(getSupabaseAdminClient, WORKSPACE_ID), seed: referenceSeed, search: searchContentReferences,
+})
+app.get('/references/collections', async (request, response, next) => { try { response.json({ data: { jobs: await referenceCollections.list(request.workspaceUser) } }) } catch (e) { next(e) } })
+app.post('/references/collections', async (request, response, next) => { try { response.status(202).json({ data: await referenceCollections.start(request.workspaceUser, request.body) }) } catch (e) { next(e) } })
+app.get('/references/collections/library', async (request, response, next) => { try { response.json({ data: { ...await referenceCollections.library(request.workspaceUser, request.query), seedStatus } }) } catch (e) { next(e) } })
+app.get('/references/collections/:id', async (request, response, next) => { try { response.json({ data: await referenceCollections.read(request.workspaceUser, request.params.id) }) } catch (e) { next(e) } })
+app.post('/references/collections/:id/:action', async (request, response, next) => { try { response.json({ data: await referenceCollections.control(request.workspaceUser, request.params.id, request.params.action) }) } catch (e) { next(e) } })
+
 registerOsLearningBridge(app,{loadActiveConfigs:()=>getAiFeatureConfigs({strict:true}),loadDecisionPrinciples:async stage=>{
   const features=learningFeatures(stage),packs=await Promise.all(features.map(f=>decisionMemory.retrieve(f)))
   if(new Set(packs.map(p=>p.revision)).size!==1)throw httpError(409,'Approved principles changed; refresh before execution.')
@@ -1753,7 +1766,7 @@ app.post('/ai/content-guide', async (request, response, next) => {
     if (!config) throw httpError(503, 'An active administrator content-guide policy is required.')
     const knowledge = buildAdminKnowledgeContext(buildContentGuidePrompt({ brand, campaign, seedingType, channel, brief, references, draftGuide, creator, commonGuide, creators: creatorEvidence }), config)
     const generated = await generateReviewedCreative({ prompt: knowledge.prompt + campaignFactsPrompt(campaign), campaign, trace: knowledge.trace, principles: knowledge.principles, source: { references, creator: creator ? creatorGenerationInput(creator) : null, creators: creatorEvidence }, kind: 'guide', run: (prompt, stage) => callOpenAIText(prompt, { featureKey: 'content-guide', policyVersion: config.version, actorId: request.workspaceUser.id, ...stage }) })
-    const guide = generated.text
+    const guide = preserveSelectedReferenceEvidence(generated.text, references || campaign?.guideReferences || [])
 
     response.json({
       data: {
@@ -1779,8 +1792,8 @@ app.post('/ai/campaign-strategy', async (request, response, next) => {
       buildCampaignStrategyPrompt({ brand, campaign, brief, creators, recommendations, draftStrategy }),
       config,
     )
-    const generated = await generateReviewedCreative({ prompt: knowledge.prompt + campaignFactsPrompt(campaign), campaign, trace: knowledge.trace, principles: knowledge.principles, source: { brief, creators }, kind: 'strategy', run: (prompt, stage) => callOpenAIText(prompt, { featureKey: 'campaign-strategy', policyVersion: config.version, actorId: request.workspaceUser.id, ...stage }) })
-    const strategy = generated.text
+    const generated = await generateReviewedCreative({ prompt: knowledge.prompt + campaignFactsPrompt(campaign), campaign, trace: knowledge.trace, principles: knowledge.principles, source: { brief, creators, references: campaign?.guideReferences || [] }, kind: 'strategy', run: (prompt, stage) => callOpenAIText(prompt, { featureKey: 'campaign-strategy', policyVersion: config.version, actorId: request.workspaceUser.id, ...stage }) })
+    const strategy = preserveSelectedReferenceEvidence(generated.text, campaign?.guideReferences || [])
     response.json({
       data: {
         strategy,
@@ -2825,7 +2838,7 @@ function hasFashionDiscoveryIntent(text) {
   return /fashion|lookbook|style|outfit|\uD328\uC158|\uB8E9\uBD81|\uC758\uB958|\uC2A4\uD0C0\uC77C/.test(text)
 }
 
-async function searchContentReferences({ query, country, platform, sort, maxResults }) {
+async function searchContentReferences({ query, country, platform, sort, maxResults, strict = false }) {
   const normalizedPlatform = normalizeReferencePlatform(platform)
   const targetPlatforms = normalizedPlatform === 'all'
     ? ['YouTube', 'Instagram', 'TikTok']
@@ -2841,7 +2854,7 @@ async function searchContentReferences({ query, country, platform, sort, maxResu
         sort,
         maxResults: perPlatformLimit,
       }).catch((error) => {
-        if (isRecoverableReferenceSearchError(error)) return []
+        if (!strict && isRecoverableReferenceSearchError(error)) return []
         throw error
       })
       results.push(...youtubeResults)
@@ -2854,7 +2867,7 @@ async function searchContentReferences({ query, country, platform, sort, maxResu
         country,
         maxResults: perPlatformLimit,
       }).catch((error) => {
-        if ([400, 401, 403, 404, 429].includes(error.status)) return []
+        if (!strict && [400, 401, 403, 404, 429].includes(error.status)) return []
         throw error
       })
       results.push(...tiktokResults)
@@ -2871,7 +2884,7 @@ async function searchContentReferences({ query, country, platform, sort, maxResu
       platform: targetPlatform,
       maxResults: perPlatformLimit,
     }).catch((error) => {
-      if (isRecoverableReferenceSearchError(error)) return []
+      if (!strict && isRecoverableReferenceSearchError(error)) return []
       throw error
     })
     results.push(...webResults)
@@ -3047,6 +3060,8 @@ function normalizeYouTubeReference(item, channelMap, country) {
     mediaType: '영상',
     platform: 'YouTube',
     videoFormat: classifyYouTubeVideo(item),
+    duration: isoDuration(item.contentDetails?.duration),
+    countryBasis: channel.country ? 'YouTube 채널 등록국' : '',
     country: detectedCountry,
     searchCountry: country || '',
     countryConfidence: channel.country ? 'official' : detectedCountry ? 'detected' : 'unverified',
@@ -6348,3 +6363,9 @@ function httpError(status, message) {
   error.status = status
   return error
 }
+
+// Only public YouTube IDs are bundled. Metrics are refreshed through the metered official API.
+const refreshReferenceLibrary = () => refreshYouTubeReferenceSeed({ fetchJson, key: process.env.YOUTUBE_DATA_API_KEY })
+void refreshReferenceLibrary()
+void referenceCollections.purgeExpired().catch(() => {})
+setInterval(() => { void refreshReferenceLibrary(); void referenceCollections.purgeExpired().catch(() => {}) }, 24 * 60 * 60 * 1000).unref()
