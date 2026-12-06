@@ -22,10 +22,12 @@ const read = (file) => fs.readFileSync(path.join(root, file), 'utf8')
 const unique = (items) => [...new Set(items)].sort((a, b) => a.localeCompare(b))
 
 function collectTokens(text, prefix) {
+  // Category predicates such as startsWith('MET-OPS') are not metric IDs.
+  const references = text.replace(/\.startsWith\(\s*(['"])(?:RAW|MET)-[A-Z]+\1\s*\)/g, '')
   const pattern = prefix === 'RAW'
     ? /(?<![A-Z0-9-])RAW-[A-Z0-9-]+(?![A-Z0-9-])/g
     : /(?<![A-Z0-9-])MET-[A-Z0-9-]+(?![A-Z0-9-])/g
-  return text.match(pattern) || []
+  return references.match(pattern) || []
 }
 
 function collectRawCatalogIds(text) {
