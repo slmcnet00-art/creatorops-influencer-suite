@@ -1,3 +1,7 @@
+import { indexedCreatorsByIds } from './creatorLookup.js'
+import { initialWorkspaceCache, persistWorkspaceCache } from './workspaceCache.js'
+import ListPagination from './ListPagination.jsx'
+import { listPage } from './listPage.js'
 import { applyCreatorProfileEvidence, isCandidateExcluded, restoreCreatorCandidate } from '../shared/creatorProfileEvidence.js'
 import { subscribeCreatorProfileEvidence } from './creatorProfileImageClient.js'
 import { mergeCreatorSheetImport } from '../shared/creatorSheetImport.js'
@@ -1998,8 +2002,9 @@ function mergeBrandCloudWorkspaces(workspace, snapshots = []) {
 function usePersistentState(key, fallback) {
   const [value, setValue] = useState(() => {
     try {
-      const saved = window.localStorage.getItem(key)
-      return saved ? normalizeWorkspace(JSON.parse(saved)) : normalizeWorkspace(fallback)
+      const cached = initialWorkspaceCache(key)
+      const saved = cached ? null : window.localStorage.getItem(key)
+      return normalizeWorkspace(cached || (saved ? JSON.parse(saved) : fallback))
     } catch {
       return normalizeWorkspace(fallback)
     }
@@ -2008,11 +2013,14 @@ function usePersistentState(key, fallback) {
   const [cacheError, setCacheError] = useState('')
   useEffect(() => {
     let cancelled = false
-    let error = ''
-    try { window.localStorage.setItem(key, JSON.stringify(value)) }
-    catch { error = '브라우저 저장 공간이 부족합니다. 화면의 데이터는 유지되지만 새로고침 전에 팀 DB 저장 완료를 확인해주세요.' }
-    queueMicrotask(() => { if (!cancelled) setCacheError(error) })
-    return () => { cancelled = true }
+    const timer = window.setTimeout(() => {
+      persistWorkspaceCache(key, value).then(() => {
+        if (!cancelled) setCacheError('')
+      }, () => {
+        if (!cancelled) setCacheError('브라우저 저장 공간을 사용할 수 없습니다. 화면의 데이터는 유지되지만 새로고침 전에 팀 DB 저장 완료를 확인해주세요.')
+      })
+    }, 400)
+    return () => { cancelled = true; window.clearTimeout(timer) }
   }, [key, value])
 
   return [value, setValue, cacheError]
@@ -2406,7 +2414,7 @@ function compactAddress(value) {
 }
 
 function getCreatorsByIds(creators, ids) {
-  return ids.map((id) => creators.find((creator) => creator.id === id)).filter(Boolean)
+  return indexedCreatorsByIds(creators, ids)
 }
 
 function getCreatorPriceValue(creator = {}, campaign) {
@@ -5594,7 +5602,7 @@ function buildAdminRawDataCatalog({
 }) {
   const nowText = new Date().toLocaleString('ko-KR')
   const nextDaily = '매일 09:00'
-  const storageBase = backendConfig?.hasSupabase ? '팀 공유 DB public schema' : 'localStorage creatorops.workspace.v2'
+  const storageBase = backendConfig?.hasSupabase ? '팀 공유 DB public schema' : '브라우저 IndexedDB 캐시'
   const externalSnapshotStatus = trackedPosts.length ? '정상' : '지연'
   const utmLinkCount = utmTrackingLogs.length
   const utmRuntimeLogCount = shortLinkClickLogs.length + orderAttributionLogs.length + couponRedemptionLogs.length
@@ -6114,7 +6122,7 @@ function buildDataRoomExtendedRawCatalog({
   operationalAlerts = [],
 }) {
   const nowText = new Date().toLocaleString('ko-KR')
-  const storageBase = backendConfig?.hasSupabase ? '팀 공유 DB public schema' : 'localStorage creatorops.workspace.v2'
+  const storageBase = backendConfig?.hasSupabase ? '팀 공유 DB public schema' : '브라우저 IndexedDB 캐시'
   const apiStatus = backendConfig?.apiBaseUrl ? '정상' : '지연'
   const externalVideoRawCount = externalReportRows.filter(isExternalVideoRawRow).length
   const externalBrandRawCount = externalReportRows.filter(isExternalBrandInfluencerRawRow).length
@@ -7396,7 +7404,7 @@ function buildDataRoomExtendedMetricCatalog({
   ]
 
   rows.push(
-    ['MET-LLM-001', 'LLM 산출물 저장률', 'LLM 번외 데이터 번들', '내부', '전략, 가이드, 추천 근거, 메시지, 레퍼런스 분석 산출물이 데이터룸 번외 raw에 저장된 비율', 'count(recommendations.llmTrace + outreach.llmTrace + campaign strategy/guide artifacts) / count(LLM-visible outputs) * 100', ['RAW-INT-AI-001', 'RAW-INT-LLM-BUNDLE-001'], '최근 30일', 'LLM 생성 시', '검증 필요', '데이터룸, 캠페인 상세, 발굴, 메시지, 레퍼런스', '프론트에 보이는 AI 문구는 모두 저장된 산출물만 노출', '프론트 노출 산출물 중 저장 누락 1건 이상', '중간', 'PM/AI/Data', 'recommendations.llmTrace / outreach.llmTrace / future: llm_generation_artifacts', '운영 초기에는 localStorage와 ai_generation_runs를 병행'],
+    ['MET-LLM-001', 'LLM 산출물 저장률', 'LLM 번외 데이터 번들', '내부', '전략, 가이드, 추천 근거, 메시지, 레퍼런스 분석 산출물이 데이터룸 번외 raw에 저장된 비율', 'count(recommendations.llmTrace + outreach.llmTrace + campaign strategy/guide artifacts) / count(LLM-visible outputs) * 100', ['RAW-INT-AI-001', 'RAW-INT-LLM-BUNDLE-001'], '최근 30일', 'LLM 생성 시', '검증 필요', '데이터룸, 캠페인 상세, 발굴, 메시지, 레퍼런스', '프론트에 보이는 AI 문구는 모두 저장된 산출물만 노출', '프론트 노출 산출물 중 저장 누락 1건 이상', '중간', 'PM/AI/Data', 'recommendations.llmTrace / outreach.llmTrace / future: llm_generation_artifacts', '브라우저 IndexedDB 캐시와 ai_generation_runs를 병행'],
     ['MET-LLM-002', 'LLM 원천 추적률', 'LLM 번외 데이터 번들', '내부', 'LLM 산출물이 어떤 브랜드/캠페인/후보/레퍼런스 raw를 읽고 생성됐는지 추적 가능한 비율', 'count(outputs with sourceRawIds + promptVersion + model) / count(outputs) * 100', ['RAW-INT-LLM-BUNDLE-001', 'RAW-INT-CMP-BRIEF-001', 'RAW-INT-BRD-001', 'RAW-EXT-REF-001', 'RAW-INT-INF-001'], '최근 30일', 'LLM 생성 시', '검증 필요', '데이터룸, 리포트, 캠페인 상세', '근거 raw ID가 없는 AI 문구는 검증 필요로 표시', 'sourceRawIds 또는 promptVersion 누락', '중간', 'PM/데이터팀', 'recommendations.llmTrace.sourceRawIds / future: llm_generation_artifacts.source_raw_ids', '데이터룸 -> 대시보드 시각화 원칙 검증용'],
     ['MET-LLM-003', 'LLM 예상 비용', 'LLM 번외 데이터 번들', '내부', '모델별 입력/출력 토큰 사용량으로 산출한 전략/가이드/메시지/분석 예상 비용', 'sum(input_tokens / 1000000 * input_price + output_tokens / 1000000 * output_price) by model', ['RAW-INT-LLM-BUNDLE-001'], '캠페인/월 기준', 'LLM 생성 시', '검증 필요', '데이터룸, 설정, 내부 비용 리포트', '대량 발굴/메시지 생성 전 캠페인별 예상 비용을 확인', '월 예산 초과 또는 모델 단가 미등록', '중간', 'PM/재무/AI', 'llm_generation_artifacts.token_usage', 'OpenAI/Claude 단가는 설정값으로 관리'],
   )
@@ -7567,7 +7575,7 @@ function buildDataRoomWorkflowCoverage({ rawData, metrics }) {
 }
 
 function buildDataRoomPendingBundles({ backendConfig }) {
-  const storageBase = backendConfig?.hasSupabase ? '팀 공유 DB public schema' : 'localStorage creatorops.workspace.v2'
+  const storageBase = backendConfig?.hasSupabase ? '팀 공유 DB public schema' : '브라우저 IndexedDB 캐시'
   return [
     {
       id: 'PENDING-LLM-STRATEGY-001',
@@ -7962,6 +7970,8 @@ function AppContent() {
   const [reportTab, setReportTab] = useState('summary')
   const [selectedCreatorGroupId, setSelectedCreatorGroupId] = useState(defaultCreatorGroups[0]?.id ?? '')
   const creatorGroupDetailRef = useRef(null)
+  const [groupListPage, setGroupListPage] = useState({ key: '', page: 1 })
+  const [groupMemberPage, setGroupMemberPage] = useState({ key: '', page: 1 })
   const [creatorGroupOpenRequest, setCreatorGroupOpenRequest] = useState(0)
   const openCreatorGroupPool = (group) => {
     setSelectedCreatorGroupId(group.id)
@@ -8704,6 +8714,10 @@ function AppContent() {
     () => (selectedCreatorGroup ? getCreatorsByIds(creators, selectedCreatorGroup.creatorIds || []).filter(creator => !isCandidateExcluded(creator)) : []),
     [creators, selectedCreatorGroup],
   )
+  const groupListPageKey = `${activeBrand.id}:${creatorGroupBrandScope}:${creatorGroupQuery}:${creatorGroupTypeFilter}`
+  const pagedCreatorGroups = listPage(visibleCreatorGroups, groupListPage.key === groupListPageKey ? groupListPage.page : 1, 10)
+  const groupMemberPageKey = String(selectedCreatorGroup?.id || '')
+  const pagedGroupMembers = listPage(selectedCreatorGroupCreators, groupMemberPage.key === groupMemberPageKey ? groupMemberPage.page : 1, 30)
   const selectedCreatorGroupPriceStats = useMemo(
     () => getCreatorGroupPriceStats(selectedCreatorGroupCreators),
     [selectedCreatorGroupCreators],
@@ -19475,7 +19489,7 @@ function AppContent() {
                 <p>발굴 후보나 메시지 전 후보 풀에서 세그먼트를 만들면 이곳에서 관리할 수 있습니다.</p>
               </div>
             ) : (
-              visibleCreatorGroups.map((group) => {
+              pagedCreatorGroups.items.map((group) => {
                 const groupCreators = getCreatorsByIds(creators, group.creatorIds || []).filter(creator => !isCandidateExcluded(creator))
                 const platforms = Array.from(new Set(groupCreators.map((creator) => creator.platform).filter(Boolean))).slice(0, 3)
                 const groupViews = groupCreators.reduce((sum, creator) => sum + getAverageViews(creator), 0)
@@ -19562,6 +19576,7 @@ function AppContent() {
               })
             )}
           </div>
+          <ListPagination label="후보 그룹" value={pagedCreatorGroups} onChange={page => setGroupListPage({ key: groupListPageKey, page })} />
           <aside className="creator-group-detail-panel" id="creator-group-members" ref={creatorGroupDetailRef} tabIndex={-1} aria-label="선택한 그룹의 후보 풀">
             {selectedCreatorGroup ? (
               <>
@@ -19599,9 +19614,10 @@ function AppContent() {
                     <Trash2 size={16} aria-hidden="true" />
                   </button>
                 </div>
+                <ListPagination label="그룹 멤버" value={pagedGroupMembers} onChange={page => setGroupMemberPage({ key: groupMemberPageKey, page })} />
                 {selectedCreatorGroupCreators.length ? (
                   <div className="creator-group-member-list">
-                    {selectedCreatorGroupCreators.map((creator) => (
+                    {pagedGroupMembers.items.map((creator) => (
                       <article className="creator-group-member-row" key={creator.id}>
                         <label className="creator-group-member-check" aria-label={`${creator.name} 선택`}>
                           <input
