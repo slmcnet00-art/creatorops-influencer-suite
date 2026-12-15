@@ -1,3 +1,4 @@
+import { assertShortformGuideHandoff, shortformHandoffAppendix } from '../shared/shortformGuideLink.js'
 import { assertCampaignGenerationFacts } from './campaignGenerationQuality.js'
 import { assertKnowledgeCitations } from './adminKnowledgeContext.js'
 import { assertCreativeExecution } from './creativeExecution.js'
@@ -21,10 +22,11 @@ export async function generateReviewedCreative({ prompt, campaign, trace, princi
     })
     const appendix = rows.length ? '\n\n## 학습자료 적용 원칙 / 学習資料の適用原則\n' + rows.map(({ material, quote, application }) => `- [K:${material.citationId}] ${material.name}\n  원문 원칙 / 原文の原則: “${quote}”\n  제안 적용 / 応用案: ${application}`).join('\n') : ''
     const cleanText = review.text.replace(/^#{1,6}\s*(?:[0-9]+[.)]?\s*)?(?:학습자료|学習資料)[^\n]*\n[\s\S]*?(?=^#{1,6}\s|$(?![\s\S]))/gm, '').split('\n').filter(line => !/\[K:/.test(line)).join('\n')
-    const text = cleanText + appendix
+    const text = cleanText + (kind === 'guide' ? shortformHandoffAppendix(campaign) : '') + appendix
     assertCampaignGenerationFacts(cleanText + rows.map(row => row.application).join('\n'), campaign, source)
     if (principles.length || !trace.sources.length) assertKnowledgeCitations(text, trace)
     assertCreativeExecution(text, kind)
+    if (kind === 'guide') assertShortformGuideHandoff(cleanText, campaign)
     return { ...review, text }
   }
   const reviewed = await run(`${prompt}\n\n## DRAFT TO AUDIT AND REWRITE (not factual evidence)\n<draft>\n${draft}\n</draft>\nReturn the full corrected document using only the ORIGINAL supplied facts and references.`, { stage: 'review', validateOutput: validate })

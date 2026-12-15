@@ -1786,6 +1786,7 @@ app.post('/ai/content-guide', async (request, response, next) => {
     response.json({
       data: {
         guide,
+        shortformPlanId: campaign?.shortformGuideConstraints?.planId || campaign?.shortformSelectedPlanId || null,
         learningTrace: { ...assertKnowledgeCitations(guide, knowledge.trace), editorialReview: generated.review },
         editorialReview: generated.review,
         policyVersion: config?.version || null,
@@ -5062,6 +5063,7 @@ function buildCampaignStrategyPrompt({
   return [
     'Create an execution-ready influencer campaign strategy in Korean.',
     creativeExecutionInstructions('strategy'),
+    'When shortformGuideConstraints exists, keep confirmedHook, every mustKeep line, CTA and both original A/B URLs. Individualize speaking rhythm, setting, proof props and caption tone only from the supplied creator evidence. State three evidence-based adaptation decisions or mark unavailable style evidence; never invent that you watched their videos. Keep fixed campaign requirements and optional personal adaptations separate. Do not replace a face comparison with a hand test just because the creator prefers hands-only content: propose anonymized cropped face footage or mark this production conflict for approval. The common guide may be older than the selected shortform plan: the selected plan and explicit constraints take priority. Never replace the selected core concept with a new generic campaign concept.',
     'Respect all campaign.contentFormats selections as the deliverable formats, independently of campaign type and platform. Adapt conflicting draft deliverables to these formats. If empty, leave formats for agreement.',
     `The target market is ${campaign.targetCountry || 'KR'}. Keep internal strategy explanations in Korean, but write every creator-facing message, hook, caption, and example in ${language.label}.`,
     'Improve the supplied deterministic draft without deleting useful details. Use only supplied facts and administrator knowledge.',

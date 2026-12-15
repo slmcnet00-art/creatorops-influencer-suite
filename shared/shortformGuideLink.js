@@ -1,0 +1,41 @@
+import { referenceKey } from './referenceCollection.js'
+import { shortformPlanText } from './shortformPlanning.js'
+const fail = message => { throw Object.assign(new Error(message), { status: 422 }) }
+export function selectedShortformPlan(campaign = {}) {
+  return campaign.shortformPlans?.find(p => p.id === campaign.shortformSelectedPlanId) || null
+}
+export function shortformGuideConstraints(campaign = {}) {
+  const selected = selectedShortformPlan(campaign)
+  if (!selected) return campaign.shortformGuideConstraints || null
+  return { planId: selected.id, title: selected.plan.title, confirmedHook: selected.input.brand.confirmedHook || '', mustKeep: selected.input.brand.mustKeep || '', cta: selected.input.brand.cta || '', references: selected.input.references.map(r => ({ role:r.role,url:r.url,title:r.title,views:r.views,source:r.source,viewsAsOf:r.viewsAsOf,observation:r.observation || '' })) }
+}
+export function guidePlanStatus(campaign, guide) {
+  const selected = selectedShortformPlan(campaign)
+  if (!selected) return { state:'none',label:'숏폼 기획 미선택' }
+  if (!guide?.guide) return { state:'pending',label:`적용 예정: ${selected.plan.title}` }
+  return guide.shortformPlanId === selected.id ? { state:'linked',label:`적용 기획: ${selected.plan.title}` } : { state:'stale',label:'선택한 숏폼 기획이 변경됨 · 개별 가이드 재생성 필요' }
+}
+export function individualGuideBase(campaign, commonGuide = '') {
+  const selected = selectedShortformPlan(campaign)
+  if (selected && (!commonGuide || campaign.contentGuideShortformPlanId !== selected.id)) return shortformPlanText(selected)
+  return commonGuide
+}
+export function assertShortformGuideHandoff(text, campaign = {}) {
+  const constraints = shortformGuideConstraints(campaign)
+  if (!constraints) return
+  for (const phrase of [constraints.confirmedHook, constraints.cta].filter(v => String(v).trim())) if (!String(text).includes(phrase.trim())) fail('선택한 숏폼 기획의 확정 훅·CTA가 가이드에서 누락되거나 바뀌었습니다. 다시 생성해주세요.')
+  for (const line of String(constraints.mustKeep || '').split(/\r?\n/).map(v => v.trim()).filter(Boolean)) {
+    // Production directions can add punctuation or descriptive words, but cannot lose ordered conditions.
+    const tokens = line.match(/[\p{L}\p{N}]+/gu) || []
+    if (tokens.length && !new RegExp(tokens.join('.{0,12}?'), 'su').test(String(text))) fail('선택한 숏폼 기획의 필수 시간·촬영 조건이 개별 가이드에서 누락되었습니다. 다시 생성해주세요.')
+  }
+}
+export function shortformHandoffAppendix(campaign = {}) {
+  const c = shortformGuideConstraints(campaign)
+  if (!c) return ''
+  return `\n\n## 연결된 숏폼 기획 · 고정 제작 기준 / Linked production requirements\n선택 기획 / Selected plan: ${c.title}\n확정 훅 / Fixed hook: ${c.confirmedHook || '미지정'}\n필수 장면 / Required scenes:\n${c.mustKeep || '미지정'}\n확정 CTA / Fixed CTA: ${c.cta}\n개별 말투·장소·소품은 조정할 수 있지만 위 확정 내용과 비교 조건은 유지합니다. 실제 결과·효과는 촬영 전 미확인이며 새 성과를 보장하지 않습니다.\n${(c.references || []).map(r => `${r.role} 원본 / Original: ${r.title}\n${r.url}`).join('\n')}`
+}
+export function normalizePlanningReference(reference = {}) {
+  if (/이미지|image/i.test(reference.mediaType || '') || !referenceKey(reference.url)) fail('숏폼 기획에는 원본 영상 링크를 선택해주세요. 이미지·프로필·로그인 페이지는 사용할 수 없습니다.')
+  return { ...reference, title: reference.title || reference.name || '선택한 영상', source: reference.source || '레퍼런스 검색 결과 · 공개 수치', views: reference.views ?? reference.viewCount ?? null, viewsAsOf: reference.viewsAsOf || reference.collectedAtIso || reference.checkedAt || reference.collectedAt || '', observation: reference.observation || '' }
+}
