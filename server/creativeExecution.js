@@ -1,6 +1,8 @@
+import { SHORTFORM_INSTRUCTIONS } from './shortformPlanning.js'
 export function creativeExecutionInstructions(kind) {
   return [
     '\n## Creative execution quality (current task, not a generic playbook)',
+    SHORTFORM_INSTRUCTIONS,
     'A slogan, generic benefits list, or "introduce the app then add CTA" is not an executable plan. Do not promise virality.',
     'Start from one specific audience tension, one observable product proof, and one behavior to ask for. State the evidence and the uncertainty behind that hypothesis.',
     'Develop THREE materially different concepts (different opening image, tension and proof task, not synonyms of the same line). Select one and explain why it fits the supplied audience/creator evidence. Avoid default "오늘 뭐 먹지?" hooks unless an actual, specific cooking constraint changes the premise.',

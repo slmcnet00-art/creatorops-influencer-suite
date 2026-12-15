@@ -1,0 +1,89 @@
+import { referenceKey } from './referenceCollection.js'
+
+export const SHORTFORM_STRUCTURES = ['템플릿형', '비포애프터형', '밈·이벤트형', '정보제공형', '문제해결형', '스토리텔링형', '캡션형']
+export const SHORTFORM_HOOKS = ['상식 파괴', '구체화', '자아 훔쳐내기', '금지·위험', '권위 부여', '마인드리딩', '결론 숨김']
+export const SHORTFORM_PRINCIPLES = ['구체적 숫자', '특이한 장면', '유행 음악', '유행 장면', '박자에 맞추기', '첫 1초', '의외성·되감기', '스토리텔링', '감성', '댓글 참여', '언매칭', '친근함', '특이한 배경', '대중적 표현', '가치 깎기', '트렌드 변형', '팔로우할 이유', '변화서사']
+export const SHORTFORM_PROOF_TYPES = ['고객 후기', '경력', '수상', '유명인 사용', '협력관계·규모', '기사', '지인 추천', '누적 판매', '반품 이력', '재구매율', '전문기관 인증', '학력·직함', '기부', '원재료', '방문 경험', '가족 사용', '실제 사용 경험']
+const fail = message => { throw Object.assign(new Error(message), { status: 422 }) }
+const str = (v, max = 3000) => String(v ?? '').trim().slice(0, max)
+export function shortformReferenceThumbnail(reference) {
+  const key = referenceKey(reference?.url)
+  if (!key) return ''
+  if (key.startsWith('youtube:')) return `https://i.ytimg.com/vi/${key.split(':')[1]}/hqdefault.jpg`
+  const url = reference?.thumbnailUrl || reference?.thumbnail || ''
+  try { return new URL(url).protocol === 'https:' ? url : '' } catch { return '' }
+}
+export function referenceAssessment(reference, goal = 'exposure') {
+  const count = reference?.views ?? reference?.viewCount
+  const views = count === null || count === undefined || count === '' ? null : Number(count)
+  const validViews = Number.isSafeInteger(views) && views >= 0 ? views : null
+  const measured = Boolean(reference?.source && Number.isFinite(Date.parse(reference?.viewsAsOf || reference?.collectedAt || reference?.collectedAtIso || '')))
+  const conversion = reference?.conversionEvidence
+  const conversionVerified = Boolean(conversion?.source && Number.isFinite(Date.parse(conversion?.measuredAt || '')) && Number.isSafeInteger(Number(conversion?.purchases)) && Number(conversion?.purchases) > 0)
+  const qualified = Boolean(referenceKey(reference?.url) && ((goal !== 'exposure' && conversionVerified) || (validViews >= 500000 && measured)))
+  return { views: validViews, qualified, basis: goal !== 'exposure' && conversionVerified ? '제공된 구매 자료' : qualified ? '조회수 50만 이상 · 수집 시점 기록' : '성과 검증 필요', analysis: reference?.observation?.trim() ? '사용자 제공 장면 관찰' : '메타데이터만 확인 · 장면 분석 미완료' }
+}
+export function normalizePlanningInput(input = {}) {
+  const goal = ['exposure', 'conversion', 'mixed'].includes(input.goal) ? input.goal : 'exposure'
+  const duration = Number(input.duration)
+  if (![15, 30, 45, 60, 90].includes(duration)) fail('영상 길이를 선택해주세요.')
+  const brand = Object.fromEntries(['industry', 'product', 'target', 'difference', 'cta', 'proof', 'confirmedHook', 'mustKeep'].map(key => [key, str(input.brand?.[key])]))
+  if (['industry', 'product', 'target', 'difference', 'cta'].some(key => !brand[key])) fail('업종·제품·타겟·차별점·CTA 5가지를 채워주세요. 미확인 차별점은 확인 필요로 입력할 수 있습니다.')
+  const references = ['A', 'B'].map(role => {
+    const r = input.references?.[role]
+    if (!referenceKey(r?.url)) fail(`${role} 레퍼런스의 원본 영상 링크를 선택해주세요.`)
+    return { role, url: r.url, title: str(r.title || r.name, 300), platform: str(r.platform, 30), views: referenceAssessment(r).views, source: str(r.source, 300), viewsAsOf: str(r.viewsAsOf || r.collectedAt || r.collectedAtIso, 100), observation: str(r.observation, 8000), conversionEvidence: r.conversionEvidence ? { source: str(r.conversionEvidence.source, 300), measuredAt: str(r.conversionEvidence.measuredAt, 100), purchases: Number(r.conversionEvidence.purchases) || null } : null }
+  })
+  if (referenceKey(references[0].url) === referenceKey(references[1].url)) fail('A 형식과 B 내용에는 서로 다른 영상을 선택해주세요.')
+  const unverified = references.filter(r => !referenceAssessment(r, goal).qualified || !r.observation)
+  if (unverified.length && input.allowUnverified !== true) fail('성과·장면 미확인 자료가 있습니다. 원본을 보고 관찰을 적거나, 검증 전 초안으로 진행을 선택해주세요.')
+  return { goal, duration, brand, references, structures: (Array.isArray(input.structures) ? input.structures : []).filter(v => SHORTFORM_STRUCTURES.includes(v)).slice(0, 7), hooks: (Array.isArray(input.hooks) ? input.hooks : []).filter(v => SHORTFORM_HOOKS.includes(v)).slice(0, 7), allowUnverified: unverified.length > 0 }
+}
+export function parseShortformPlan(text, input, { enforceConfirmed = true } = {}) {
+  let plan
+  try { plan = JSON.parse(String(text).replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')) } catch { fail('촬영 패키지 형식이 올바르지 않습니다. 다시 생성해주세요.') }
+  if (!plan || typeof plan !== 'object') fail('촬영 패키지가 비어 있습니다.')
+  for (const key of ['title', 'summary', 'caption']) if (typeof plan[key] !== 'string' || !plan[key].trim()) fail(`${key} 내용이 누락되었습니다.`)
+  if (!plan.combination?.fromA || !plan.combination?.fromB || !plan.combination?.newIdea || !plan.combination?.doNotCopy) fail('A 형식·B 내용의 조합 근거가 누락되었습니다.')
+  if (!Array.isArray(plan.hooks) || plan.hooks.length !== 3 || plan.hooks.some(h => !h.copy || !h.visual || !h.formula)) fail('첫 1초 후킹 3안을 모두 작성해야 합니다.')
+  if (!Array.isArray(plan.timeline) || plan.timeline.length < 3 || plan.timeline.length > 24) fail('컷별 대본이 부족하거나 너무 깁니다.')
+  let cursor = 0
+  for (const shot of plan.timeline) {
+    if (typeof shot.start !== 'number' || typeof shot.end !== 'number' || Math.abs(shot.start - cursor) > 0.01 || shot.end <= shot.start || !shot.visual || !shot.narration || !shot.subtitle || !shot.audio || !shot.transition || !['A', 'B', 'new'].includes(shot.sourceRole)) fail('컷 타임라인은 0초부터 공백·겹침 없이 장면·멘트·자막·오디오·전환·출처 역할을 포함해야 합니다.')
+    cursor = shot.end
+  }
+  if (Math.abs(cursor - input.duration) > 0.01 || plan.timeline[0].end > 3) fail('첫 컷은 3초 이내이고 전체 길이는 선택한 길이와 같아야 합니다.')
+  if (!Array.isArray(plan.doubts) || plan.doubts.length < 1 || plan.doubts.some(d => !d.question || !d.proofShot || !d.sellingPoint || !d.evidence)) fail('구매 의심·입증 장면·셀링포인트·근거를 연결해주세요.')
+  const categories = ['장소', '의상', '소품', '그래픽', '오디오', '조명', '촬영', '편집', '확인사항']
+  if (!Array.isArray(plan.checklist) || categories.some(c => !plan.checklist.some(row => row.category === c && row.item))) fail('촬영 체크리스트 9개 영역을 모두 작성해야 합니다.')
+  if (!Array.isArray(plan.hashtags) || plan.hashtags.some(v => typeof v !== 'string') || !plan.dm?.keyword || !plan.dm?.message || !plan.dm?.followUp || !plan.experiment?.variable || !plan.experiment?.variantA || !plan.experiment?.variantB || !plan.experiment?.metric || !plan.experiment?.reviewAt || !plan.experiment?.decision || !Array.isArray(plan.openQuestions) || plan.openQuestions.some(v => typeof v !== 'string')) fail('캡션·DM 초안·한 변수 비교 실험·확인사항이 누락되었습니다.')
+  if (enforceConfirmed) {
+    for (const r of input.references) if (!r.observation && !/미확인|제안|확인 전|가설/.test(plan.combination[r.role === 'A' ? 'fromA' : 'fromB'])) fail('장면 관찰이 없는 레퍼런스는 원본 분석이 아닌 제안으로 구분해야 합니다.')
+    const publicCopy = [plan.title, plan.summary, plan.caption, ...plan.hooks.map(h => h.copy), ...plan.timeline.flatMap(s => [s.narration, s.subtitle])].join('\n')
+    const supplied = JSON.stringify(input.brand)
+    for (const phrase of ['걱정 끝', '하나로 해결', '무조건 효과', '효과가 입증', '구매 보장', '조회수 보장']) if (publicCopy.includes(phrase) && !supplied.includes(phrase)) fail('근거 없이 효과·성과를 단정하는 문구가 있습니다. 비교·검증 질문으로 수정해주세요.')
+    const last = plan.timeline.at(-1)
+    if (last.end - last.start > 5) fail('마지막 CTA 컷은 5초 이내로 구성하고 비교·사용 이유에 시간을 배분해주세요.')
+  }
+  if (enforceConfirmed && input.brand.confirmedHook && !plan.timeline.some(s => s.narration.includes(input.brand.confirmedHook) || s.subtitle.includes(input.brand.confirmedHook))) fail('확정 훅이 컷별 대본에서 바뀌었습니다.')
+  if (enforceConfirmed && !plan.caption.includes(input.brand.cta)) fail('확정 CTA가 업로드 캡션에서 바뀌었습니다.')
+  if (enforceConfirmed && input.brand.mustKeep && input.brand.mustKeep.split(/\r?\n/).map(v => v.trim()).filter(Boolean).some(line => !plan.timeline.flatMap(shot => [shot.visual, shot.narration, shot.subtitle]).join('\n').includes(line))) fail('반드시 유지할 내용이 컷별 대본에서 누락되었습니다.')
+  const allowedUrls = new Set((JSON.stringify(input).match(/https?:\/\/[^\s"<>]+/g) || []).map(u => u.replace(/[).,]+$/, '')))
+  if ((JSON.stringify(plan).match(/https?:\/\/[^\s"<>]+/g) || []).some(u => !allowedUrls.has(u.replace(/[).,]+$/, '')))) fail('입력에 없는 링크가 생성되었습니다.')
+  return plan
+}
+export function saveShortformPlan(campaign, record) {
+  if (!campaign || !record?.id || !record.input || !record.plan) fail('캠페인과 생성 결과가 필요합니다.')
+  const references = [...new Map([...(campaign.guideReferences || []), ...record.input.references.map(r => ({ ...r, analysis: r.observation || '장면 확인 전 기획 참고', source: r.source || '사용자 선택 자료' }))].map(r => [referenceKey(r.url), r])).values()]
+  if (references.length > 6) fail('캠페인 참고자료가 6개를 초과합니다. 기존 연결을 정리한 뒤 기획을 저장해주세요.')
+  return { ...campaign, shortformPlans: [record, ...(campaign.shortformPlans || []).filter(p => p.id !== record.id)].slice(0, 30), shortformSelectedPlanId: record.id, guideReferences: references }
+}
+export function shortformPlanText(record) {
+  const p = record.plan, input = record.input
+  return [`# ${p.title}`, p.summary, `A 형식: ${input.references[0].title}\n${input.references[0].url}\nB 내용: ${input.references[1].title}\n${input.references[1].url}`, `## 조합\nA: ${p.combination.fromA}\nB: ${p.combination.fromB}\n새 기획: ${p.combination.newIdea}\n차용 제외: ${p.combination.doNotCopy}`, '## 첫 1초 후킹 3안', ...p.hooks.map(h => `${h.copy}\n장면: ${h.visual} · ${h.formula}`), '## 컷별 촬영 대본 (제안)', ...p.timeline.map(s => `${s.start}–${s.end}초\n장면: ${s.visual}\n멘트: ${s.narration}\n자막: ${s.subtitle}\n오디오: ${s.audio}\n전환: ${s.transition}\n차용: ${s.sourceRole}`), '## 구매 의심과 입증', ...p.doubts.map(d => `${d.question}\n장면: ${d.proofShot}\n셀링포인트: ${d.sellingPoint}\n근거: ${d.evidence}`), '## 촬영 체크리스트', ...p.checklist.map(c => `[ ] ${c.category}: ${c.item}`), `## 업로드 캡션\n${p.caption}\n${p.hashtags.join(' ')}`, `## DM 초안 (발송되지 않음)\n댓글 키워드: ${p.dm.keyword}\n${p.dm.message}\n후속: ${p.dm.followUp}`, `## 다음 비교 실험\n변수: ${p.experiment.variable}\nA: ${p.experiment.variantA}\nB: ${p.experiment.variantB}\n지표: ${p.experiment.metric}\n확인 시점: ${p.experiment.reviewAt}\n판단: ${p.experiment.decision}`, `## 확인사항\n${p.openQuestions.join('\n')}`].join('\n\n')
+}
+export function shortformCreativeContext(campaign = {}) {
+  const selected = campaign.shortformPlans?.find(p => p.id === campaign.shortformSelectedPlanId)
+  if (!selected && campaign.shortformCreativeDraftText) return String(campaign.shortformCreativeDraftText).slice(0, 24000)
+  return selected ? '\n## Selected shortform creative draft (not product facts or approved performance; retain explicit operator constraints)\n' + (shortformPlanText(selected) + (selected.feedback ? '\nUser-reported outcome; not independently verified, not an approved operating principle:\n' + JSON.stringify(selected.feedback) : '')).slice(0, 24000) : ''
+}

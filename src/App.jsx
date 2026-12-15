@@ -1,3 +1,4 @@
+import ShortformStudio from './ShortformStudio.jsx'
 import ReferenceCollectionPanel from './ReferenceCollectionPanel.jsx'
 import { attachCollectionReferences } from '../shared/referenceCollection.js'
 import { indexedCreatorsByIds } from './creatorLookup.js'
@@ -7938,6 +7939,8 @@ function AppContent() {
     maxResults: '36',
   })
   const [referenceMode, setReferenceMode] = useState('content')
+  const [shortformPicks, setShortformPicks] = useState({})
+  const [shortformSession, setShortformSession] = useState(null)
   const [brandDirectoryView, setBrandDirectoryView] = useState('top')
   const [brandInsightView, setBrandInsightView] = useState('list')
   const [brandInsightTab, setBrandInsightTab] = useState('collection')
@@ -19696,15 +19699,15 @@ function AppContent() {
         )}
 
         {visibleSection === 'references' && (
-        <section className={`panel reference-board-panel ${referenceMode === 'brand' ? 'brand-mode' : referenceMode === 'winning' ? 'winning-mode' : 'content-mode'}`}>
+        <section className={`panel reference-board-panel ${referenceMode === 'brand' ? 'brand-mode' : referenceMode === 'winning' ? 'winning-mode' : referenceMode === 'studio' ? 'studio-mode' : 'content-mode'}`}>
           <div className="panel-heading">
             <div>
-              <span className="mini-label">{referenceMode === 'winning' ? '승인 자산' : '콘텐츠 레퍼런스'}</span>
-              <h2>{referenceMode === 'winning' ? '위닝 소재 저장소' : '인기 콘텐츠 레퍼런스'}</h2>
+              {referenceMode !== 'studio' && <span className="mini-label">{referenceMode === 'winning' ? '승인 자산' : '콘텐츠 레퍼런스'}</span>}
+              <h2>{referenceMode === 'studio' ? '레퍼런스로 촬영 기획' : referenceMode === 'winning' ? '위닝 소재 저장소' : '인기 콘텐츠 레퍼런스'}</h2>
             </div>
             <div className="panel-heading-actions">
               <span className="result-count">
-                {referenceMode === 'winning'
+                {referenceMode === 'studio' ? '선택 → 조합 → 촬영 → 피드백' : referenceMode === 'winning'
                   ? `승인 ${approvedWinningTemplates.length} · 자사 성과 ${ownedWinningTemplates.length}`
                   : `영상 ${referenceTotals.videos} · 이미지 ${referenceTotals.images}`}
               </span>
@@ -19750,7 +19753,13 @@ function AppContent() {
               <span>위닝 소재 저장소</span>
               <small>승인 구조·성과 근거</small>
             </button>
+            <button className={referenceMode === 'studio' ? 'active' : ''} type="button" onClick={() => setReferenceMode('studio')}><Video size={17}/><span>숏폼 기획 스튜디오</span><small>A 형식 × B 내용 · 촬영 패키지</small></button>
           </div>
+          {referenceMode === 'studio' && <ShortformStudio key={activeBrand.id} campaigns={brandCampaigns} brand={activeBrand} picked={shortformPicks} resume={brandCampaigns.some(c => String(c.id) === String(shortformSession?.campaignId)) ? shortformSession : null} canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} onBrowse={(role, input, campaignId) => { setShortformSession({ role, input, campaignId }); setReferenceMode('content') }} onSave={(campaignId, patch) => {
+            if (!canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) throw new Error('캠페인 편집 권한이 필요합니다.')
+            if (!brandCampaigns.some(c => String(c.id) === String(campaignId))) throw new Error('현재 브랜드의 캠페인을 선택해주세요.')
+            updateWorkspace(current => ({ ...current, campaigns: current.campaigns.map(c => String(c.id) === String(campaignId) ? { ...c, ...patch } : c) }))
+          }}/>}
 
           {referenceMode === 'brand' && selectedBrandInsight && (
             <div className={`brand-insight-suite ${brandInsightView === 'detail' ? 'detail-mode' : 'list-mode'}`}>
@@ -20004,7 +20013,7 @@ function AppContent() {
 
           {referenceMode === 'content' && (
             <>
-            <ReferenceCollectionPanel campaigns={brandCampaigns} onAttach={(campaignId, references) => {
+            <ReferenceCollectionPanel initialOpen={Boolean(shortformSession)} onChooseReference={(role, reference) => { setShortformPicks(p => ({ ...p, [role]: reference })); setReferenceMode('studio') }} campaigns={brandCampaigns} onAttach={(campaignId, references) => {
               if (!canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) throw new Error('캠페인 편집 권한이 필요합니다.')
               const target = brandCampaigns.find(c => String(c.id) === String(campaignId))
               const updated = attachCollectionReferences(target, references)
@@ -20018,7 +20027,7 @@ function AppContent() {
             </>
           )}
 
-          {referenceMode !== 'winning' && (
+          {referenceMode !== 'winning' && referenceMode !== 'studio' && (
           <>
           <div className="reference-country-tabs" aria-label="레퍼런스 국가 빠른 필터">
             {referenceCountryOptions.map((countryOption) => (
