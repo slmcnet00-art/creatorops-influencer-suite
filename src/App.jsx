@@ -1,3 +1,5 @@
+import ReferencePlanningActions from './ReferencePlanningActions.jsx'
+import { selectedShortformPlan, shortformGuideConstraints, guidePlanStatus, individualGuideBase, normalizePlanningReference } from '../shared/shortformGuideLink.js'
 import ShortformStudio from './ShortformStudio.jsx'
 import ReferenceCollectionPanel from './ReferenceCollectionPanel.jsx'
 import { attachCollectionReferences } from '../shared/referenceCollection.js'
@@ -13988,6 +13990,28 @@ function AppContent() {
     showToast('데모 데이터로 초기화했어요.')
   }
 
+  const chooseShortformReference = (role, reference) => {
+    try {
+      const normalized = normalizePlanningReference(reference)
+      setShortformPicks(current => ({ ...current, [role]: normalized }))
+      setShortformSession(current => {
+        const campaignId = brandCampaigns.find(c => String(c.id) === String(current?.campaignId))?.id || brandCampaigns.find(c => String(c.id) === String(reference.campaignId))?.id || selectedCampaign?.id
+        return { ...current, campaignId, role: null }
+      })
+      setCampaignDetailMode(false)
+      setActiveSection('references')
+      setReferenceMode('studio')
+    } catch (error) { showToast(error.message) }
+  }
+
+  const openShortformForCampaign = campaign => {
+    setShortformSession({ campaignId: campaign.id })
+    setShortformPicks({})
+    setCampaignDetailMode(false)
+    setActiveSection('references')
+    setReferenceMode('studio')
+  }
+
   const openCampaign = (campaign, tab = 'overview') => {
     setCampaignDetailTab(typeof tab === 'string' ? tab : 'overview')
     setSelectedCampaignId(campaign.id)
@@ -14589,6 +14613,7 @@ function AppContent() {
                     ...item,
                     strategyInputRaw,
                     generatedContentGuide: guide,
+                    contentGuideShortformPlanId: shortformGuideConstraints(campaign)?.planId || null,
                     guideGeneratedAt: generatedAt,
                     generationState: {
                       ...(item.generationState || {}),
@@ -14617,13 +14642,16 @@ function AppContent() {
     } finally { campaignGenerationLock.current = false; setCampaignGenerationProgress('') }
   }
 
-  const generateCampaignIndividualGuidesForDetail = async (campaign) => {
+  const generateCampaignIndividualGuidesForDetail = async (campaign, onlyCreatorId = null) => {
     if (!campaign) return
     if (!campaign.generatedContentGuide) {
-      showToast('공통 가이드를 먼저 생성·검토한 후 개별 가이드를 생성하세요.')
-      return
+      if (!selectedShortformPlan(campaign)) {
+        showToast('공통 가이드 또는 저장한 숏폼 기획을 먼저 선택해주세요.')
+        return
+      }
     }
-    const guideCreators = getCampaignGuideCreators(campaign)
+    const allGuideCreators = getCampaignGuideCreators(campaign)
+    const guideCreators = allGuideCreators.filter(c => onlyCreatorId === null || String(c.id) === String(onlyCreatorId))
     if (!guideCreators.length) {
       showToast('개별 가이드를 만들 배정/섭외 크리에이터가 없습니다.')
       return
@@ -14636,12 +14664,13 @@ function AppContent() {
     setCampaignGenerationProgress('개별 가이드 생성 준비 중')
     try {
       const campaignBrief = buildCampaignBriefFromCampaign(campaign)
-      const commonGuide = getCampaignContentGuide(campaign)
+      const commonGuide = individualGuideBase(campaign, campaign.generatedContentGuide ? getCampaignContentGuide(campaign) : '')
       const generatedAt = nowLabel()
       const nextUtmTrackingLogs = []
       const nextGuides = {}
-      for (const [index, creator] of guideCreators.entries()) {
-        setCampaignGenerationProgress(`${index + 1}/${guideCreators.length} · ${creator.name} 가이드 생성 중`)
+      for (const [position, creator] of guideCreators.entries()) {
+        const index = allGuideCreators.findIndex(item => String(item.id) === String(creator.id))
+        setCampaignGenerationProgress(`${position + 1}/${guideCreators.length} · ${creator.name} 가이드 생성 중`)
         const response = await fetch(`${apiBaseUrl}/ai/content-guide`, {
           method: 'POST', headers: await getAuthenticatedApiHeaders(),
           body: JSON.stringify({ brand: activeBrand, campaign: campaignGenerationInput(campaign, { includeStrategy: true }), creator, commonGuide, creators: guideCreators,
@@ -14690,6 +14719,8 @@ function AppContent() {
             generatedAt,
           } : null,
           guide: payload.data.guide,
+          shortformPlanId: payload.data.shortformPlanId || null,
+          shortformPlanTitle: shortformGuideConstraints(campaign)?.title || '',
           learningTrace: payload.data.learningTrace,
           policyVersion: payload.data.policyVersion,
           engine: 'admin-policy-api',
@@ -14897,6 +14928,7 @@ function AppContent() {
   const downloadCampaignIndividualGuide = async (campaign, creator, format = 'docx') => {
     if (!campaign || !creator) return
     const guide = getCampaignIndividualGuide(campaign, creator)
+    if (!guide) { showToast('이 인플루언서의 가이드를 먼저 생성해주세요.'); return }
     const filenameBase = `creatorops-${safeFilePart(activeBrand.name || 'brand')}-${safeFilePart(campaign.name || 'campaign')}-${safeFilePart(creator.name)}-personal-guide`
 
     if (format === 'pptx') {
@@ -19734,7 +19766,6 @@ function AppContent() {
               onClick={() => {
                 setReferenceMode('content')
                 setReferencePage(1)
-                setReferenceSearchResults([])
               }}
             >
               <Video size={17} />
@@ -19755,7 +19786,7 @@ function AppContent() {
             </button>
             <button className={referenceMode === 'studio' ? 'active' : ''} type="button" onClick={() => setReferenceMode('studio')}><Video size={17}/><span>숏폼 기획 스튜디오</span><small>A 형식 × B 내용 · 촬영 패키지</small></button>
           </div>
-          {referenceMode === 'studio' && <ShortformStudio key={activeBrand.id} campaigns={brandCampaigns} brand={activeBrand} picked={shortformPicks} resume={brandCampaigns.some(c => String(c.id) === String(shortformSession?.campaignId)) ? shortformSession : null} canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} onBrowse={(role, input, campaignId) => { setShortformSession({ role, input, campaignId }); setReferenceMode('content') }} onSave={(campaignId, patch) => {
+          {referenceMode === 'studio' && <ShortformStudio key={activeBrand.id} campaigns={brandCampaigns} brand={activeBrand} picked={shortformPicks} resume={brandCampaigns.some(c => String(c.id) === String(shortformSession?.campaignId)) ? shortformSession : null} canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} onOpenGuides={campaignId => { const target = brandCampaigns.find(c => String(c.id) === String(campaignId)); if (target) { openCampaign(target, 'strategy'); requestAnimationFrame(() => document.getElementById('campaign-individual-guides')?.scrollIntoView({ block: 'start' })) } }} onBrowse={(role, input, campaignId) => { setShortformSession({ role, input, campaignId, source: 'search' }); setReferenceMode('content') }} onSave={(campaignId, patch) => {
             if (!canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) throw new Error('캠페인 편집 권한이 필요합니다.')
             if (!brandCampaigns.some(c => String(c.id) === String(campaignId))) throw new Error('현재 브랜드의 캠페인을 선택해주세요.')
             updateWorkspace(current => ({ ...current, campaigns: current.campaigns.map(c => String(c.id) === String(campaignId) ? { ...c, ...patch } : c) }))
@@ -20013,7 +20044,8 @@ function AppContent() {
 
           {referenceMode === 'content' && (
             <>
-            <ReferenceCollectionPanel initialOpen={Boolean(shortformSession)} onChooseReference={(role, reference) => { setShortformPicks(p => ({ ...p, [role]: reference })); setReferenceMode('studio') }} campaigns={brandCampaigns} onAttach={(campaignId, references) => {
+            {shortformSession?.role && <div className="campaign-shortform-link"><p><strong>{shortformSession.role === 'A' ? 'A · 형식' : 'B · 내용'} 레퍼런스 선택 중</strong><br/>아래 일반 검색 결과 또는 대량 수집 라이브러리에서 영상을 선택하세요. 이전 검색과 기획 입력은 유지됩니다.</p><button type="button" className="secondary-button compact-button" onClick={() => setReferenceMode('studio')}>기획으로 돌아가기</button></div>}
+            <ReferenceCollectionPanel initialOpen={shortformSession?.source === 'library'} onChooseReference={chooseShortformReference} campaigns={brandCampaigns} onAttach={(campaignId, references) => {
               if (!canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) throw new Error('캠페인 편집 권한이 필요합니다.')
               const target = brandCampaigns.find(c => String(c.id) === String(campaignId))
               const updated = attachCollectionReferences(target, references)
@@ -20340,6 +20372,7 @@ function AppContent() {
                     <span className="type-chip">{item.country || '국가 미입력'}</span>
                   </div>
                   <strong>{item.title}</strong>
+                  {referenceMode === 'content' && <ReferencePlanningActions reference={item} onChoose={chooseShortformReference}/>}
                   <p>{item.publishedAt} · 저장 {item.savedAt}</p>
                   <MetricDefinitionDetails metricKey="reference-observation" rows={[item]} />
                   <div className="tracked-account-meta">
@@ -20587,6 +20620,7 @@ function AppContent() {
                       <span>{item.mediaType} · {item.platform} · {item.country || '국가 미입력'} · 폭발 {getReferenceVirality(item) ? `${getReferenceVirality(item).toFixed(1)}x` : '-'}</span>
                     </div>
                     <div className="production-reference-actions">
+                      <ReferencePlanningActions reference={item} onChoose={chooseShortformReference}/>
                       <button className="secondary-button compact-button" type="button" onClick={() => analyzeReferenceForGuide(item)}>
                         {referenceGuideUsage?.referenceId === item.id ? '분석 보기' : '분석'}
                       </button>
@@ -21016,6 +21050,7 @@ function AppContent() {
 
                 </CampaignDetailPanel>
                 <CampaignDetailPanel id="strategy" activeTab={campaignDetailTab}>
+                <div className="campaign-shortform-link"><div><strong>{selectedShortformPlan(activeCampaignForModal) ? `연결된 숏폼 기획: ${selectedShortformPlan(activeCampaignForModal).plan.title}` : '숏폼 기획을 연결해 공통·개별 가이드에 적용하세요.'}</strong><p>레퍼런스 A/B와 확정 훅·필수 장면·CTA를 유지하고, 인플루언서별 촬영 방식과 말투를 조정합니다.</p>{activeCampaignForModal.generatedContentGuide && selectedShortformPlan(activeCampaignForModal) && activeCampaignForModal.contentGuideShortformPlanId !== activeCampaignForModal.shortformSelectedPlanId && <p className="guide-plan-state stale">공통 가이드는 이전 기획입니다. 개별 가이드는 현재 선택한 숏폼 기획을 기준으로 생성합니다.</p>}</div><button type="button" className="secondary-button compact-button" onClick={() => openShortformForCampaign(activeCampaignForModal)}>숏폼 기획 열기</button></div>
                 <div className="dashboard-section-label">
                   <span className="mini-label">가이드</span>
                   <small>전략 · 콘텐츠 · 첨부 · 개별 가이드</small>
@@ -21149,7 +21184,7 @@ function AppContent() {
                   </div>
                 </div>
 
-                <div className="campaign-guide-detail">
+                <div className="campaign-guide-detail" id="campaign-individual-guides">
                   <span className="mini-label">개별 가이드</span>
                   <strong>크리에이터별 전달 가이드</strong>
                   <p>
@@ -21181,7 +21216,8 @@ function AppContent() {
                               <p>
                                 {creator.platform} · {creator.handle} · 평균 조회 {compactNumber(creator.averageViews)}
                               </p>
-                              <small>{storedGuide?.generatedAt ? `생성 ${storedGuide.generatedAt}` : '생성 전 · 다운로드 시 초안 생성'}</small>
+                              <small>{storedGuide?.generatedAt ? `생성 ${storedGuide.generatedAt}` : '생성 전'}</small>
+                              <p className={`guide-plan-state ${guidePlanStatus(activeCampaignForModal, storedGuide).state}`}>{guidePlanStatus(activeCampaignForModal, storedGuide).label}</p>
                               {storedGuide?.guide && (
                                 <details className="content-guide-preview"><summary>{creator.name} 가이드 전체 보기</summary><pre>{storedGuide.guide}</pre></details>
                               )}
@@ -21193,9 +21229,11 @@ function AppContent() {
                               ) : null}
                             </div>
                             <div className="campaign-guide-actions compact-guide-actions">
+                              <button type="button" className="primary-button compact-button" disabled={Boolean(campaignGenerationProgress)} onClick={() => generateCampaignIndividualGuidesForDetail(activeCampaignForModal, creator.id)}>{storedGuide?.guide ? '이 인플루언서 가이드 재생성' : '이 인플루언서 가이드 생성'}</button>
                               <button
                                 className="secondary-button compact-button"
                                 type="button"
+                                disabled={!storedGuide?.guide}
                                 onClick={() => downloadCampaignIndividualGuide(activeCampaignForModal, creator, 'docx')}
                               >
                                 DOCX
@@ -21203,6 +21241,7 @@ function AppContent() {
                               <button
                                 className="secondary-button compact-button"
                                 type="button"
+                                disabled={!storedGuide?.guide}
                                 onClick={() => downloadCampaignIndividualGuide(activeCampaignForModal, creator, 'pptx')}
                               >
                                 PPT
@@ -21210,6 +21249,7 @@ function AppContent() {
                               <button
                                 className="secondary-button compact-button"
                                 type="button"
+                                disabled={!storedGuide?.guide}
                                 onClick={() => downloadCampaignIndividualGuide(activeCampaignForModal, creator, 'google')}
                               >
                                 Google
