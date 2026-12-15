@@ -175,6 +175,7 @@ import {
   searchYouTubeCreatorDiscovery,
 } from './dataConnectors'
 
+const CategoryReferenceLibrary = lazy(() => import('./CategoryReferenceLibrary.jsx'))
 const AdminDataRoom = lazy(() => import('./AdminDataRoom'))
 const AdminConsole = lazy(() => import('./AdminConsole'))
 const AuthPortal = lazy(() => import('./AuthPortal'))
@@ -7942,6 +7943,7 @@ function AppContent() {
   })
   const [referenceMode, setReferenceMode] = useState('content')
   const [shortformPicks, setShortformPicks] = useState({})
+  const [referenceLibraryQuery, setReferenceLibraryQuery] = useState({ category:'food',country:'',platform:'',structure:'',q:'',sort:'views',page:1 })
   const [shortformSession, setShortformSession] = useState(null)
   const [brandDirectoryView, setBrandDirectoryView] = useState('top')
   const [brandInsightView, setBrandInsightView] = useState('list')
@@ -13990,6 +13992,14 @@ function AppContent() {
     showToast('데모 데이터로 초기화했어요.')
   }
 
+  const attachReferenceLibraryToCampaign = (campaignId, references) => {
+    if (!canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) throw new Error('캠페인 편집 권한이 필요합니다.')
+    const target = brandCampaigns.find(c => String(c.id) === String(campaignId))
+    const updated = attachCollectionReferences(target, references)
+    updateWorkspace(current => ({ ...current, campaigns: current.campaigns.map(c => String(c.id) === String(target.id) ? { ...c, guideReferences: updated.guideReferences } : c) }))
+    showToast('전략·촬영 가이드 입력에 연결했습니다. 캠페인에서 생성 또는 재생성해주세요.')
+  }
+
   const chooseShortformReference = (role, reference) => {
     try {
       const normalized = normalizePlanningReference(reference)
@@ -19731,15 +19741,15 @@ function AppContent() {
         )}
 
         {visibleSection === 'references' && (
-        <section className={`panel reference-board-panel ${referenceMode === 'brand' ? 'brand-mode' : referenceMode === 'winning' ? 'winning-mode' : referenceMode === 'studio' ? 'studio-mode' : 'content-mode'}`}>
+        <section className={`panel reference-board-panel ${referenceMode === 'brand' ? 'brand-mode' : referenceMode === 'winning' ? 'winning-mode' : referenceMode === 'studio' ? 'studio-mode' : referenceMode === 'library' ? 'library-mode' : 'content-mode'}`}>
           <div className="panel-heading">
             <div>
-              {referenceMode !== 'studio' && <span className="mini-label">{referenceMode === 'winning' ? '승인 자산' : '콘텐츠 레퍼런스'}</span>}
-              <h2>{referenceMode === 'studio' ? '레퍼런스로 촬영 기획' : referenceMode === 'winning' ? '위닝 소재 저장소' : '인기 콘텐츠 레퍼런스'}</h2>
+              {referenceMode !== 'studio' && referenceMode !== 'library' && <span className="mini-label">{referenceMode === 'winning' ? '승인 자산' : '콘텐츠 레퍼런스'}</span>}
+              <h2>{referenceMode === 'library' ? '카테고리 레퍼런스 라이브러리' : referenceMode === 'studio' ? '레퍼런스로 촬영 기획' : referenceMode === 'winning' ? '위닝 소재 저장소' : '인기 콘텐츠 레퍼런스'}</h2>
             </div>
             <div className="panel-heading-actions">
               <span className="result-count">
-                {referenceMode === 'studio' ? '선택 → 조합 → 촬영 → 피드백' : referenceMode === 'winning'
+                {referenceMode === 'library' ? '주간 수집 · 일간 YouTube 수치' : referenceMode === 'studio' ? '선택 → 조합 → 촬영 → 피드백' : referenceMode === 'winning'
                   ? `승인 ${approvedWinningTemplates.length} · 자사 성과 ${ownedWinningTemplates.length}`
                   : `영상 ${referenceTotals.videos} · 이미지 ${referenceTotals.images}`}
               </span>
@@ -19784,8 +19794,10 @@ function AppContent() {
               <span>위닝 소재 저장소</span>
               <small>승인 구조·성과 근거</small>
             </button>
+            <button className={referenceMode === 'library' ? 'active' : ''} type="button" onClick={() => setReferenceMode('library')}><Bookmark size={17}/><span>카테고리 라이브러리</span><small>업종별 축적·정기 갱신</small></button>
             <button className={referenceMode === 'studio' ? 'active' : ''} type="button" onClick={() => setReferenceMode('studio')}><Video size={17}/><span>숏폼 기획 스튜디오</span><small>A 형식 × B 내용 · 촬영 패키지</small></button>
           </div>
+          {referenceMode === 'library' && <Suspense fallback={<p role="status">공유 라이브러리를 여는 중입니다…</p>}><CategoryReferenceLibrary initialQuery={referenceLibraryQuery} onQueryChange={setReferenceLibraryQuery} campaigns={brandCampaigns} onAttach={attachReferenceLibraryToCampaign} onChooseReference={chooseShortformReference}/></Suspense>}
           {referenceMode === 'studio' && <ShortformStudio key={activeBrand.id} campaigns={brandCampaigns} brand={activeBrand} picked={shortformPicks} resume={brandCampaigns.some(c => String(c.id) === String(shortformSession?.campaignId)) ? shortformSession : null} canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} onOpenGuides={campaignId => { const target = brandCampaigns.find(c => String(c.id) === String(campaignId)); if (target) { openCampaign(target, 'strategy'); requestAnimationFrame(() => document.getElementById('campaign-individual-guides')?.scrollIntoView({ block: 'start' })) } }} onBrowse={(role, input, campaignId) => { setShortformSession({ role, input, campaignId, source: 'search' }); setReferenceMode('content') }} onSave={(campaignId, patch) => {
             if (!canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) throw new Error('캠페인 편집 권한이 필요합니다.')
             if (!brandCampaigns.some(c => String(c.id) === String(campaignId))) throw new Error('현재 브랜드의 캠페인을 선택해주세요.')
@@ -20045,13 +20057,7 @@ function AppContent() {
           {referenceMode === 'content' && (
             <>
             {shortformSession?.role && <div className="campaign-shortform-link"><p><strong>{shortformSession.role === 'A' ? 'A · 형식' : 'B · 내용'} 레퍼런스 선택 중</strong><br/>아래 일반 검색 결과 또는 대량 수집 라이브러리에서 영상을 선택하세요. 이전 검색과 기획 입력은 유지됩니다.</p><button type="button" className="secondary-button compact-button" onClick={() => setReferenceMode('studio')}>기획으로 돌아가기</button></div>}
-            <ReferenceCollectionPanel initialOpen={shortformSession?.source === 'library'} onChooseReference={chooseShortformReference} campaigns={brandCampaigns} onAttach={(campaignId, references) => {
-              if (!canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) throw new Error('캠페인 편집 권한이 필요합니다.')
-              const target = brandCampaigns.find(c => String(c.id) === String(campaignId))
-              const updated = attachCollectionReferences(target, references)
-              updateWorkspace(current => ({ ...current, campaigns: current.campaigns.map(c => String(c.id) === String(target.id) ? { ...c, guideReferences: updated.guideReferences } : c) }))
-              showToast('전략·촬영 가이드 입력에 연결했습니다. 캠페인에서 생성 또는 재생성해주세요.')
-            }} />
+            <ReferenceCollectionPanel initialOpen={shortformSession?.source === 'library'} onChooseReference={chooseShortformReference} campaigns={brandCampaigns} onAttach={attachReferenceLibraryToCampaign} />
             <details className="workspace-help reference-source-help">
               <summary>추적 콘텐츠 {contentTrackingReferences.length}개 · 제작 저장 {savedProductionReferences.length}개</summary>
               <p>추적한 영상·이미지는 검색 결과와 하단 제작 저장 리스트에서 확인할 수 있습니다. 제작에 활용하려면 분석 후 가이드용으로 저장하세요.</p>
@@ -20059,7 +20065,7 @@ function AppContent() {
             </>
           )}
 
-          {referenceMode !== 'winning' && referenceMode !== 'studio' && (
+          {referenceMode !== 'winning' && referenceMode !== 'studio' && referenceMode !== 'library' && (
           <>
           <div className="reference-country-tabs" aria-label="레퍼런스 국가 빠른 필터">
             {referenceCountryOptions.map((countryOption) => (

@@ -1,3 +1,4 @@
+import { createReferenceLibrary, supabaseReferenceLibraryStore } from './referenceLibrary.js'
 import { normalizePlanningInput, shortformCreativeContext } from '../shared/shortformPlanning.js'
 import { generateShortformPlan } from './shortformPlanning.js'
 import { preserveSelectedReferenceEvidence } from './referenceEvidence.js'
@@ -157,6 +158,13 @@ const referenceCollections = createReferenceCollections({
 app.get('/references/collections', async (request, response, next) => { try { response.json({ data: { jobs: await referenceCollections.list(request.workspaceUser) } }) } catch (e) { next(e) } })
 app.post('/references/collections', async (request, response, next) => { try { response.status(202).json({ data: await referenceCollections.start(request.workspaceUser, request.body) }) } catch (e) { next(e) } })
 app.get('/references/collections/library', async (request, response, next) => { try { response.json({ data: { ...await referenceCollections.library(request.workspaceUser, request.query), seedStatus } }) } catch (e) { next(e) } })
+const categoryLibrary = createReferenceLibrary({ store:supabaseReferenceLibraryStore(getSupabaseAdminClient,WORKSPACE_ID), search:searchContentReferences, seed:referenceSeed,
+  canSearch:platform=>platform==='YouTube'?Boolean(process.env.YOUTUBE_DATA_API_KEY):Boolean(process.env.BRAVE_SEARCH_API_KEY)||(platform==='TikTok'&&isTikTokCommercialContentConfigured()),
+  refreshMetrics:refreshCategoryYouTubeMetrics })
+app.get('/references/collections/catalog',async(request,response,next)=>{try{response.json({data:await categoryLibrary.catalog(request.workspaceUser,request.query)})}catch(error){next(error)}})
+app.post('/references/collections/catalog/settings',async(request,response,next)=>{try{const config=await categoryLibrary.configure(request.workspaceUser,request.body);response.json({data:{enabled:config.enabled}})}catch(error){next(error)}})
+app.post('/references/collections/catalog/:category/save',async(request,response,next)=>{try{response.json({data:await categoryLibrary.save(request.workspaceUser,request.params.category,request.body?.reference)})}catch(error){next(error)}})
+app.post('/references/collections/catalog/:category/refresh',async(request,response,next)=>{try{response.status(202).json({data:await categoryLibrary.requestRefresh(request.workspaceUser,request.params.category)})}catch(error){next(error)}})
 app.get('/references/collections/:id', async (request, response, next) => { try { response.json({ data: await referenceCollections.read(request.workspaceUser, request.params.id) }) } catch (e) { next(e) } })
 app.post('/references/collections/:id/:action', async (request, response, next) => { try { response.json({ data: await referenceCollections.control(request.workspaceUser, request.params.id, request.params.action) }) } catch (e) { next(e) } })
 
@@ -3073,6 +3081,7 @@ function normalizeYouTubeReference(item, channelMap, country) {
 
   return {
     id: `ytref:${item.id}`,
+    description: String(snippet.description || '').slice(0, 1500),
     mediaType: '영상',
     platform: 'YouTube',
     videoFormat: classifyYouTubeVideo(item),
@@ -6388,3 +6397,22 @@ const refreshReferenceLibrary = () => refreshYouTubeReferenceSeed({ fetchJson, k
 void refreshReferenceLibrary()
 void referenceCollections.purgeExpired().catch(() => {})
 setInterval(() => { void refreshReferenceLibrary(); void referenceCollections.purgeExpired().catch(() => {}) }, 24 * 60 * 60 * 1000).unref()
+
+// Scheduler state and quota reservation are persisted; only one bounded task runs per tick.
+async function refreshCategoryYouTubeMetrics(records) {
+  const key=requireEnv('YOUTUBE_DATA_API_KEY'),refreshed=[],checked=new Date().toISOString()
+  for(let start=0;start<records.length;start+=50){
+    const batch=records.slice(start,start+50),params=new URLSearchParams({part:'snippet,statistics,contentDetails',id:batch.map(r=>r.key.split(':')[1]).join(','),key})
+    const payload=await fetchJson(`https://www.googleapis.com/youtube/v3/videos?${params}`)
+    if(!Array.isArray(payload.items))throw httpError(502,'YouTube metrics response unavailable.')
+    for(const r of batch){const item=payload.items.find(v=>v.id===r.key.split(':')[1]);if(!item)continue
+      refreshed.push({...r,title:item.snippet.title,description:String(item.snippet.description||'').slice(0,800),thumbnailUrl:item.snippet.thumbnails?.medium?.url||r.thumbnailUrl,views:Number(item.statistics?.viewCount),likes:item.statistics?.likeCount==null?null:Number(item.statistics.likeCount),comments:item.statistics?.commentCount==null?null:Number(item.statistics.commentCount),duration:isoDuration(item.contentDetails?.duration),collectedAt:checked,viewsAsOf:checked,source:'YouTube Data API videos.list · 일간 수치 갱신'})
+    }
+  }
+  return refreshed
+}
+if(process.env.REFERENCE_LIBRARY_WORKER_ENABLED!=='false'){
+  const runCategoryLibrary=()=>categoryLibrary.tick().catch(()=>console.warn('Reference library update deferred; inspect category status and DB connectivity.'))
+  setTimeout(runCategoryLibrary,60000).unref()
+  setInterval(runCategoryLibrary,5*60000).unref()
+}
