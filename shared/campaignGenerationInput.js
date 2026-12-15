@@ -1,3 +1,4 @@
+import { shortformCreativeContext } from './shortformPlanning.js'
 // Previous AI output is not product evidence and must not become the next prompt's facts.
 export function emptyBrandBrief(defaults = {}) {
   return { ...defaults, brandName: '', product: '', persona: '', keywords: '', categories: [], platforms: [], learningMaterials: [], minFollowers: 0, maxPrice: 0 }
@@ -21,7 +22,9 @@ export function campaignBrandInput(brand = {}, campaign = {}) {
 
 export function campaignGenerationInput(campaign = {}, { includeStrategy = false } = {}) {
   const next = { ...campaign }
-  for (const key of ['generatedContentGuide', 'individualContentGuides', 'generationState', 'strategyInputRaw']) delete next[key]
+  const creativeContext = shortformCreativeContext(campaign)
+  if (creativeContext) next.shortformCreativeDraftText = creativeContext
+  for (const key of ['generatedContentGuide', 'individualContentGuides', 'generationState', 'strategyInputRaw', 'shortformPlans', 'shortformDraft', 'shortformSelectedPlanId']) delete next[key]
   if (!includeStrategy) delete next.influencerStrategy
   return generationSourceInput(next)
 }
