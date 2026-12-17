@@ -1,6 +1,9 @@
 import { createReferenceLibrary, supabaseReferenceLibraryStore } from './referenceLibrary.js'
-import { normalizePlanningInput, shortformCreativeContext } from '../shared/shortformPlanning.js'
+import { createUnifiedContent } from './unifiedContent.js'
+import { shortformCreativeContext } from '../shared/shortformPlanning.js'
 import { generateShortformPlan } from './shortformPlanning.js'
+import { callGeminiVideo, createReferenceVideoAnalyzer, supabaseVideoAnalysisStore } from './referenceVideoAnalysis.js'
+import { verifiedPlanningInput, verifiedCampaignEvidence, campaignEvidencePrompt } from './shortformEvidence.js'
 import { preserveSelectedReferenceEvidence } from './referenceEvidence.js'
 import { createReferenceCollections, supabaseCollectionStore } from './referenceCollections.js'
 import { referenceSeed, seedStatus, refreshYouTubeReferenceSeed, isoDuration } from './referenceSeed.js'
@@ -148,6 +151,7 @@ app.use(cors({
   },
 }))
 registerOsFeedbackCandidates(app, { receive: candidate => decisionMemory.receiveOsCandidate(candidate) })
+app.use('/ai/reference-video-analysis', requireWorkspaceAccess, express.json({ limit: '30mb' }))
 app.use(express.json({ limit: '5mb' }))
 const PROTECTED_API_PATHS = ['/youtube/channel', '/discovery/youtube/search', '/discovery/google-profiles/search', '/references/search', '/ai/outreach-message', '/ai/content-guide', '/ai/shortform-plan', '/ai/campaign-strategy', '/ai/recommendations/enrich', '/public/profile-snapshot', '/tracking/refresh', '/creators/profile-image']
 app.use(PROTECTED_API_PATHS, requireWorkspaceAccess)
@@ -199,6 +203,46 @@ const llmOps = createLlmOps({ retrieveMemory: decisionMemory.retrieve, getClient
 })
 llmOps.register(app, requireAdminWorkspaceAccess, requestOpenAIText)
 llmOps.startRetention()
+const referenceVideoAnalyzer = createReferenceVideoAnalyzer({
+  store: supabaseVideoAnalysisStore(getSupabaseAdminClient, WORKSPACE_ID),
+  resolve: (reference, upload) => resolveReferenceVideoForAnalysis(reference, upload),
+  run: (source, prompt, context) => llmOps.execute(prompt, { featureKey: 'reference-video-analysis', stage: 'video-analysis', policyVersion: 'reference-video.v1', ...context }, expanded => callGeminiVideo(source, expanded)),
+})
+app.get('/ai/reference-video-analysis', (request, response, next) => { try { response.json({ data: referenceVideoAnalyzer.capability(request.workspaceUser) }) } catch (error) { next(error) } })
+app.post('/ai/reference-video-analysis', async (request, response, next) => {
+  try {
+    if (!request.body?.campaignId) throw httpError(400, '분석을 연결할 캠페인을 선택해주세요.')
+    await assertOutreachCampaigns(request, [{ campaignId: request.body.campaignId }])
+    const analysis = await referenceVideoAnalyzer.analyze(request.workspaceUser, request.body.campaignId, request.body.reference, request.body.upload, { refresh: request.body.refresh === true })
+    response.json({ data: analysis })
+  } catch (error) { next(error) }
+})
+createUnifiedContent({ app, authenticate: requireWorkspaceAccess, getClient: getSupabaseAdminClient, workspaceId: WORKSPACE_ID, authorizeBrand: readUnifiedBrand })
+async function readUnifiedBrand(request, brandId, writing) {
+  const user = request.workspaceUser, client = getSupabaseAdminClient()
+  if (!['Owner', 'Admin'].includes(user.role)) {
+    const { data, error } = await client.from('brand_memberships').select('role').eq('workspace_id', WORKSPACE_ID).eq('user_id', user.id).eq('brand_id', String(brandId)).eq('status', 'active').maybeSingle()
+    if (error) throw error
+    if (!data || (writing && !['Admin', 'Manager', 'Marketer'].includes(data.role))) throw httpError(403, '현재 브랜드 권한이 필요합니다.')
+  }
+  const [{ data: scoped, error: scopedError }, { data: full, error: fullError }] = await Promise.all([
+    client.from('brand_scoped_snapshots').select('brands:payload->brands,campaigns:payload->campaigns').eq('workspace_id', WORKSPACE_ID).eq('brand_id', String(brandId)).maybeSingle(),
+    client.from('workspace_snapshots').select('brands:payload->brands,campaigns:payload->campaigns').eq('workspace_id', WORKSPACE_ID).maybeSingle(),
+  ])
+  if (scopedError || fullError) throw scopedError || fullError
+  const source = scoped || full || {}
+  const brand = (source.brands || []).find(b => String(b.id) === String(brandId)) || (full?.brands || []).find(b => String(b.id) === String(brandId))
+  if (!brand) throw httpError(404, '공유 DB에 저장된 브랜드를 선택해주세요.')
+  return { brand, campaigns: (source.campaigns || []).filter(c => String(c.brandId) === String(brandId)) }
+}
+async function resolveReferenceVideoForAnalysis(reference, upload) {
+  const { resolveReferenceVideo } = await import('./referenceVideoMedia.js')
+  return resolveReferenceVideo(reference, upload, { youtubeDuration: async id => {
+    const parameters = new URLSearchParams({ part: 'contentDetails', id, key: requireEnv('YOUTUBE_DATA_API_KEY') })
+    const payload = await fetchJson(`https://www.googleapis.com/youtube/v3/videos?${parameters}`, { signal: AbortSignal.timeout(15000) })
+    return isoDuration(payload.items?.[0]?.contentDetails?.duration || '')
+  } })
+}
 
 const DISCOVERY_STOP_WORDS = new Set([
   'creator', 'creators', 'influencer', 'influencers', 'review', 'reviews', 'campaign', 'product', 'service', 'brand', 'official', 'profile', 'video', 'content', 'channel', 'shorts', 'reels', 'tiktok', 'instagram', 'youtube',
@@ -1772,7 +1816,7 @@ app.post('/ai/shortform-plan', async (request, response, next) => {
   try {
     // Use the existing campaign/brand membership guard; no OS token or client role writes.
     await assertOutreachCampaigns(request, [{ campaignId: request.body?.campaignId }])
-    const input = normalizePlanningInput(request.body?.input)
+    const input = await verifiedPlanningInput(referenceVideoAnalyzer, request.workspaceUser, request.body.campaignId, request.body?.input)
     const config = await getActiveAiFeatureConfig('content-guide')
     if (!config) throw httpError(503, 'An active administrator content-guide policy is required.')
     const knowledge = buildAdminKnowledgeContext('', config)
@@ -1783,11 +1827,12 @@ app.post('/ai/shortform-plan', async (request, response, next) => {
 
 app.post('/ai/content-guide', async (request, response, next) => {
   try {
-    const { brand, campaign, seedingType, channel, brief, references, draftGuide, creator, commonGuide, creators } = request.body || {}
+    const { brand, campaign: incomingCampaign, seedingType, channel, brief, references, draftGuide, creator, commonGuide, creators } = request.body || {}
+    const campaign = await verifiedCampaignEvidence(referenceVideoAnalyzer, request.workspaceUser, incomingCampaign, id => assertOutreachCampaigns(request, [{ campaignId: id }]))
     const creatorEvidence = Array.isArray(creators) ? creators.slice(0, 30).map(creatorGenerationInput) : []
     const config = await getActiveAiFeatureConfig('content-guide')
     if (!config) throw httpError(503, 'An active administrator content-guide policy is required.')
-    const knowledge = buildAdminKnowledgeContext(buildContentGuidePrompt({ brand, campaign, seedingType, channel, brief, references, draftGuide, creator, commonGuide, creators: creatorEvidence }) + shortformCreativeContext(campaign), config)
+    const knowledge = buildAdminKnowledgeContext(buildContentGuidePrompt({ brand, campaign, seedingType, channel, brief, references, draftGuide, creator, commonGuide, creators: creatorEvidence }) + shortformCreativeContext(campaign) + campaignEvidencePrompt(campaign), config)
     const generated = await generateReviewedCreative({ prompt: knowledge.prompt + campaignFactsPrompt(campaign), campaign, trace: knowledge.trace, principles: knowledge.principles, source: { references, creator: creator ? creatorGenerationInput(creator) : null, creators: creatorEvidence }, kind: 'guide', run: (prompt, stage) => callOpenAIText(prompt, { featureKey: 'content-guide', policyVersion: config.version, actorId: request.workspaceUser.id, ...stage }) })
     const guide = preserveSelectedReferenceEvidence(generated.text, references || campaign?.guideReferences || [], resolveCampaignLanguage(campaign).code)
 
@@ -1809,11 +1854,12 @@ app.post('/ai/content-guide', async (request, response, next) => {
 
 app.post('/ai/campaign-strategy', async (request, response, next) => {
   try {
-    const { brand, campaign, brief, creators, recommendations, draftStrategy } = request.body || {}
+    const { brand, campaign: incomingCampaign, brief, creators, recommendations, draftStrategy } = request.body || {}
+    const campaign = await verifiedCampaignEvidence(referenceVideoAnalyzer, request.workspaceUser, incomingCampaign, id => assertOutreachCampaigns(request, [{ campaignId: id }]))
     const config = await getActiveAiFeatureConfig('campaign-strategy')
     if (!config) throw httpError(503, 'An active administrator campaign-strategy policy is required.')
     const knowledge = buildAdminKnowledgeContext(
-      buildCampaignStrategyPrompt({ brand, campaign, brief, creators, recommendations, draftStrategy }) + shortformCreativeContext(campaign),
+      buildCampaignStrategyPrompt({ brand, campaign, brief, creators, recommendations, draftStrategy }) + shortformCreativeContext(campaign) + campaignEvidencePrompt(campaign),
       config,
     )
     const generated = await generateReviewedCreative({ prompt: knowledge.prompt + campaignFactsPrompt(campaign), campaign, trace: knowledge.trace, principles: knowledge.principles, source: { brief, creators, references: campaign?.guideReferences || [] }, kind: 'strategy', run: (prompt, stage) => callOpenAIText(prompt, { featureKey: 'campaign-strategy', policyVersion: config.version, actorId: request.workspaceUser.id, ...stage }) })

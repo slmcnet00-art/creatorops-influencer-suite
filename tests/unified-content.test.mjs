@@ -1,0 +1,64 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import express from 'express'
+import { handoffPayload, connectionScope, createUnifiedContent, CONTENTFLOW_ORIGIN } from '../server/unifiedContent.js'
+import { planning, plan } from './fixtures/reference-video.mjs'
+import { seal } from '../server/integrationStore.js'
+import { normalizePlanningInput } from '../shared/shortformPlanning.js'
+import { applyUnifiedBrandBrief } from '../shared/unifiedBrand.js'
+
+test('brand edits retain current attachments, IDs and platform defaults despite an old form snapshot',()=>{
+  const original={id:1,name:'brand',brief:{product:'old',learningMaterials:[{id:'recent-upload'}],platforms:['YouTube'],minFollowers:1000}}
+  const edited=applyUnifiedBrandBrief(original,{product:'new',learningMaterials:[],platforms:[],id:999})
+  assert.equal(edited.id,1);assert.equal(edited.brief.product,'new');assert.deepEqual(edited.brief.learningMaterials,original.brief.learningMaterials);assert.deepEqual(edited.brief.platforms,['YouTube']);assert.equal(edited.brief.minFollowers,1000)
+})
+
+test('shared handoff preserves the selected version, A/B and confirmed conditions without private data', () => {
+  const input = normalizePlanningInput(planning()), record = { id:'version3', input, plan:plan(input) }
+  const campaign = { id:'campaign1', shortformPlans:[record], shortformSelectedPlanId:record.id, contacts:['secret-contact'] }
+  const payload = handoffPayload(campaign,{name:'브랜드',brief:{},apiKey:'secret-key'})
+  assert.equal(payload.sourceKey,'campaign1:version3'); assert.equal(payload.references.length,2)
+  assert.ok(payload.text.includes(input.brand.mustKeep)); assert.equal(payload.brand.confirmedHook,input.brand.confirmedHook)
+  assert.ok(!JSON.stringify(payload).includes('secret-contact')); assert.ok(!JSON.stringify(payload).includes('secret-key'))
+  assert.throws(()=>handoffPayload({id:1},{name:'x'}),e=>e.status===422)
+})
+test('connection binding separates workspace, brand and exact authenticated actor',()=>{
+  assert.match(connectionScope('workspace',1,'actor'),/^[a-f0-9]{64}$/)
+  assert.notEqual(connectionScope('workspace',1,'actor'),connectionScope('workspace',2,'actor'))
+  assert.notEqual(connectionScope('workspace',1,'actor'),connectionScope('workspace',1,'other'))
+})
+test('bridge requires login, authorizes source brand before calls, and never follows user-provided origins',async()=>{
+  const app=express();app.use(express.json());let paid=0,scopes=0
+  createUnifiedContent({app,authenticate:(req,res,next)=>{if(req.headers.authorization!=='Bearer fixture')return res.sendStatus(401);req.workspaceUser={id:'actor',role:'Marketer'};next()},getClient:()=>null,workspaceId:'one',authorizeBrand:async()=>{scopes++;throw Object.assign(Error('Denied'),{status:403})},fetchImpl:async()=>{paid++;throw Error('not called')}})
+  app.use((e,_req,res,_next)=>res.status(e.status||500).json({message:e.message}))
+  const server=app.listen(0);await new Promise(r=>server.once('listening',r));const url='http://127.0.0.1:'+server.address().port
+  try{assert.equal((await fetch(url+'/unified/workspace?brandId=1')).status,401)
+    assert.equal((await fetch(url+'/unified/workspace?brandId=1',{headers:{Authorization:'Bearer fixture'}})).status,403)
+    assert.equal(scopes,1);assert.equal(paid,0);assert.equal(CONTENTFLOW_ORIGIN,'https://contentbot-ep3b.onrender.com')
+  }finally{server.closeAllConnections();await new Promise(r=>server.close(r))}
+})
+test('connection credentials must be encrypted by the existing vault',()=>{
+  assert.throws(()=>seal({code:'not-for-browser'},{}),/not configured/)
+  const encrypted=seal({code:'not-for-browser'},{LLM_OPS_ENCRYPTION_KEY:Buffer.alloc(32,4).toString('base64')})
+  assert.ok(!JSON.stringify(encrypted).includes('not-for-browser'))
+})
+
+test('connected handoff reads the saved campaign version and keeps credentials server-only',async()=>{
+  const app=express();app.use(express.json())
+  const env={LLM_OPS_ENCRYPTION_KEY:Buffer.alloc(32,5).toString('base64')}, code='cfu_'+'a'.repeat(43), calls=[]
+  const input=normalizePlanningInput(planning()),record={id:'saved-v3',input,plan:plan(input)}
+  const campaign={id:'one',shortformPlans:[record],shortformSelectedPlanId:record.id}
+  const q={select(){return this},eq(){return this},order(){return this},async limit(){return{data:[{id:1,metadata:{encryptedConnection:seal({code},env)}}],error:null}}}
+  createUnifiedContent({app,env,workspaceId:'workspace',authenticate:(req,_res,next)=>{req.workspaceUser={id:'editor',role:'Marketer'};next()},getClient:()=>({from:()=>q}),authorizeBrand:async()=>({brand:{name:'brand'},campaigns:[campaign]}),fetchImpl:async(url,options)=>{calls.push({url,options});return new Response(JSON.stringify({data:{id:'transfer1',title:'saved'},reused:true}))}})
+  app.use((e,_req,res,_next)=>res.status(e.status||500).json({message:e.message}))
+  const server=app.listen(0);await new Promise(r=>server.once('listening',r));const base='http://127.0.0.1:'+server.address().port
+  try{
+    const stale=await fetch(base+'/unified/plans/dispatch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({brandId:1,campaignId:'one',planId:'old'})})
+    assert.equal(stale.status,409);assert.equal(calls.length,0)
+    const r=await fetch(base+'/unified/plans/dispatch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({brandId:1,campaignId:'one',planId:record.id,text:'client-forged-plan'})})
+    assert.equal(r.status,200);assert.equal((await r.json()).reused,true)
+    const body=JSON.parse(calls[0].options.body);assert.ok(!body.text.includes('client-forged-plan'));assert.equal(body.brand.differentiator,input.brand.difference)
+    assert.equal(calls[0].options.redirect,'error');assert.equal(calls[0].options.headers.Authorization,'Bearer '+code)
+    assert.equal(body.planningVersion,'saved-v3');assert.equal(calls[0].url,CONTENTFLOW_ORIGIN+'/unified/bridge/plans')
+  }finally{server.closeAllConnections();await new Promise(r=>server.close(r))}
+})
