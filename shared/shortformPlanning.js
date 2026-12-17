@@ -28,7 +28,9 @@ export function normalizePlanningInput(input = {}) {
   const duration = Number(input.duration)
   if (![15, 30, 45, 60, 90].includes(duration)) fail('영상 길이를 선택해주세요.')
   const brand = Object.fromEntries(['industry', 'product', 'target', 'difference', 'cta', 'proof', 'confirmedHook', 'mustKeep'].map(key => [key, str(input.brand?.[key])]))
-  if (['industry', 'product', 'target', 'difference', 'cta'].some(key => !brand[key])) fail('업종·제품·타겟·차별점·CTA 5가지를 채워주세요. 미확인 차별점은 확인 필요로 입력할 수 있습니다.')
+  const requiredBrand = { industry: '업종', product: '제품', target: '타겟', difference: '차별점', cta: '확정 CTA' }
+  const missingBrand = Object.keys(requiredBrand).filter(key => !brand[key])
+  if (missingBrand.length) fail(`브랜드 소스 5가지 중 필수 입력을 확인해주세요: ${missingBrand.map(key => requiredBrand[key]).join(' · ')}.${missingBrand.includes('difference') ? ' 미확인 차별점은 확인 필요로 입력할 수 있습니다.' : ''}`)
   const references = ['A', 'B'].map(role => {
     const r = input.references?.[role]
     if (!referenceKey(r?.url)) fail(`${role} 레퍼런스의 원본 영상 링크를 선택해주세요.`)
@@ -36,7 +38,7 @@ export function normalizePlanningInput(input = {}) {
   })
   if (referenceKey(references[0].url) === referenceKey(references[1].url)) fail('A 형식과 B 내용에는 서로 다른 영상을 선택해주세요.')
   const unverified = references.filter(r => !referenceAssessment(r, goal).qualified || !r.observation)
-  if (unverified.length && input.allowUnverified !== true) fail('성과·장면 미확인 자료가 있습니다. 원본을 보고 관찰을 적거나, 검증 전 초안으로 진행을 선택해주세요.')
+  if (unverified.length && input.allowUnverified !== true) fail(`${unverified.map(r => r.role).join('·')} 레퍼런스에 성과·장면 미확인 자료가 있습니다. 원본을 보고 관찰을 적거나, ‘성과·장면 미확인 자료는 검증 전 기획 초안으로 사용’을 선택해주세요.`)
   return { goal, duration, brand, references, structures: (Array.isArray(input.structures) ? input.structures : []).filter(v => SHORTFORM_STRUCTURES.includes(v)).slice(0, 7), hooks: (Array.isArray(input.hooks) ? input.hooks : []).filter(v => SHORTFORM_HOOKS.includes(v)).slice(0, 7), allowUnverified: unverified.length > 0 }
 }
 export function parseShortformPlan(text, input, { enforceConfirmed = true } = {}) {
