@@ -1,4 +1,4 @@
-import { assertShortformGuideHandoff, shortformHandoffAppendix, shortformGuideConstraints } from '../shared/shortformGuideLink.js'
+import { assertShortformGuideHandoff, assertReferenceVideoHandoff, shortformHandoffAppendix, shortformGuideConstraints } from '../shared/shortformGuideLink.js'
 import { assertCampaignGenerationFacts } from './campaignGenerationQuality.js'
 import { assertKnowledgeCitations } from './adminKnowledgeContext.js'
 import { assertCreativeExecution } from './creativeExecution.js'
@@ -28,10 +28,12 @@ export async function generateReviewedCreative({ prompt, campaign, trace, princi
     assertCampaignGenerationFacts(cleanText + rows.map(row => row.application).join('\n'), campaign, source)
     if (principles.length || !trace.sources.length) assertKnowledgeCitations(text, trace)
     assertCreativeExecution(text, kind)
+    assertReferenceVideoHandoff(cleanText, campaign)
     if (kind === 'guide') assertShortformGuideHandoff(cleanText, campaign)
     return { ...review, text }
   }
-  const contract = kind === 'guide' ? shortformGuideConstraints(campaign) : null
+  const currentContract = shortformGuideConstraints(campaign)
+  const contract = kind === 'guide' || currentContract?.referenceApplications?.length ? currentContract : null
   const contractPrompt = contract ? '\n## LOCKED OPERATOR HANDOFF REQUIREMENTS (override conflicting draft/creator suggestions)\n' + JSON.stringify(contract) + '\nUse the EXACT confirmedHook and CTA. Include EVERY mustKeep line verbatim as its own required storyboard instruction, never optional. Demonstrate those conditions in the shots, not only in a checklist. Do not substitute proof location. If comparisonSite is face, do NOT propose 손등, even in parentheses. Return complete JSON with text, issues, learningApplications.' : ''
   const reviewPrompt = `${prompt}\n\n## DRAFT TO AUDIT AND REWRITE (not factual evidence)\n<draft>\n${draft}\n</draft>\nReturn the full corrected document using only the ORIGINAL supplied facts and references.${contractPrompt}`
   let reviewed, handoffRepair = false

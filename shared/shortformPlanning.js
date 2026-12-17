@@ -1,4 +1,5 @@
 import { referenceKey } from './referenceCollection.js'
+import { analyzedReference, referenceAnalysisText, validateReferenceApplications } from './referenceVideoAnalysis.js'
 
 export const SHORTFORM_STRUCTURES = ['템플릿형', '비포애프터형', '밈·이벤트형', '정보제공형', '문제해결형', '스토리텔링형', '캡션형']
 export const SHORTFORM_HOOKS = ['상식 파괴', '구체화', '자아 훔쳐내기', '금지·위험', '권위 부여', '마인드리딩', '결론 숨김']
@@ -21,7 +22,7 @@ export function referenceAssessment(reference, goal = 'exposure') {
   const conversion = reference?.conversionEvidence
   const conversionVerified = Boolean(conversion?.source && Number.isFinite(Date.parse(conversion?.measuredAt || '')) && Number.isSafeInteger(Number(conversion?.purchases)) && Number(conversion?.purchases) > 0)
   const qualified = Boolean(referenceKey(reference?.url) && ((goal !== 'exposure' && conversionVerified) || (validViews >= 500000 && measured)))
-  return { views: validViews, qualified, basis: goal !== 'exposure' && conversionVerified ? '제공된 구매 자료' : qualified ? '조회수 50만 이상 · 수집 시점 기록' : '성과 검증 필요', analysis: reference?.observation?.trim() ? '사용자 제공 장면 관찰' : '메타데이터만 확인 · 장면 분석 미완료' }
+  return { views: validViews, qualified, basis: goal !== 'exposure' && conversionVerified ? '제공된 구매 자료' : qualified ? '조회수 50만 이상 · 수집 시점 기록' : '성과 검증 필요', analysis: analyzedReference(reference) ? '실영상·음성 AI 분석 근거 연결' : reference?.observation?.trim() ? '사용자 제공 장면 관찰' : '메타데이터만 확인 · 장면 분석 미완료' }
 }
 export function normalizePlanningInput(input = {}) {
   const goal = ['exposure', 'conversion', 'mixed'].includes(input.goal) ? input.goal : 'exposure'
@@ -34,12 +35,13 @@ export function normalizePlanningInput(input = {}) {
   const references = ['A', 'B'].map(role => {
     const r = input.references?.[role]
     if (!referenceKey(r?.url)) fail(`${role} 레퍼런스의 원본 영상 링크를 선택해주세요.`)
-    return { role, url: r.url, title: str(r.title || r.name, 300), platform: str(r.platform, 30), views: referenceAssessment(r).views, source: str(r.source, 300), viewsAsOf: str(r.viewsAsOf || r.collectedAt || r.collectedAtIso, 100), observation: str(r.observation, 8000), conversionEvidence: r.conversionEvidence ? { source: str(r.conversionEvidence.source, 300), measuredAt: str(r.conversionEvidence.measuredAt, 100), purchases: Number(r.conversionEvidence.purchases) || null } : null }
+    return { role, url: r.url, title: str(r.title || r.name, 300), platform: str(r.platform, 30), views: referenceAssessment(r).views, source: str(r.source, 300), viewsAsOf: str(r.viewsAsOf || r.collectedAt || r.collectedAtIso, 100), observation: str(r.observation, 8000), ...(r.analysisReceiptId || r.videoAnalysis?.receiptId ? { analysisReceiptId: str(r.analysisReceiptId || r.videoAnalysis.receiptId, 100) } : {}), ...(analyzedReference(r) ? { videoAnalysis: r.videoAnalysis } : {}), conversionEvidence: r.conversionEvidence ? { source: str(r.conversionEvidence.source, 300), measuredAt: str(r.conversionEvidence.measuredAt, 100), purchases: Number(r.conversionEvidence.purchases) || null } : null }
   })
   if (referenceKey(references[0].url) === referenceKey(references[1].url)) fail('A 형식과 B 내용에는 서로 다른 영상을 선택해주세요.')
-  const unverified = references.filter(r => !referenceAssessment(r, goal).qualified || !r.observation)
+  if (input.requireVideoAnalysis === true && references.some(r => !analyzedReference(r))) fail('A·B 원본 영상의 실제 분석이 필요합니다. 영상·음성 분석을 실행하거나 접근 가능한 MP4를 올려주세요.')
+  const unverified = references.filter(r => !referenceAssessment(r, goal).qualified || (!r.observation && !analyzedReference(r)))
   if (unverified.length && input.allowUnverified !== true) fail(`${unverified.map(r => r.role).join('·')} 레퍼런스에 성과·장면 미확인 자료가 있습니다. 원본을 보고 관찰을 적거나, ‘성과·장면 미확인 자료는 검증 전 기획 초안으로 사용’을 선택해주세요.`)
-  return { goal, duration, brand, references, structures: (Array.isArray(input.structures) ? input.structures : []).filter(v => SHORTFORM_STRUCTURES.includes(v)).slice(0, 7), hooks: (Array.isArray(input.hooks) ? input.hooks : []).filter(v => SHORTFORM_HOOKS.includes(v)).slice(0, 7), allowUnverified: unverified.length > 0 }
+  return { goal, duration, brand, references, structures: (Array.isArray(input.structures) ? input.structures : []).filter(v => SHORTFORM_STRUCTURES.includes(v)).slice(0, 7), hooks: (Array.isArray(input.hooks) ? input.hooks : []).filter(v => SHORTFORM_HOOKS.includes(v)).slice(0, 7), allowUnverified: unverified.length > 0, requireVideoAnalysis: input.requireVideoAnalysis === true }
 }
 export function parseShortformPlan(text, input, { enforceConfirmed = true } = {}) {
   let plan
@@ -60,7 +62,8 @@ export function parseShortformPlan(text, input, { enforceConfirmed = true } = {}
   if (!Array.isArray(plan.checklist) || categories.some(c => !plan.checklist.some(row => row.category === c && row.item))) fail('촬영 체크리스트 9개 영역을 모두 작성해야 합니다.')
   if (!Array.isArray(plan.hashtags) || plan.hashtags.some(v => typeof v !== 'string') || !plan.dm?.keyword || !plan.dm?.message || !plan.dm?.followUp || !plan.experiment?.variable || !plan.experiment?.variantA || !plan.experiment?.variantB || !plan.experiment?.metric || !plan.experiment?.reviewAt || !plan.experiment?.decision || !Array.isArray(plan.openQuestions) || plan.openQuestions.some(v => typeof v !== 'string')) fail('캡션·DM 초안·한 변수 비교 실험·확인사항이 누락되었습니다.')
   if (enforceConfirmed) {
-    for (const r of input.references) if (!r.observation && !/미확인|제안|확인 전|가설/.test(plan.combination[r.role === 'A' ? 'fromA' : 'fromB'])) fail('장면 관찰이 없는 레퍼런스는 원본 분석이 아닌 제안으로 구분해야 합니다.')
+    for (const r of input.references) if (!r.observation && !analyzedReference(r) && !/미확인|제안|확인 전|가설/.test(plan.combination[r.role === 'A' ? 'fromA' : 'fromB'])) fail('장면 관찰이 없는 레퍼런스는 원본 분석이 아닌 제안으로 구분해야 합니다.')
+    validateReferenceApplications(plan, input)
     const publicCopy = [plan.title, plan.summary, plan.caption, ...plan.hooks.map(h => h.copy), ...plan.timeline.flatMap(s => [s.narration, s.subtitle])].join('\n')
     const supplied = JSON.stringify(input.brand)
     for (const phrase of ['걱정 끝', '하나로 해결', '무조건 효과', '효과가 입증', '구매 보장', '조회수 보장']) if (publicCopy.includes(phrase) && !supplied.includes(phrase)) fail('근거 없이 효과·성과를 단정하는 문구가 있습니다. 비교·검증 질문으로 수정해주세요.')
@@ -80,12 +83,16 @@ export function saveShortformPlan(campaign, record) {
   if (references.length > 6) fail('캠페인 참고자료가 6개를 초과합니다. 기존 연결을 정리한 뒤 기획을 저장해주세요.')
   return { ...campaign, shortformPlans: [record, ...(campaign.shortformPlans || []).filter(p => p.id !== record.id)].slice(0, 30), shortformSelectedPlanId: record.id, guideReferences: references }
 }
-export function shortformPlanText(record) {
+export function shortformPlanText(record, { includeEvidence = true } = {}) {
   const p = record.plan, input = record.input
-  return [`# ${p.title}`, p.summary, `## 확정 내용 (개별 가이드에서도 유지)\n확정 훅: ${input.brand.confirmedHook || '미지정'}\n필수 장면: ${input.brand.mustKeep || '미지정'}\nCTA: ${input.brand.cta}`, `A 형식: ${input.references[0].title}\n${input.references[0].url}\nB 내용: ${input.references[1].title}\n${input.references[1].url}`, ...input.references.map(r => `${r.role} 성과·출처: 조회수 ${r.views == null ? '미확인' : Number(r.views).toLocaleString()} · ${r.source || '출처 미확인'} · 측정 ${r.viewsAsOf || '미확인'}\n장면 관찰: ${r.observation || '미확인 · 새 장면 제안으로만 사용'}`), `## 조합\nA: ${p.combination.fromA}\nB: ${p.combination.fromB}\n새 기획: ${p.combination.newIdea}\n차용 제외: ${p.combination.doNotCopy}`, '## 첫 1초 후킹 3안', ...p.hooks.map(h => `${h.copy}\n장면: ${h.visual} · ${h.formula}`), '## 컷별 촬영 대본 (제안)', ...p.timeline.map(s => `${s.start}–${s.end}초\n장면: ${s.visual}\n멘트: ${s.narration}\n자막: ${s.subtitle}\n오디오: ${s.audio}\n전환: ${s.transition}\n차용: ${s.sourceRole}`), '## 구매 의심과 입증', ...p.doubts.map(d => `${d.question}\n장면: ${d.proofShot}\n셀링포인트: ${d.sellingPoint}\n근거: ${d.evidence}`), '## 촬영 체크리스트', ...p.checklist.map(c => `[ ] ${c.category}: ${c.item}`), `## 업로드 캡션\n${p.caption}\n${p.hashtags.join(' ')}`, `## DM 초안 (발송되지 않음)\n댓글 키워드: ${p.dm.keyword}\n${p.dm.message}\n후속: ${p.dm.followUp}`, `## 다음 비교 실험\n변수: ${p.experiment.variable}\nA: ${p.experiment.variantA}\nB: ${p.experiment.variantB}\n지표: ${p.experiment.metric}\n확인 시점: ${p.experiment.reviewAt}\n판단: ${p.experiment.decision}`, `## 확인사항\n${p.openQuestions.join('\n')}`].join('\n\n')
+  const body = [`# ${p.title}`, p.summary, `## 확정 내용 (개별 가이드에서도 유지)\n확정 훅: ${input.brand.confirmedHook || '미지정'}\n필수 장면: ${input.brand.mustKeep || '미지정'}\nCTA: ${input.brand.cta}`, `A 형식: ${input.references[0].title}\n${input.references[0].url}\nB 내용: ${input.references[1].title}\n${input.references[1].url}`, ...input.references.map(r => `${r.role} 성과·출처: 조회수 ${r.views == null ? '미확인' : Number(r.views).toLocaleString()} · ${r.source || '출처 미확인'} · 측정 ${r.viewsAsOf || '미확인'}\n장면 관찰: ${r.observation || (analyzedReference(r) ? '실영상 AI 분석 · 아래 시간대별 근거 참조' : '미확인 · 새 장면 제안으로만 사용')}`), `## 조합\nA: ${p.combination.fromA}\nB: ${p.combination.fromB}\n새 기획: ${p.combination.newIdea}\n차용 제외: ${p.combination.doNotCopy}`, '## 첫 1초 후킹 3안', ...p.hooks.map(h => `${h.copy}\n장면: ${h.visual} · ${h.formula}`), '## 컷별 촬영 대본 (제안)', ...p.timeline.map(s => `${s.start}–${s.end}초\n장면: ${s.visual}\n멘트: ${s.narration}\n자막: ${s.subtitle}\n오디오: ${s.audio}\n전환: ${s.transition}\n차용: ${s.sourceRole}`), '## 구매 의심과 입증', ...p.doubts.map(d => `${d.question}\n장면: ${d.proofShot}\n셀링포인트: ${d.sellingPoint}\n근거: ${d.evidence}`), '## 촬영 체크리스트', ...p.checklist.map(c => `[ ] ${c.category}: ${c.item}`), `## 업로드 캡션\n${p.caption}\n${p.hashtags.join(' ')}`, `## DM 초안 (발송되지 않음)\n댓글 키워드: ${p.dm.keyword}\n${p.dm.message}\n후속: ${p.dm.followUp}`, `## 다음 비교 실험\n변수: ${p.experiment.variable}\nA: ${p.experiment.variantA}\nB: ${p.experiment.variantB}\n지표: ${p.experiment.metric}\n확인 시점: ${p.experiment.reviewAt}\n판단: ${p.experiment.decision}`, `## 확인사항\n${p.openQuestions.join('\n')}`].join('\n\n')
+  const evidence = includeEvidence ? input.references.map(r => referenceAnalysisText(r, r.role)).filter(Boolean).join('\n\n') : ''
+  const applications = (p.referenceApplications || []).map(a => `${a.evidenceId} → ${a.shotIndices.map(i => i + 1).join(', ')}번 컷: ${a.takeaway}`).join('\n')
+  return body + (applications ? '\n\n## 원본 분석을 적용한 촬영 컷\n' + applications : '') + (evidence ? '\n\n## 실제 영상 분석 근거\n' + evidence : '')
 }
 export function shortformCreativeContext(campaign = {}) {
   const selected = campaign.shortformPlans?.find(p => p.id === campaign.shortformSelectedPlanId)
   if (!selected && campaign.shortformCreativeDraftText) return String(campaign.shortformCreativeDraftText).slice(0, 24000)
-  return selected ? '\n## Selected shortform creative draft (not product facts or approved performance; retain explicit operator constraints)\n' + (shortformPlanText(selected) + (selected.feedback ? '\nUser-reported outcome; not independently verified, not an approved operating principle:\n' + JSON.stringify(selected.feedback) : '')).slice(0, 24000) : ''
+  const evidence = selected ? selected.input.references.map(r => referenceAnalysisText(r, r.role)).filter(Boolean).join('\n\n') : ''
+  return selected ? '\n## Selected shortform creative draft (not product facts or approved performance; retain explicit operator constraints)\n' + (shortformPlanText(selected, { includeEvidence: false }) + (selected.feedback ? '\nUser-reported outcome; not independently verified, not an approved operating principle:\n' + JSON.stringify(selected.feedback) : '')).slice(0, 24000) + (evidence ? '\n## Actual reference video analysis (source observations, not our brand claims)\n' + evidence : '') : ''
 }

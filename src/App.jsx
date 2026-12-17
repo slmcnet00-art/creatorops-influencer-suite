@@ -1,6 +1,8 @@
 import ReferencePlanningActions from './ReferencePlanningActions.jsx'
 import { selectedShortformPlan, shortformGuideConstraints, guidePlanStatus, individualGuideBase, normalizePlanningReference } from '../shared/shortformGuideLink.js'
 import ShortformStudio from './ShortformStudio.jsx'
+import UnifiedWorkspace from './UnifiedWorkspace.jsx'
+import { applyUnifiedBrandBrief } from '../shared/unifiedBrand.js'
 import ReferenceCollectionPanel from './ReferenceCollectionPanel.jsx'
 import { attachCollectionReferences } from '../shared/referenceCollection.js'
 import { indexedCreatorsByIds } from './creatorLookup.js'
@@ -7744,7 +7746,8 @@ function AppContent() {
   const [selectedCampaignId, setSelectedCampaignId] = useState(
     workspace.campaigns.find((campaign) => campaign.brandId === workspace.activeBrandId)?.id ?? workspace.campaigns[0]?.id,
   )
-  const [activeSection, setActiveSection] = useState(() => window.location.hash === '#report' ? 'report' : 'dashboard')
+  const [activeSection, setActiveSection] = useState(() => window.location.hash === '#report' ? 'report' : 'unified')
+  const [unifiedTab, setUnifiedTab] = useState('home')
   const [campaignDetailMode, setCampaignDetailMode] = useState(false)
   const [campaignDetailTab, setCampaignDetailTab] = useState('overview')
   const [toast, setToast] = useState('')
@@ -8087,7 +8090,7 @@ function AppContent() {
     !backendConfig.hasSupabase || Boolean(authSession?.access_token && workspaceAccess?.membership?.status === 'active')
   )
   const accessibleSectionIds = useMemo(() => getAccessibleSectionIds(currentAccount), [currentAccount])
-  const visibleSection = accessibleSectionIds.includes(activeSection) ? activeSection : accessibleSectionIds[0]
+  const visibleSection = activeSection === 'unified' && accessibleSectionIds.includes('dashboard') ? 'unified' : accessibleSectionIds.includes(activeSection) ? activeSection : accessibleSectionIds[0]
   const canAccessSection = (sectionId) => accessibleSectionIds.includes(sectionId)
   const practiceSteps = useMemo(
     () => practiceTourSteps.filter((step) => accessibleSectionIds.includes(step.section)),
@@ -10930,6 +10933,7 @@ function AppContent() {
       : dataRoomRawData.find((item) => item.id === selectedDataRoomItem.id) ?? dataRoomRawData[0]
 
   const pageMeta = {
+    unified: { eyebrow: '공통 기획·실행', title: '통합 콘텐츠 워크스페이스', description: `${activeBrand.name} · 브랜드 정보 / 캠페인 전략 / 협업 / 자체 제작` },
     dashboard: {
       eyebrow: '전체 현황',
       title: '대시보드',
@@ -17584,6 +17588,9 @@ function AppContent() {
         </div>
 
         <nav className="nav-list" aria-label="주요 메뉴">
+          {canAccessSection('dashboard') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'home'} icon={<LayoutDashboard size={18}/>} label="통합 홈" onClick={() => {setUnifiedTab('home');setActiveSection('unified')}}/>}
+          {canAccessSection('references') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'plan'} icon={<ClipboardList size={18}/>} label="콘텐츠 기획·전략" onClick={() => {setUnifiedTab('plan');setActiveSection('unified')}}/>}
+          {canAccessSection('references') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'owned'} icon={<ImageIcon size={18}/>} label="자체 콘텐츠 제작" onClick={() => {setUnifiedTab('owned');setActiveSection('unified')}}/>}
           <NavButton
             active={visibleSection === 'dashboard'}
             icon={<LayoutDashboard size={18} />}
@@ -17729,6 +17736,16 @@ function AppContent() {
           </section>
         )}
 
+        {visibleSection === 'unified' && <UnifiedWorkspace key={`${activeBrand.id}:${currentAccount?.id || ''}:${unifiedTab}`} initialView={unifiedTab} brand={activeBrand} campaigns={brandCampaigns} campaign={selectedCampaign}
+          canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} canReadContent={canAccessSection('references')} canReport={canAccessSection('report')}
+          strategyBusy={campaignGenerationProgress}
+          onExecutionMode={mode => { if (!selectedCampaign || !canWriteBrandWorkspace(normalizeRole(currentAccount?.role)) || !['influencer','owned','hybrid'].includes(mode)) return; updateWorkspace(current => ({ ...current, campaigns: current.campaigns.map(c => c.id === selectedCampaign.id ? { ...c, executionMode: mode } : c) })) }}
+          onCampaign={value => setSelectedCampaignId(resolveRecordId(brandCampaigns, value))}
+          onOpenCampaign={openCampaign} onPlan={openShortformForCampaign} onStrategy={generateCampaignStrategyForDetail}
+          onReferences={() => jumpTo('references')} onReport={() => jumpTo('report')}
+          onReference={(reference, role) => { if (!selectedCampaign) return; openShortformForCampaign(selectedCampaign); setShortformPicks({ [role]: normalizePlanningReference(reference) }) }}
+          onSaveBrand={brief => { if (!canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) return; updateWorkspace(current => ({ ...current, brands: current.brands.map(b => b.id === activeBrand.id ? applyUnifiedBrandBrief(b, brief) : b) })); showToast('브랜드 정보를 저장했습니다.') }}
+        />}
         {visibleSection === 'dashboard' && (
           <>
             <section className="flow" aria-label="오늘의 운영 액션">

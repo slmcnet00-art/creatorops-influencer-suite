@@ -27,7 +27,7 @@ const publicRun = row => ({ id: row.id, requestId: row.input_payload?.requestId,
   estimatedCostUsd: row.output_payload?.estimatedCostUsd ?? null, error: row.error_message,
   retryOf: row.input_payload?.retryOf ?? null,
   decisionMemory: row.input_payload?.decisionMemory || null,
-  retryAvailable: row.status === 'failed' && Boolean(row.input_payload?.encryptedInput) && !row.input_payload?.retryClaimed && !['draft', 'review', 'candidate-assessment-batch', 'shortform-draft', 'shortform-review'].includes(row.input_payload?.stage),
+  retryAvailable: row.status === 'failed' && Boolean(row.input_payload?.encryptedInput) && !row.input_payload?.retryClaimed && !['draft', 'review', 'candidate-assessment-batch', 'shortform-draft', 'shortform-review', 'video-analysis'].includes(row.input_payload?.stage),
 })
 
 export function createLlmOps({ getClient, workspaceId, env = process.env, publish = async () => {}, validateOutput = () => {}, audit = async () => {}, retrieveMemory = async () => null }) {
@@ -108,6 +108,7 @@ export function createLlmOps({ getClient, workspaceId, env = process.env, publis
     app.get('/admin/llm-ops/runs/:id', requireAdmin, async (req, res, next) => {
       try {
         const run = await getRun(req.params.id)
+        if (run.input_payload?.stage === 'video-analysis') throw apiError(409, '영상 분석은 원본 영상이 필요합니다. 스튜디오의 영상 분석에서 다시 요청해주세요.')
         if (['draft', 'review', 'candidate-assessment-batch', 'shortform-draft', 'shortform-review'].includes(run.input_payload?.stage)) throw apiError(409, '전략·가이드와 후보 평가는 원래 기능 화면에서 다시 실행해야 전체 출처 검수가 적용됩니다.')
         const input = run.input_payload.encryptedInput ? unseal(run.input_payload.encryptedInput, env) : { prompt: '보존 기간 만료로 입력 원문을 삭제했습니다.' }
         const output = run.output_payload.encryptedOutput ? unseal(run.output_payload.encryptedOutput, env) : {}

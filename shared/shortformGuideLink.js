@@ -1,5 +1,6 @@
 import { referenceKey } from './referenceCollection.js'
 import { shortformPlanText } from './shortformPlanning.js'
+import { analyzedReference, referenceAnalysisText } from './referenceVideoAnalysis.js'
 const fail = message => { throw Object.assign(new Error(message), { status: 422 }) }
 export function selectedShortformPlan(campaign = {}) {
   return campaign.shortformPlans?.find(p => p.id === campaign.shortformSelectedPlanId) || null
@@ -8,7 +9,7 @@ export function shortformGuideConstraints(campaign = {}) {
   const selected = selectedShortformPlan(campaign)
   if (!selected) return campaign.shortformGuideConstraints || null
   const requiredSite = /손등/.test(selected.input.brand.mustKeep || '') ? 'hand' : /반쪽.{0,10}얼굴|얼굴.{0,40}비교|비교.{0,40}얼굴/.test([selected.input.brand.mustKeep || '', ...selected.plan.timeline.map(s => s.visual)].join(' ')) ? 'face' : null
-  return { comparisonSite: requiredSite, planId: selected.id, title: selected.plan.title, confirmedHook: selected.input.brand.confirmedHook || '', mustKeep: selected.input.brand.mustKeep || '', cta: selected.input.brand.cta || '', references: selected.input.references.map(r => ({ role:r.role,url:r.url,title:r.title,views:r.views,source:r.source,viewsAsOf:r.viewsAsOf,observation:r.observation || '' })) }
+  return { comparisonSite: requiredSite, planId: selected.id, title: selected.plan.title, confirmedHook: selected.input.brand.confirmedHook || '', mustKeep: selected.input.brand.mustKeep || '', cta: selected.input.brand.cta || '', ...(selected.plan.referenceApplications ? { referenceApplications: selected.plan.referenceApplications } : {}), references: selected.input.references.map(r => ({ role:r.role,url:r.url,title:r.title,views:r.views,source:r.source,viewsAsOf:r.viewsAsOf,observation:r.observation || '', ...(analyzedReference(r) ? { analysisReceiptId:r.videoAnalysis.receiptId,videoAnalysis:r.videoAnalysis } : {}) })) }
 }
 export function guidePlanStatus(campaign, guide) {
   const selected = selectedShortformPlan(campaign)
@@ -25,6 +26,7 @@ export function assertShortformGuideHandoff(text, campaign = {}) {
   const reject = message => { throw Object.assign(new Error(message), { status: 422, handoffViolation: true }) }
   const constraints = shortformGuideConstraints(campaign)
   if (!constraints) return
+  assertReferenceVideoHandoff(text, campaign)
   for (const phrase of [constraints.confirmedHook, constraints.cta].filter(v => String(v).trim())) if (!String(text).includes(phrase.trim())) reject('선택한 숏폼 기획의 확정 훅·CTA가 가이드에서 누락되거나 바뀌었습니다. 다시 생성해주세요.')
   if (constraints.comparisonSite === 'face') {
     const substitutions = String(text).split('\n').filter(line => /손등/.test(line) && !/대체하지|대체 불가|금지|사용하지|바꾸지|대체할 수 없|대체해서는/.test(line))
@@ -36,10 +38,18 @@ export function assertShortformGuideHandoff(text, campaign = {}) {
     if (tokens.length && !new RegExp(tokens.join('.{0,12}?'), 'su').test(String(text))) reject('선택한 숏폼 기획의 필수 시간·촬영 조건이 개별 가이드에서 누락되었습니다. 다시 생성해주세요.')
   }
 }
+export function assertReferenceVideoHandoff(text, campaign = {}) {
+  const constraints = shortformGuideConstraints(campaign)
+  for (const r of (constraints?.references || []).filter(analyzedReference)) {
+    const used = (constraints.referenceApplications || []).filter(a => a.role === r.role).map(a => a.evidenceId)
+    if (!used.length || !used.some(id => String(text).includes(id))) throw Object.assign(Error(`${r.role} 원본의 시간대별 분석 근거가 전략·가이드에서 누락되었습니다. 적용 장면을 설명해주세요.`), { status: 422, handoffViolation: true })
+  }
+}
 export function shortformHandoffAppendix(campaign = {}) {
   const c = shortformGuideConstraints(campaign)
   if (!c) return ''
-  return `\n\n## 연결된 숏폼 기획 · 고정 제작 기준 / Linked production requirements\n선택 기획 / Selected plan: ${c.title}\n확정 훅 / Fixed hook: ${c.confirmedHook || '미지정'}\n비교 부위 / Comparison site: ${c.comparisonSite === 'face' ? '얼굴 · 손등으로 임의 대체 금지' : c.comparisonSite === 'hand' ? '손등' : '별도 지정 없음'}\n필수 장면 / Required scenes:\n${c.mustKeep || '미지정'}\n확정 CTA / Fixed CTA: ${c.cta}\n개별 말투·장소·소품은 조정할 수 있지만 위 확정 내용과 비교 조건은 유지합니다. 실제 결과·효과는 촬영 전 미확인이며 새 성과를 보장하지 않습니다.\n${(c.references || []).map(r => `${r.role} 원본 / Original: ${r.title}\n${r.url}`).join('\n')}`
+  const evidence = (c.references || []).map(r => referenceAnalysisText(r, r.role)).filter(Boolean).join('\n\n')
+  return `\n\n## 연결된 숏폼 기획 · 고정 제작 기준 / Linked production requirements\n선택 기획 / Selected plan: ${c.title}\n확정 훅 / Fixed hook: ${c.confirmedHook || '미지정'}\n비교 부위 / Comparison site: ${c.comparisonSite === 'face' ? '얼굴 · 손등으로 임의 대체 금지' : c.comparisonSite === 'hand' ? '손등' : '별도 지정 없음'}\n필수 장면 / Required scenes:\n${c.mustKeep || '미지정'}\n확정 CTA / Fixed CTA: ${c.cta}\n개별 말투·장소·소품은 조정할 수 있지만 위 확정 내용과 비교 조건은 유지합니다. 실제 결과·효과는 촬영 전 미확인이며 새 성과를 보장하지 않습니다.\n${(c.references || []).map(r => `${r.role} 원본 / Original: ${r.title}\n${r.url}`).join('\n')}\n${evidence}`
 }
 export function normalizePlanningReference(reference = {}) {
   if (/이미지|image/i.test(reference.mediaType || '') || !referenceKey(reference.url)) fail('숏폼 기획에는 원본 영상 링크를 선택해주세요. 이미지·프로필·로그인 페이지는 사용할 수 없습니다.')

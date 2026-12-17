@@ -1,0 +1,71 @@
+import { createHash } from 'node:crypto'
+import { seal, unseal } from './integrationStore.js'
+import { selectedShortformPlan } from '../shared/shortformGuideLink.js'
+import { shortformPlanText } from '../shared/shortformPlanning.js'
+
+const JOB = 'unified-content-connection.v1'
+const fail = (status, message) => Object.assign(new Error(message), { status })
+export const CONTENTFLOW_ORIGIN = 'https://contentbot-ep3b.onrender.com'
+export function connectionScope(workspace, brand, user) { return createHash('sha256').update(JSON.stringify([String(workspace), String(brand), String(user)])).digest('hex') }
+export function handoffPayload(campaign, brand) {
+  const record = selectedShortformPlan(campaign)
+  if (!record?.id || !Array.isArray(record.input?.references) || record.input.references.length !== 2 || !record.plan) throw fail(422, '캠페인에 숏폼 기획을 저장한 뒤 전달해주세요.')
+  const text = shortformPlanText(record)
+  if (text.length > 60000) throw fail(413, '기획 자료가 전달 한도를 초과합니다. 원본을 유지한 채 분량을 조정해주세요.')
+  const b = record.input.brand || {}, brief = brand.brief || {}
+  return { sourceKey: `${campaign.id}:${record.id}`, planningVersion: String(record.id), campaignId: String(campaign.id), title: record.plan.title, text, references: record.input.references.map(r => ({ role: r.role, url: r.url, title: r.title, observation: r.observation })), brand: { name: brand.name, industry: b.industry || '', product: b.product || campaign.product || brief.product || '', target: b.target || brief.persona || '', differentiator: b.difference || b.differentiator || '', cta: b.cta || '', confirmedHook: b.confirmedHook || '', mustKeep: b.mustKeep || '' } }
+}
+export function createUnifiedContent({ app, authenticate, getClient, workspaceId, authorizeBrand, env = process.env, fetchImpl = fetch }) {
+  app.use('/unified', authenticate)
+  const store = () => { const c = getClient(); if (!c) throw fail(503, '공유 DB 연결이 필요합니다.'); return c }
+  const userScope = (req, brandId, writing) => {
+    if (!req.workspaceUser?.id || !['Owner', 'Admin', 'Manager', 'Marketer', ...(writing ? [] : ['Analyst'])].includes(req.workspaceUser.role)) throw fail(403, '로그인한 브랜드 운영 계정이 필요합니다.')
+    if (!brandId || String(brandId).length > 150) throw fail(400, '브랜드를 선택해주세요.')
+  }
+  async function readConnection(req, brandId) {
+    const { data, error } = await store().from('job_runs').select('id,metadata').eq('workspace_id', workspaceId).eq('job_name', JOB).eq('status', 'success').eq('metadata->>actorId', req.workspaceUser.id).eq('metadata->>brandId', String(brandId)).order('id', { ascending: false }).limit(1)
+    if (error) throw error
+    if (!data?.[0]) return null
+    return { id: data[0].id, ...unseal(data[0].metadata.encryptedConnection, env) }
+  }
+  async function remote(req, brandId, code, path, body) {
+    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, req.workspaceUser.id) }, ...(body ? { body: JSON.stringify(body) } : {}) })
+    if (!response.ok) { await response.body?.cancel(); throw fail([401, 403, 409, 422].includes(response.status) ? response.status : 502, response.status === 409 ? '기존 전달 버전과 내용이 다릅니다. 새 기획으로 저장한 뒤 전달해주세요.' : 'ContentFlow 연결·브랜드 권한을 확인해주세요. 기존 데이터는 변경하지 않았습니다.') }
+    return response.json()
+  }
+  const route = fn => async (req, res, next) => { try { res.set('Cache-Control', 'no-store'); await fn(req, res) } catch (error) { if (error.name === 'TimeoutError') next(fail(504, '제작 서버 응답이 지연됩니다. 전달 여부를 새로고침한 뒤 다시 시도해주세요.')); else next(error) } }
+  app.get('/unified/workspace', route(async (req, res) => {
+    const brandId = req.query.brandId
+    userScope(req, brandId, false); await authorizeBrand(req, brandId, false)
+    const connection = await readConnection(req, brandId)
+    if (!connection) return res.json({ data: { connected: false, connectionUrl: CONTENTFLOW_ORIGIN + '/unified/' } })
+    const page = Math.max(1, Math.min(10000, Number(req.query.page) || 1))
+    const [status, data] = await Promise.all([remote(req, brandId, connection.code, 'status'), remote(req, brandId, connection.code, `workspace?page=${page}`)])
+    res.json({ data: { connected: true, ...status, ...data, connectionUrl: CONTENTFLOW_ORIGIN + '/unified/' } })
+  }))
+  app.post('/unified/connections', route(async (req, res) => {
+    const { brandId, code } = req.body || {}
+    userScope(req, brandId, true); await authorizeBrand(req, brandId, true)
+    if (typeof code !== 'string' || !/^cfu_[A-Za-z0-9_-]{40,100}$/.test(code)) throw fail(422, 'ContentFlow에서 발급한 브랜드 연결 코드를 입력해주세요.')
+    // Confirm vault configuration before consuming a one-time scope claim.
+    seal({}, env)
+    const status = await remote(req, brandId, code, 'status')
+    const metadata = { actorId: req.workspaceUser.id, brandId: String(brandId), encryptedConnection: seal({ code, targetBrandId: status.brandId, targetBrandName: status.brandName }, env) }
+    const { error } = await store().from('job_runs').insert({ workspace_id: workspaceId, job_name: JOB, status: 'success', detail: '사용자가 직접 확인한 브랜드 연결', finished_at: new Date().toISOString(), metadata })
+    if (error) throw error
+    res.json({ data: { connected: true, brandName: status.brandName, expiresAt: status.expiresAt } })
+  }))
+  app.post('/unified/plans/dispatch', route(async (req, res) => {
+    const { brandId, campaignId, planId } = req.body || {}
+    userScope(req, brandId, true)
+    const { brand, campaigns } = await authorizeBrand(req, brandId, true)
+    const campaign = campaigns.find(c => String(c.id) === String(campaignId))
+    if (!campaign) throw fail(404, '공유 DB에 저장된 현재 브랜드 캠페인을 선택해주세요.')
+    if (!planId || String(selectedShortformPlan(campaign)?.id) !== String(planId)) throw fail(409, '선택 기획이 아직 공유 DB에 저장되지 않았거나 변경되었습니다. 동기화 후 다시 전달해주세요.')
+    const payload = handoffPayload(campaign, brand)
+    const connection = await readConnection(req, brandId)
+    if (!connection) throw fail(409, '자체 제작 브랜드를 먼저 연결해주세요.')
+    const data = await remote(req, brandId, connection.code, 'plans', payload)
+    res.json(data)
+  }))
+}

@@ -10,6 +10,8 @@ export function campaignFactsPrompt(campaign = {}) {
     outputLanguage: campaign.outputLanguage,
     contentFormats: campaign.contentFormats,
     product: campaign.product,
+    executionMode: campaign.executionMode || 'influencer',
+    executionRule: 'influencer means creator collaboration; owned means brand-owned organic production; hybrid requires separate executable plans and budget lines for both, sharing references, confirmed creative constraints and measurement. Do not require recruiting creators for owned-only campaigns. Never infer permission to publish or send messages.',
     reward: campaign.reward,
     mission: campaign.mission,
     kpiTarget: campaign.kpiTarget,

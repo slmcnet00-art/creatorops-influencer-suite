@@ -86,6 +86,10 @@ services:
         sync: false
       - key: OPENAI_MODEL
         value: gpt-4.1-mini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: VIDEO_ANALYSIS_MODEL
+        value: gemini-3.8-flash
       - key: GMAIL_CLIENT_ID
         sync: false
       - key: GMAIL_CLIENT_SECRET
