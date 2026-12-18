@@ -19782,11 +19782,11 @@ function AppContent() {
           <div className="panel-heading">
             <div>
               {referenceMode !== 'studio' && referenceMode !== 'library' && <span className="mini-label">{referenceMode === 'winning' ? '승인 자산' : '콘텐츠 레퍼런스'}</span>}
-              <h2>{referenceMode === 'library' ? '카테고리 레퍼런스 라이브러리' : referenceMode === 'studio' ? '레퍼런스로 촬영 기획' : referenceMode === 'winning' ? '위닝 소재 저장소' : '인기 콘텐츠 레퍼런스'}</h2>
+              <h2>{referenceMode === 'documents' ? '글·이미지 레퍼런스' : referenceMode === 'library' ? '카테고리 레퍼런스 라이브러리' : referenceMode === 'studio' ? '레퍼런스로 촬영 기획' : referenceMode === 'winning' ? '위닝 소재 저장소' : '인기 콘텐츠 레퍼런스'}</h2>
             </div>
             <div className="panel-heading-actions">
               <span className="result-count">
-                {referenceMode === 'library' ? '주간 수집 · 일간 YouTube 수치' : referenceMode === 'studio' ? '선택 → 조합 → 촬영 → 피드백' : referenceMode === 'winning'
+                {referenceMode === 'documents' ? '본문·목차·공개 이미지' : referenceMode === 'library' ? '주간 수집 · 일간 YouTube 수치' : referenceMode === 'studio' ? '선택 → 조합 → 촬영 → 피드백' : referenceMode === 'winning'
                   ? `승인 ${approvedWinningTemplates.length} · 자사 성과 ${ownedWinningTemplates.length}`
                   : `영상 ${referenceTotals.videos} · 이미지 ${referenceTotals.images}`}
               </span>
@@ -20104,7 +20104,7 @@ function AppContent() {
             </>
           )}
 
-          {referenceMode !== 'winning' && referenceMode !== 'studio' && referenceMode !== 'library' && (
+          {referenceMode !== 'winning' && referenceMode !== 'studio' && referenceMode !== 'library' && referenceMode !== 'documents' && (
           <>
           <div className="reference-country-tabs" aria-label="레퍼런스 국가 빠른 필터">
             {referenceCountryOptions.map((countryOption) => (
