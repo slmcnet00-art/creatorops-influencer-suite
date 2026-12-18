@@ -42,7 +42,7 @@ function articleHtml(html) {
 }
 function carouselSlides(html) {
   const slides=[]
-  for(const marker of html.matchAll(/"(?:edge_sidecar_to_children|carousel_media)"\s*:\s*([\[{])/g)) {
+  for(const marker of html.matchAll(/"(?:edge_sidecar_to_children|carousel_media)"\s*:\s*(\[|\{)/g)) {
     const start=marker.index+marker[0].length-1;let depth=0,quoted=false,escaped=false
     for(let i=start;i<html.length;i++) {
       const c=html[i]
