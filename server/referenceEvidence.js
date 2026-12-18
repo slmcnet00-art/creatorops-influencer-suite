@@ -2,7 +2,7 @@ import { referenceKey } from '../shared/referenceCollection.js'
 import { guideEvidenceAppendix } from '../src/campaignGuideEvidence.js'
 export function preserveSelectedReferenceEvidence(text, references = [], language = 'ko') {
   const seen = new Set(), selected = (Array.isArray(references) ? references : []).filter(r => {
-    const key = referenceKey(r?.url)
+    const key = referenceKey(r?.url) || (['article','image','carousel'].includes(r?.contentType) && /^https:\/\//.test(r?.url || '') ? r.url : '')
     if (!key || seen.has(key)) return false
     seen.add(key); return true
   }).slice(0, 6)

@@ -79,7 +79,7 @@ export function parseShortformPlan(text, input, { enforceConfirmed = true } = {}
 }
 export function saveShortformPlan(campaign, record) {
   if (!campaign || !record?.id || !record.input || !record.plan) fail('캠페인과 생성 결과가 필요합니다.')
-  const references = [...new Map([...(campaign.guideReferences || []), ...record.input.references.map(r => ({ ...r, analysis: r.observation || '장면 확인 전 기획 참고', source: r.source || '사용자 선택 자료' }))].map(r => [referenceKey(r.url), r])).values()]
+  const references = [...new Map([...(campaign.guideReferences || []), ...record.input.references.map(r => ({ ...r, analysis: r.observation || '장면 확인 전 기획 참고', source: r.source || '사용자 선택 자료' }))].map(r => [referenceKey(r.url) || r.url, r])).values()]
   if (references.length > 6) fail('캠페인 참고자료가 6개를 초과합니다. 기존 연결을 정리한 뒤 기획을 저장해주세요.')
   return { ...campaign, shortformPlans: [record, ...(campaign.shortformPlans || []).filter(p => p.id !== record.id)].slice(0, 30), shortformSelectedPlanId: record.id, guideReferences: references }
 }

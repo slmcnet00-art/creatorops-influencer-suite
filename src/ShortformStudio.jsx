@@ -25,7 +25,7 @@ function CopyBlock({ title, value, onCopy }) { return <section className="sf-cop
 export default function ShortformStudio({ campaigns = [], brand, picked = {}, resume, onBrowse, onOpenGuides, onSave, canWrite = false }) {
   const [campaignId, setCampaignId] = useState(String(campaigns.some(c => String(c.id) === String(resume?.campaignId)) ? resume.campaignId : campaigns[0]?.id || ''))
   const campaign = campaigns.find(c => String(c.id) === campaignId)
-  const [form, setForm] = useState(() => resume?.input || initialInput(campaigns.find(c => String(c.id) === String(resume?.campaignId)) || campaigns[0], brand)), [record, setRecord] = useState(null)
+  const [form, setForm] = useState(() => resume?.input || initialInput(campaigns.find(c => String(c.id) === String(resume?.campaignId)) || campaigns[0], brand)), [record, setRecord] = useState(() => campaign?.shortformPlans?.find(r => r.id===campaign?.shortformSelectedPlanId) || null)
   const [tab, setTab] = useState(0), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [checked, setChecked] = useState({}), [showHistory, setShowHistory] = useState(false)
   const [feedback, setFeedback] = useState({ views: '', likes: '', comments: '', purchases: '', source: '', measuredAt: '', lesson: '' })
   const [dismissedPicks, setDismissedPicks] = useState({})
@@ -67,7 +67,10 @@ export default function ShortformStudio({ campaigns = [], brand, picked = {}, re
       const validated = normalizePlanningInput({ ...input, references: nextReferences })
       const response = await fetch(`${base}/ai/shortform-plan`, { method: 'POST', headers: await getAuthenticatedApiHeaders(), body: JSON.stringify({ campaignId, input: validatedToForm(validated) }) })
       const payload = await response.json(); if (!response.ok) throw Error(payload.message || '생성에 실패했습니다. 입력값과 연결을 확인해주세요.')
-      setRecord({ ...payload.data, id: crypto.randomUUID(), checklist: {}, feedback: null }); setChecked({}); setTab(0); setNotice('2회 검토한 촬영 패키지 초안입니다. 결과를 확인한 뒤 캠페인에 저장해주세요.')
+      const next = { ...payload.data, id: crypto.randomUUID(), checklist: {}, feedback: null };
+      const saved = saveShortformPlan(campaign, next);
+      await onSave(campaignId, { workflowStatus:'planned', shortformDraft: validatedToForm(validated), shortformPlans: saved.shortformPlans, guideReferences: saved.guideReferences, shortformSelectedPlanId: saved.shortformSelectedPlanId });
+      setRecord(next); setChecked({}); setTab(0); setNotice('검토한 촬영 패키지를 캠페인에 저장했습니다. 전략·개별 가이드·자체 제작에서 같은 기획을 사용합니다. 공유 DB 동기화 상태도 확인해주세요.')
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
   const download = () => { const url = URL.createObjectURL(new Blob([shortformPlanText(record)], { type: 'text/plain;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = `${plan.title.replace(/[<>:"/\\|?*]/g, '')}-촬영가이드.txt`; a.click(); URL.revokeObjectURL(url) }
@@ -75,7 +78,7 @@ export default function ShortformStudio({ campaigns = [], brand, picked = {}, re
   return <div className="sf-studio">
     <header className="sf-header"><div><h3><Clapperboard size={23}/>숏폼 기획 스튜디오</h3><p>잘된 영상의 형식과 내용을 나눠 보고, 우리 제품에 맞는 촬영안으로 연결합니다.</p></div><button type="button" className="secondary-button" onClick={() => setShowHistory(!showHistory)} aria-expanded={showHistory}><History size={16}/>기획 이력 {campaign?.shortformPlans?.length || 0}</button></header>
     <ol className="sf-steps" aria-label="숏폼 기획 순서"><li>1. 레퍼런스 검증</li><li>2. 형식 × 내용 조합</li><li>3. 촬영 패키지</li><li>4. 캠페인 저장·개별 가이드</li><li>5. 실제 결과 피드백</li></ol>
-    <p className="sf-help">촬영 패키지는 캠페인의 공통 촬영안입니다. 생성 후 ‘캠페인에 저장’ → ‘인플루언서별 가이드로 이동’ 순서로 진행하세요. 개별 가이드는 확정 훅·필수 장면·CTA와 A/B 레퍼런스를 유지하고 크리에이터별 말투·촬영 방식을 조정합니다.</p>
+    <p className="sf-help">촬영 패키지는 캠페인의 공통 촬영안입니다. 생성한 패키지는 캠페인에 자동 저장됩니다. 공유 DB 동기화를 확인한 뒤 ‘인플루언서별 가이드로 이동’으로 이어가세요. 개별 가이드는 확정 훅·필수 장면·CTA와 A/B 레퍼런스를 유지하고 크리에이터별 말투·촬영 방식을 조정합니다.</p>
     <div className="sf-campaign"><label>저장할 캠페인<select value={campaignId} disabled={busy} onChange={e => { const c = campaigns.find(c => String(c.id) === e.target.value); setCampaignId(e.target.value); setForm(initialInput(c, brand)); setDismissedPicks(picked); setRecord(null); setError(''); setNotice(''); }}><option value="">캠페인 선택</option>{campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label><p>초안·기획 이력은 선택한 캠페인에 저장됩니다. 기존 전략·가이드는 자동으로 덮어쓰지 않습니다.</p></div>
     {showHistory && <section className="sf-history"><div className="sf-row"><h4>캠페인 기획 이력</h4><button type="button" aria-label="이력 닫기" onClick={() => setShowHistory(false)}><X size={16}/></button></div>{!campaign?.shortformPlans?.length && <p>저장된 기획안이 없습니다. 패키지를 생성하고 저장하면 여기에 표시됩니다.</p>}{campaign?.shortformPlans?.map(r => <button type="button" key={r.id} onClick={() => loadRecord(r)}><FileText size={16}/><strong>{r.plan.title}</strong><span>{r.feedback ? '피드백 기록' : '검토 초안'} · {new Date(r.createdAt).toLocaleDateString('ko-KR')}</span></button>)}</section>}
     {notice && !plan && <p role="status" className="sf-notice">{notice}</p>}
