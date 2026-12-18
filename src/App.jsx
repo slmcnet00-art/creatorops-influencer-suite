@@ -1,3 +1,5 @@
+import DocumentReferenceCollector from './DocumentReferenceCollector.jsx'
+import { selectCampaignReference, attachDocumentReference } from '../shared/contentWorkflow.js'
 import ReferencePlanningActions from './ReferencePlanningActions.jsx'
 import { selectedShortformPlan, shortformGuideConstraints, guidePlanStatus, individualGuideBase, normalizePlanningReference } from '../shared/shortformGuideLink.js'
 import ShortformStudio from './ShortformStudio.jsx'
@@ -8663,7 +8665,7 @@ function AppContent() {
       ),
     [visibleReferences],
   )
-  const creatorGroupBrandScope = creatorGroupScopeSelection?.brandId === activeBrand.id ? creatorGroupScopeSelection.value : 'current'
+  const creatorGroupBrandScope = creatorGroupScopeSelection?.brandId === activeBrand.id ? creatorGroupScopeSelection.value : 'all'
   const safeCreatorGroups = useMemo(
     () => creatorGroupsForBrand((creatorGroups ?? []).filter(group => {
       const brandId = creatorGroupBrandId(group, campaigns)
@@ -13996,6 +13998,17 @@ function AppContent() {
     showToast('데모 데이터로 초기화했어요.')
   }
 
+  const saveDocumentReference = reference => {
+    if (!canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) throw new Error('편집 권한이 필요합니다.')
+    const next = { ...reference, brandId:activeBrand.id, campaignId:selectedCampaign?.id ?? null }
+    updateWorkspace(current => ({...current,contentReferences:[next,...(current.contentReferences||[]).filter(r => !(r.url===next.url && String(r.brandId)===String(next.brandId)))]}))
+  }
+  const attachDocumentToCampaign = reference => {
+    if (!selectedCampaign || !canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) throw new Error('편집 가능한 캠페인을 먼저 선택해주세요.')
+    const next = attachDocumentReference(selectedCampaign, reference)
+    saveDocumentReference(reference)
+    updateWorkspace(current => ({...current,campaigns:current.campaigns.map(c => c.id===next.id ? {...c,guideReferences:next.guideReferences,referenceSelectionUpdatedAt:next.referenceSelectionUpdatedAt}:c)}))
+  }
   const attachReferenceLibraryToCampaign = (campaignId, references) => {
     if (!canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) throw new Error('캠페인 편집 권한이 필요합니다.')
     const target = brandCampaigns.find(c => String(c.id) === String(campaignId))
@@ -14004,12 +14017,17 @@ function AppContent() {
     showToast('전략·촬영 가이드 입력에 연결했습니다. 캠페인에서 생성 또는 재생성해주세요.')
   }
 
-  const chooseShortformReference = (role, reference) => {
+  const chooseShortformReference = (role, reference, explicitCampaignId) => {
     try {
+      if (!canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) throw new Error('캠페인 편집 권한이 필요합니다.')
       const normalized = normalizePlanningReference(reference)
-      setShortformPicks(current => ({ ...current, [role]: normalized }))
+      const targetId = explicitCampaignId || shortformSession?.campaignId || selectedCampaign?.id
+      const target = brandCampaigns.find(c => String(c.id)===String(targetId))
+      const next = selectCampaignReference(target,normalized,role,activeBrand.brief)
+      updateWorkspace(current => ({ ...current, campaigns: current.campaigns.map(c => String(c.id) === String(targetId) && String(c.brandId) === String(activeBrand.id) ? selectCampaignReference(c, normalized, role, activeBrand.brief) : c) }))
+      setShortformPicks(next.shortformDraft.references)
       setShortformSession(current => {
-        const campaignId = brandCampaigns.find(c => String(c.id) === String(current?.campaignId))?.id || brandCampaigns.find(c => String(c.id) === String(reference.campaignId))?.id || selectedCampaign?.id
+        const campaignId = target.id
         return { ...current, campaignId, role: null }
       })
       setCampaignDetailMode(false)
@@ -17742,8 +17760,10 @@ function AppContent() {
           onExecutionMode={mode => { if (!selectedCampaign || !canWriteBrandWorkspace(normalizeRole(currentAccount?.role)) || !['influencer','owned','hybrid'].includes(mode)) return; updateWorkspace(current => ({ ...current, campaigns: current.campaigns.map(c => c.id === selectedCampaign.id ? { ...c, executionMode: mode } : c) })) }}
           onCampaign={value => setSelectedCampaignId(resolveRecordId(brandCampaigns, value))}
           onOpenCampaign={openCampaign} onPlan={openShortformForCampaign} onStrategy={generateCampaignStrategyForDetail}
+          documentCollector={<DocumentReferenceCollector campaign={selectedCampaign} saved={contentReferences.filter(r => String(r.brandId)===String(activeBrand.id) && ['article','image','carousel'].includes(r.contentType))} canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} onSave={saveDocumentReference} onAttach={attachDocumentToCampaign}/>}
           onReferences={() => jumpTo('references')} onReport={() => jumpTo('report')}
-          onReference={(reference, role) => { if (!selectedCampaign) return; openShortformForCampaign(selectedCampaign); setShortformPicks({ [role]: normalizePlanningReference(reference) }) }}
+          onReference={(reference,role) => chooseShortformReference(role,reference,selectedCampaign?.id)}
+          onGroups={() => { setCreatorGroupScopeSelection({brandId:activeBrand.id,value:'all'}); jumpTo('groups') }}
           onSaveBrand={brief => { if (!canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) return; updateWorkspace(current => ({ ...current, brands: current.brands.map(b => b.id === activeBrand.id ? applyUnifiedBrandBrief(b, brief) : b) })); showToast('브랜드 정보를 저장했습니다.') }}
         />}
         {visibleSection === 'dashboard' && (
@@ -19812,10 +19832,12 @@ function AppContent() {
               <small>승인 구조·성과 근거</small>
             </button>
             <button className={referenceMode === 'library' ? 'active' : ''} type="button" onClick={() => setReferenceMode('library')}><Bookmark size={17}/><span>카테고리 라이브러리</span><small>업종별 축적·정기 갱신</small></button>
+            <button className={referenceMode === 'documents' ? 'active' : ''} type="button" onClick={() => setReferenceMode('documents')}><FileText size={17}/><span>블로그·카드뉴스</span><small>검색·본문·이미지 원본 수집</small></button>
             <button className={referenceMode === 'studio' ? 'active' : ''} type="button" onClick={() => setReferenceMode('studio')}><Video size={17}/><span>숏폼 기획 스튜디오</span><small>A 형식 × B 내용 · 촬영 패키지</small></button>
           </div>
+          {referenceMode === 'documents' && <DocumentReferenceCollector campaign={selectedCampaign} saved={contentReferences.filter(r => String(r.brandId)===String(activeBrand.id) && ['article','image','carousel'].includes(r.contentType))} canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} onSave={saveDocumentReference} onAttach={attachDocumentToCampaign}/>}
           {referenceMode === 'library' && <Suspense fallback={<p role="status">공유 라이브러리를 여는 중입니다…</p>}><CategoryReferenceLibrary initialQuery={referenceLibraryQuery} onQueryChange={setReferenceLibraryQuery} campaigns={brandCampaigns} onAttach={attachReferenceLibraryToCampaign} onChooseReference={chooseShortformReference}/></Suspense>}
-          {referenceMode === 'studio' && <ShortformStudio key={activeBrand.id} campaigns={brandCampaigns} brand={activeBrand} picked={shortformPicks} resume={brandCampaigns.some(c => String(c.id) === String(shortformSession?.campaignId)) ? shortformSession : null} canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} onOpenGuides={campaignId => { const target = brandCampaigns.find(c => String(c.id) === String(campaignId)); if (target) { openCampaign(target, 'strategy'); requestAnimationFrame(() => document.getElementById('campaign-individual-guides')?.scrollIntoView({ block: 'start' })) } }} onBrowse={(role, input, campaignId) => { setShortformSession({ role, input, campaignId, source: 'search' }); setReferenceMode('content') }} onSave={(campaignId, patch) => {
+          {referenceMode === 'studio' && <ShortformStudio key={activeBrand.id} campaigns={brandCampaigns} brand={activeBrand} picked={shortformPicks} resume={brandCampaigns.some(c => String(c.id) === String(shortformSession?.campaignId)) ? shortformSession : null} canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} onOpenGuides={campaignId => { const target = brandCampaigns.find(c => String(c.id) === String(campaignId)); if (target) { openCampaign(target, 'strategy'); requestAnimationFrame(() => document.getElementById('campaign-individual-guides')?.scrollIntoView({ block: 'start' })) } }} onBrowse={(role, input, campaignId) => { if (canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) updateWorkspace(current => ({...current,campaigns:current.campaigns.map(c => String(c.id) === String(campaignId) ? {...c,shortformDraft:input} : c)})); setShortformSession({ role, input, campaignId, source: 'search' }); setReferenceMode('content') }} onSave={(campaignId, patch) => {
             if (!canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) throw new Error('캠페인 편집 권한이 필요합니다.')
             if (!brandCampaigns.some(c => String(c.id) === String(campaignId))) throw new Error('현재 브랜드의 캠페인을 선택해주세요.')
             updateWorkspace(current => ({ ...current, campaigns: current.campaigns.map(c => String(c.id) === String(campaignId) ? { ...c, ...patch } : c) }))

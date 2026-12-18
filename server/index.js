@@ -1,3 +1,4 @@
+import { registerDocumentReferenceRoutes } from './documentReferences.js'
 import { createReferenceLibrary, supabaseReferenceLibraryStore } from './referenceLibrary.js'
 import { createUnifiedContent } from './unifiedContent.js'
 import { shortformCreativeContext } from '../shared/shortformPlanning.js'
@@ -1758,6 +1759,8 @@ app.post('/discovery/google-profiles/search', async (request, response, next) =>
     next(error)
   }
 })
+
+registerDocumentReferenceRoutes({ app, authenticate: requireWorkspaceAccess })
 
 app.post('/references/search', async (request, response, next) => {
   const endpoint = '/references/search'

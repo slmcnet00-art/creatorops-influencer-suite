@@ -17,7 +17,7 @@ test('shared handoff preserves the selected version, A/B and confirmed condition
   const input = normalizePlanningInput(planning()), record = { id:'version3', input, plan:plan(input) }
   const campaign = { id:'campaign1', shortformPlans:[record], shortformSelectedPlanId:record.id, contacts:['secret-contact'] }
   const payload = handoffPayload(campaign,{name:'브랜드',brief:{},apiKey:'secret-key'})
-  assert.equal(payload.sourceKey,'campaign1:version3'); assert.equal(payload.references.length,2)
+  assert.match(payload.sourceKey,/^campaign1:version3:wf2:[a-f0-9]{12}$/); assert.equal(payload.references.length,2)
   assert.ok(payload.text.includes(input.brand.mustKeep)); assert.equal(payload.brand.confirmedHook,input.brand.confirmedHook)
   assert.ok(!JSON.stringify(payload).includes('secret-contact')); assert.ok(!JSON.stringify(payload).includes('secret-key'))
   assert.throws(()=>handoffPayload({id:1},{name:'x'}),e=>e.status===422)
