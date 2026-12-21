@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isIntegratedWorkspace, contentflowLink, productionBoard } from '../shared/integratedWorkspace.js'
+import { isIntegratedWorkspace, contentflowLink, productionBoard, productionDetails } from '../shared/integratedWorkspace.js'
 
 test('integrated entry is isolated from existing CreatorOps paths', () => {
   assert.equal(isIntegratedWorkspace('/workspace'), true)
@@ -33,4 +33,20 @@ test('a generated result with an ambiguous done or pending status is not treated
   assert.equal(board.find(g => g.id === 'published').rows.length, 0)
   assert.equal(board.find(g => g.id === 'attention').rows.length, 2)
   assert.equal(board.find(g => g.id === 'scheduled').rows.length, 1)
+})
+
+test('same-title transfers remain distinct with execution conditions and exact derivative lineage',()=>{
+  const remote={plans:[{id:'v1',itemId:100,title:'same',sourceKey:'c:v1',execution:{durationSeconds:30,objective:'reach',language:'ko',platforms:['youtube']},createdAt:'2026-12-21T00:00:00Z'},{id:'v2',itemId:101,title:'same',sourceKey:'c:v2',execution:{durationSeconds:90,objective:'mixed',language:'ja',platforms:['instagram']}}],derivatives:[{id:3,itemId:102,title:'same',sourceKey:'c:v1',status:'draft_generated'}]}
+  const rows=productionBoard(remote,'c').flatMap(g=>g.rows)
+  assert.equal(rows.length,3)
+  assert.equal(rows.find(r=>r.id==='v1').recordLabel,'기획 #100')
+  assert.match(rows.find(r=>r.id==='v2').conditionsLabel,/90초 · 노출·전환 · ja · Instagram/)
+  assert.equal(rows.find(r=>r.id===3).sourceLabel,'원본 기획 #100')
+  assert.equal(rows.find(r=>r.id==='v1').createdAt,'2026-12-21T00:00:00.000Z')
+})
+
+test('legacy or invalid metadata does not invent a timestamp, version or platform',()=>{
+  const detail=productionDetails({recordKind:'draft',createdAt:'unknown',execution:{objective:'constructor',platforms:['constructor','invented']}})
+  assert.deepEqual(detail,{recordLabel:'',sourceLabel:'',conditionsLabel:'',createdAt:null})
+  assert.equal(productionDetails({recordKind:'draft',itemId:5,sourcePlanItemId:6}).sourceLabel,'원본 기획 #6')
 })
