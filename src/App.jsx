@@ -19,7 +19,7 @@ import { applyCreatorProfileEvidence, isCandidateExcluded, restoreCreatorCandida
 import { subscribeCreatorProfileEvidence } from './creatorProfileImageClient.js'
 import { mergeCreatorSheetImport } from '../shared/creatorSheetImport.js'
 import { sendAndWatchOutreachJob, watchOutreachJob, applyOutreachJobResults, outreachJobStorageKey } from './outreachJobClient.js'
-import { snapshotMergeDecision, brandSnapshotSignature } from './workspaceSyncGuard.js'
+import { snapshotMergeDecision, brandSnapshotSignature, mergeSnapshotChanges } from './workspaceSyncGuard.js'
 import CampaignDocumentPanel from './CampaignDocumentPanel.jsx'
 import WorkspaceConnectionGate from './WorkspaceConnectionGate.jsx'
 import CampaignQuotePanel from './CampaignQuotePanel.jsx'
@@ -11067,11 +11067,7 @@ function AppContent() {
         if (event.status !== 'updated' || !event.workspace) return
         const decision = snapshotMergeDecision(event.updatedAt, cloudVersionRef.current, syncPendingRef.current.full || syncPendingRef.current.brand)
         if (decision === 'ignore') return
-        if (decision === 'conflict') {
-          cloudConflictRef.current = true
-          setCloudSyncStatus({ mode: 'conflict', label: '동시 수정 충돌 — 내 변경사항은 보존됨', detail: '저장 대기 중 원격 변경이 도착했습니다. 내 변경사항을 다운로드하고 병합해주세요.', updatedAt: event.updatedAt || '' })
-          return
-        }
+        if (decision === 'conflict') return
 
         cloudVersionRef.current = event.updatedAt || ''
         skipNextCloudSaveRef.current = true
@@ -11084,7 +11080,7 @@ function AppContent() {
           updatedAt: event.updatedAt || '',
         }))
       },
-      { after: cloudVersionRef.current, getAcknowledgedVersion: () => cloudVersionRef.current, intervalMs: 10000 },
+      { after: cloudVersionRef.current, getAcknowledgedVersion: () => cloudVersionRef.current, isSaving: () => syncPendingRef.current.full || syncPendingRef.current.brand, intervalMs: 10000 },
     )
   }, [authSession, backendConfig.hasSupabase, canManagePermissions, cloudWorkspaceLoaded, setWorkspace])
 
@@ -11120,7 +11116,14 @@ function AppContent() {
           })
           return
         }
+        if (result.status !== 'saved') throw new Error(result.message || '공유 DB 저장 결과를 확인하지 못했습니다.')
         if (cloudConflictRef.current) return
+        if (result.workspace && JSON.stringify(result.workspace) !== JSON.stringify(workspace)) {
+          const merged = mergeSnapshotChanges(workspace, latestWorkspaceRef.current, result.workspace)
+          if (merged.conflicts.length) throw new Error('저장 중 같은 항목이 변경되었습니다. 입력은 보존했습니다. 공유 저장을 다시 시도해주세요.')
+          latestWorkspaceRef.current = merged.workspace
+          setWorkspace(merged.workspace)
+        }
         cloudVersionRef.current = result.updatedAt || cloudVersionRef.current
         if (result.status === 'saved' && latestWorkspaceRef.current === workspace) syncPendingRef.current.full = false
         setCloudSyncStatus((current) => ({
@@ -11192,11 +11195,7 @@ function AppContent() {
         if (event.status !== 'updated' || !Array.isArray(event.snapshots)) return
         const decision = snapshotMergeDecision(event.version, brandCloudSignatureRef.current, syncPendingRef.current.full || syncPendingRef.current.brand)
         if (decision === 'ignore') return
-        if (decision === 'conflict') {
-          cloudConflictRef.current = true
-          setCloudSyncStatus({ mode: 'conflict', label: '브랜드 동시 수정 충돌 — 내 변경사항은 보존됨', detail: '저장 대기 중 원격 변경이 도착했습니다. 내 변경사항을 다운로드하고 병합해주세요.', updatedAt: '' })
-          return
-        }
+        if (decision === 'conflict') return
         brandCloudSignatureRef.current = event.version || ''
         brandCloudVersionsRef.current = Object.fromEntries(
           event.snapshots.map((snapshot) => [String(snapshot.brand_id), snapshot.updated_at || '']),
@@ -11204,7 +11203,7 @@ function AppContent() {
         skipNextBrandCloudSaveRef.current = true
         setWorkspace((current) => mergeBrandCloudWorkspaces(current, event.snapshots))
       },
-      { after: brandCloudSignatureRef.current, getAcknowledgedVersion: () => brandCloudSignatureRef.current, intervalMs: 10000 },
+      { after: brandCloudSignatureRef.current, getAcknowledgedVersion: () => brandCloudSignatureRef.current, isSaving: () => syncPendingRef.current.full || syncPendingRef.current.brand, intervalMs: 10000 },
     )
 
     return () => {
@@ -11241,7 +11240,16 @@ function AppContent() {
         return
       }
       if (cloudConflictRef.current) return
+      if (result.status !== 'saved') throw new Error(result.message || '브랜드 공유 저장을 확인하지 못했습니다.')
       if (result.status === 'saved') {
+        const localPayload = buildBrandScopedWorkspace(latestWorkspaceRef.current, brandId)
+        const merged = mergeSnapshotChanges(payload, localPayload, result.payload || payload)
+        if (merged.conflicts.length) throw new Error('저장 중 브랜드의 같은 항목이 변경되었습니다. 입력은 보존했습니다.')
+        if (JSON.stringify(merged.workspace) !== JSON.stringify(localPayload)) {
+          const next = mergeBrandCloudWorkspaces(latestWorkspaceRef.current, [{ brand_id: brandId, payload: merged.workspace }])
+          latestWorkspaceRef.current = next
+          setWorkspace(next)
+        }
         brandCloudVersionsRef.current[String(brandId)] = result.updatedAt || ''
         brandCloudSignatureRef.current = brandSnapshotSignature(brandCloudVersionsRef.current)
         if (latestWorkspaceRef.current === workspace) syncPendingRef.current.brand = false
@@ -11332,7 +11340,10 @@ function AppContent() {
 
 
   const updateWorkspace = (mutator) => {
-    setWorkspace((current) => mutator(current))
+    const next = mutator(latestWorkspaceRef.current)
+    if (backendConfig.hasSupabase && next !== latestWorkspaceRef.current) setCloudSyncStatus(current => ({ ...current, mode: 'pending', label: '이 기기에 반영됨 · 공유 DB 저장 대기', detail: '공유 저장이 완료되면 다른 기기에서도 볼 수 있습니다.' }))
+    latestWorkspaceRef.current = next
+    setWorkspace(next)
   }
 
   useEffect(() => {
@@ -11422,13 +11433,44 @@ function AppContent() {
     showToast(actualPrice ? '실제 협의 단가를 저장했어요.' : '실제 단가를 비우고 예상 단가를 다시 적용했어요.')
   }
 
+  const ensureSharedWorkspaceSaved = async (retryConflict = false) => {
+    if (!backendConfig.hasSupabase || !authSession?.user?.id || cloudHydratedUserRef.current !== authSession.user.id) throw new Error('로그인 후 공유 데이터를 불러와주세요. 입력 내용은 이 기기에 보존되어 있습니다.')
+    if (cloudConflictRef.current && !retryConflict) throw new Error('공유 저장 충돌을 먼저 해결해주세요. 설정에서 내 변경사항을 다운로드할 수 있습니다.')
+    const local = latestWorkspaceRef.current
+    const full = canManagePermissions
+    const brandId = local.activeBrandId
+    const result = full
+      ? await saveCloudWorkspace(local, { expectedUpdatedAt: cloudVersionRef.current })
+      : await saveBrandCloudWorkspace(brandId, buildBrandScopedWorkspace(local, brandId), { expectedUpdatedAt: brandCloudVersionsRef.current[String(brandId)] || '' })
+    if (result.status !== 'saved') throw new Error(result.message || '공유 DB에 저장되지 않았습니다. 입력을 보존했으며 생성·전달은 실행하지 않았습니다.')
+    let saved = full ? result.workspace : mergeBrandCloudWorkspaces(local, [{ brand_id: brandId, payload: result.payload }])
+    if (full) {
+      const brandResult = await saveBrandCloudWorkspace(brandId, buildBrandScopedWorkspace(result.workspace || local, brandId), { expectedUpdatedAt: brandCloudVersionsRef.current[String(brandId)] || '' })
+      if (brandResult.status !== 'saved') throw new Error(brandResult.message || '브랜드 공유 저장을 확인하지 못했습니다.')
+      saved = mergeBrandCloudWorkspaces(saved || local, [{ brand_id: brandId, payload: brandResult.payload }])
+      brandCloudVersionsRef.current[String(brandId)] = brandResult.updatedAt || ''
+      brandCloudSignatureRef.current = brandSnapshotSignature(brandCloudVersionsRef.current)
+      cloudVersionRef.current = result.updatedAt || cloudVersionRef.current
+    }
+    const merged = mergeSnapshotChanges(local, latestWorkspaceRef.current, saved || local)
+    if (merged.conflicts.length) throw new Error('공유 저장 중 같은 항목이 변경되었습니다. 입력은 보존했습니다.')
+    if (full) cloudVersionRef.current = result.updatedAt || cloudVersionRef.current
+    else {
+      brandCloudVersionsRef.current[String(brandId)] = result.updatedAt || ''
+      brandCloudSignatureRef.current = brandSnapshotSignature(brandCloudVersionsRef.current)
+    }
+    if (JSON.stringify(merged.workspace) !== JSON.stringify(latestWorkspaceRef.current)) {
+      latestWorkspaceRef.current = merged.workspace
+      setWorkspace(merged.workspace)
+    }
+    cloudConflictRef.current = false
+    setCloudSyncStatus({ mode: 'cloud', label: '팀 공유 DB 저장 확인됨', detail: '다른 기기와 생성 API에서 사용할 저장을 확인했습니다.', updatedAt: result.updatedAt || '' })
+    return merged.workspace
+  }
+
   const syncWorkspaceNow = async () => {
     if (backendConfig.hasSupabase && (!authSession?.user?.id || cloudHydratedUserRef.current !== authSession.user.id)) {
       showToast('로그인 후 공유 DB 데이터를 불러온 다음 저장해주세요.')
-      return
-    }
-    if (cloudConflictRef.current) {
-      showToast('동시 수정 충돌입니다. 내 변경사항을 다운로드한 후 최신 데이터를 불러와주세요.')
       return
     }
     if (!backendConfig.hasSupabase) {
@@ -11437,30 +11479,7 @@ function AppContent() {
     }
 
     try {
-      const result = await saveCloudWorkspace(workspace, { expectedUpdatedAt: cloudVersionRef.current })
-      if (result.status === 'conflict') {
-        cloudConflictRef.current = true
-        setCloudSyncStatus({ mode: 'conflict', label: '동시 수정 충돌 — 내 변경사항은 보존됨', detail: '내 변경사항을 다운로드한 후 최신 데이터를 불러와주세요.', updatedAt: result.updatedAt || '' })
-        return
-      }
-      if (result.status === 'auth_required' || result.status === 'forbidden') {
-        setCloudSyncStatus({
-          mode: 'auth',
-          label: '팀 공유 DB 로그인 필요',
-          detail: result.message || '공유 워크스페이스에 저장하려면 먼저 로그인하세요.',
-          updatedAt: '',
-        })
-        showToast('팀 공유 DB에 저장하려면 먼저 로그인하세요.')
-        return
-      }
-      if (result.status !== 'saved') throw new Error(result.message || '공유 저장을 확인하지 못했습니다.')
-      cloudVersionRef.current = result.updatedAt || cloudVersionRef.current
-      setCloudSyncStatus({
-        mode: 'cloud',
-        label: '팀 공유 DB 수동 저장됨',
-        detail: `워크스페이스 ${backendConfig.workspaceId}에 현재 데이터를 저장했습니다.`,
-        updatedAt: new Date().toISOString(),
-      })
+      await ensureSharedWorkspaceSaved(true)
       showToast('팀 공유 DB에 현재 워크스페이스를 저장했어요.')
     } catch (error) {
       const message = error instanceof Error ? error.message : '팀 공유 DB 저장 중 오류가 발생했어요.'
@@ -12104,7 +12123,7 @@ function AppContent() {
     showToast(`${nextCreator.name} 공개 팔로워 수치를 후보 DB에 저장했어요.`)
   }
 
-  const createBrand = (event) => {
+  const createBrand = async (event) => {
     event.preventDefault()
     if (!canManagePermissions) {
       showToast('운영 총괄 또는 관리자만 브랜드 워크스페이스를 추가할 수 있습니다.')
@@ -12158,7 +12177,10 @@ function AppContent() {
     })
     setSelectedCampaignId(undefined)
     setModal(null)
-    showToast(`${nextBrand.name} 브랜드를 추가했어요.`)
+    if (backendConfig.hasSupabase) {
+      try { await ensureSharedWorkspaceSaved(); showToast(`${nextBrand.name} 브랜드를 팀 공유 DB에 저장했습니다.`) }
+      catch (error) { showToast(`브랜드는 이 기기에 보존했습니다. 공유 저장 실패: ${error.message}`) }
+    } else showToast(`${nextBrand.name} 브랜드를 이 기기에 추가했습니다.`)
   }
 
   const jumpTo = (section) => {
@@ -14406,6 +14428,7 @@ function AppContent() {
     campaignGenerationLock.current = true
     setCampaignGenerationProgress('전략 작성·검토 중')
     try {
+      await ensureSharedWorkspaceSaved()
       const assignedStrategyCreators = getCreatorsByIds(creators, campaign.creatorIds ?? [])
       const assignedStrategyIds = new Set(assignedStrategyCreators.map((creator) => String(creator.id)))
       const baseCampaignBrief = buildCampaignBriefFromCampaign(campaignGenerationInput(campaign))
@@ -14524,7 +14547,9 @@ function AppContent() {
           `${campaign.name} 인플루언서 전략 생성`,
         ),
       )
+      await ensureSharedWorkspaceSaved()
       showToast(`${campaign.name} 인플루언서 전략을 생성했어요.`)
+    } catch (error) { showToast(error instanceof Error ? error.message : '공유 저장과 생성 연결을 확인해주세요.')
     } finally { campaignGenerationLock.current = false; setCampaignGenerationProgress('') }
   }
 
@@ -14553,6 +14578,7 @@ function AppContent() {
     campaignGenerationLock.current = true
     setCampaignGenerationProgress('공통 가이드 작성·검토 중')
     try {
+      await ensureSharedWorkspaceSaved()
       if (!campaign.influencerStrategy) {
         showToast('캠페인 전략을 먼저 생성·검토한 후 가이드를 생성하세요.')
 
@@ -14676,7 +14702,9 @@ function AppContent() {
           `${campaign.name} 인플루언서 가이드 생성`,
         ),
       )
+      await ensureSharedWorkspaceSaved()
       showToast(`${campaign.name} 인플루언서 가이드를 생성했어요.`)
+    } catch (error) { showToast(error instanceof Error ? error.message : '공유 저장과 생성 연결을 확인해주세요.')
     } finally { campaignGenerationLock.current = false; setCampaignGenerationProgress('') }
   }
 
@@ -14701,6 +14729,7 @@ function AppContent() {
     campaignGenerationLock.current = true
     setCampaignGenerationProgress('개별 가이드 생성 준비 중')
     try {
+      await ensureSharedWorkspaceSaved()
       const campaignBrief = buildCampaignBriefFromCampaign(campaign)
       const commonGuide = individualGuideBase(campaign, campaign.generatedContentGuide ? getCampaignContentGuide(campaign) : '')
       const generatedAt = nowLabel()
@@ -14801,6 +14830,7 @@ function AppContent() {
           `${campaign.name} 개별 인플루언서 가이드 ${guideCreators.length}건 생성`,
         ),
       )
+      await ensureSharedWorkspaceSaved()
       showToast(`${campaign.name} 개별 가이드 ${guideCreators.length}건을 생성했어요.`)
     } catch (error) {
       showToast(`개별 가이드 생성 중단: ${error instanceof Error ? error.message : 'AI 연결 확인 필요'} 기존 가이드는 보존했습니다.`)
@@ -15034,7 +15064,7 @@ function AppContent() {
     showToast('캠페인 상태, 집행액, 성과 예측을 업데이트했어요.')
   }
 
-  const createCampaign = (event) => {
+  const createCampaign = async (event) => {
     event.preventDefault()
     const allocation = buildNewCampaignAllocation()
     const budget = resolveCampaignBudget(campaignDraft.budget)
@@ -15258,7 +15288,10 @@ function AppContent() {
       individualContentGuides: {},
     })
     setModal(null)
-    showToast(`${nextCampaign.name} 캠페인을 저장했어요. 새로고침해도 남습니다.`)
+    if (backendConfig.hasSupabase) {
+      try { await ensureSharedWorkspaceSaved(); showToast(`${nextCampaign.name} 캠페인을 팀 공유 DB에 저장했습니다.`) }
+      catch (error) { showToast(`캠페인은 이 기기에 보존했습니다. 공유 저장 실패: ${error.message}`) }
+    } else showToast(`${nextCampaign.name} 캠페인을 이 기기에 저장했습니다.`)
     window.setTimeout(() => jumpTo('campaigns'), 120)
   }
 
@@ -17786,7 +17819,7 @@ function AppContent() {
           onDashboard={canAccessSection('dashboard') ? () => jumpTo('dashboard') : undefined}
           onExecutionMode={mode => { if (!selectedCampaign || !canWriteBrandWorkspace(normalizeRole(currentAccount?.role)) || !['influencer','owned','hybrid'].includes(mode)) return; updateWorkspace(current => ({ ...current, campaigns: current.campaigns.map(c => c.id === selectedCampaign.id ? { ...c, executionMode: mode } : c) })) }}
           onCampaign={value => setSelectedCampaignId(resolveRecordId(brandCampaigns, value))}
-          onOpenCampaign={openCampaign} onPlan={openShortformForCampaign} onStrategy={generateCampaignStrategyForDetail}
+          onBeforeExecute={ensureSharedWorkspaceSaved} syncStatus={cloudSyncStatus} onOpenCampaign={openCampaign} onPlan={openShortformForCampaign} onStrategy={generateCampaignStrategyForDetail}
           documentCollector={<DocumentReferenceCollector campaign={selectedCampaign} saved={contentReferences.filter(r => String(r.brandId)===String(activeBrand.id) && ['article','image','carousel'].includes(r.contentType))} canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} onSave={saveDocumentReference} onAttach={attachDocumentToCampaign}/>}
           onReferences={() => jumpTo('references')} onReport={() => jumpTo('report')}
           onReference={(reference,role) => chooseShortformReference(role,reference,selectedCampaign?.id)}
@@ -19864,10 +19897,11 @@ function AppContent() {
           </div>
           {referenceMode === 'documents' && <DocumentReferenceCollector campaign={selectedCampaign} saved={contentReferences.filter(r => String(r.brandId)===String(activeBrand.id) && ['article','image','carousel'].includes(r.contentType))} canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} onSave={saveDocumentReference} onAttach={attachDocumentToCampaign}/>}
           {referenceMode === 'library' && <Suspense fallback={<p role="status">공유 라이브러리를 여는 중입니다…</p>}><CategoryReferenceLibrary initialQuery={referenceLibraryQuery} onQueryChange={setReferenceLibraryQuery} campaigns={brandCampaigns} onAttach={attachReferenceLibraryToCampaign} onChooseReference={chooseShortformReference}/></Suspense>}
-          {referenceMode === 'studio' && <ShortformStudio key={activeBrand.id} campaigns={brandCampaigns} brand={activeBrand} picked={shortformPicks} resume={brandCampaigns.some(c => String(c.id) === String(shortformSession?.campaignId)) ? shortformSession : null} canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} onOpenGuides={campaignId => { const target = brandCampaigns.find(c => String(c.id) === String(campaignId)); if (target) { openCampaign(target, 'strategy'); requestAnimationFrame(() => document.getElementById('campaign-individual-guides')?.scrollIntoView({ block: 'start' })) } }} onBrowse={(role, input, campaignId) => { if (canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) updateWorkspace(current => ({...current,campaigns:current.campaigns.map(c => String(c.id) === String(campaignId) ? {...c,shortformDraft:input} : c)})); setShortformSession({ role, input, campaignId, source: 'search' }); setReferenceMode('content') }} onSave={(campaignId, patch) => {
+          {referenceMode === 'studio' && <ShortformStudio onBeforeExecute={ensureSharedWorkspaceSaved} key={activeBrand.id} campaigns={brandCampaigns} brand={activeBrand} picked={shortformPicks} resume={brandCampaigns.some(c => String(c.id) === String(shortformSession?.campaignId)) ? shortformSession : null} canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} onOpenGuides={campaignId => { const target = brandCampaigns.find(c => String(c.id) === String(campaignId)); if (target) { openCampaign(target, 'strategy'); requestAnimationFrame(() => document.getElementById('campaign-individual-guides')?.scrollIntoView({ block: 'start' })) } }} onBrowse={(role, input, campaignId) => { if (canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) updateWorkspace(current => ({...current,campaigns:current.campaigns.map(c => String(c.id) === String(campaignId) ? {...c,shortformDraft:input} : c)})); setShortformSession({ role, input, campaignId, source: 'search' }); setReferenceMode('content') }} onSave={(campaignId, patch) => {
             if (!canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) throw new Error('캠페인 편집 권한이 필요합니다.')
             if (!brandCampaigns.some(c => String(c.id) === String(campaignId))) throw new Error('현재 브랜드의 캠페인을 선택해주세요.')
             updateWorkspace(current => ({ ...current, campaigns: current.campaigns.map(c => String(c.id) === String(campaignId) ? { ...c, ...patch } : c) }))
+            return ensureSharedWorkspaceSaved()
           }}/>}
 
           {referenceMode === 'brand' && selectedBrandInsight && (

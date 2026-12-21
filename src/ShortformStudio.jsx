@@ -22,7 +22,7 @@ function ReferenceSlot({ role, reference, onChoose, onChange, goal, busy, canAna
   </section>
 }
 function CopyBlock({ title, value, onCopy }) { return <section className="sf-copy"><div><h4>{title}</h4><button type="button" onClick={() => onCopy(value)}><Copy size={14}/>복사</button></div><p>{value}</p></section> }
-export default function ShortformStudio({ campaigns = [], brand, picked = {}, resume, onBrowse, onOpenGuides, onSave, canWrite = false }) {
+export default function ShortformStudio({ campaigns = [], brand, picked = {}, resume, onBrowse, onOpenGuides, onSave, onBeforeExecute, canWrite = false }) {
   const [campaignId, setCampaignId] = useState(String(campaigns.some(c => String(c.id) === String(resume?.campaignId)) ? resume.campaignId : campaigns[0]?.id || ''))
   const campaign = campaigns.find(c => String(c.id) === campaignId)
   const [form, setForm] = useState(() => resume?.input || initialInput(campaigns.find(c => String(c.id) === String(resume?.campaignId)) || campaigns[0], brand)), [record, setRecord] = useState(() => campaign?.shortformPlans?.find(r => r.id===campaign?.shortformSelectedPlanId) || null)
@@ -39,11 +39,12 @@ export default function ShortformStudio({ campaigns = [], brand, picked = {}, re
   const updateReference = (role, value) => setForm(f => ({ ...f, references: { ...references, [role]: value } }))
   const toggle = (key, value) => setForm(f => ({ ...f, [key]: f[key].includes(value) ? f[key].filter(x => x !== value) : [...f[key], value] }))
   const copy = async value => { try { await navigator.clipboard.writeText(value); setNotice('복사했습니다.') } catch { setError('복사 권한을 확인하거나 아래 내용을 직접 선택해 복사해주세요.') } }
-  const save = (next = record) => { try { if (!canWrite) throw Error('캠페인 편집 권한이 필요합니다.'); if (!campaign) throw Error('저장할 캠페인을 선택해주세요.'); const updated = next ? saveShortformPlan(campaign, next) : campaign; onSave(campaignId, { shortformDraft: input, ...(next ? { shortformPlans: updated.shortformPlans, guideReferences: updated.guideReferences, shortformSelectedPlanId: updated.shortformSelectedPlanId } : {}) }); setNotice(next ? '캠페인에 기획안을 저장했습니다. 다음 전략·가이드 생성 시 선택한 기획이 연결됩니다.' : '입력 초안을 캠페인에 저장했습니다.') } catch (e) { setError(e.message) } }
+  const save = async (next = record) => { try { if (!canWrite) throw Error('캠페인 편집 권한이 필요합니다.'); if (!campaign) throw Error('저장할 캠페인을 선택해주세요.'); const updated = next ? saveShortformPlan(campaign, next) : campaign; await onSave(campaignId, { shortformDraft: input, ...(next ? { shortformPlans: updated.shortformPlans, guideReferences: updated.guideReferences, shortformSelectedPlanId: updated.shortformSelectedPlanId } : {}) }); setNotice(next ? '캠페인에 기획안을 저장했습니다. 다음 전략·가이드 생성 시 선택한 기획이 연결됩니다.' : '입력 초안을 캠페인에 저장했습니다.') } catch (e) { setError(e.message) } }
   const analyzeReference = async (role, reference, file, refresh = Boolean(reference?.videoAnalysis)) => {
     if (!campaign || !canWrite) throw Error('분석을 연결할 편집 가능한 캠페인을 선택해주세요.')
     setAnalysisRoles(roles => [...new Set([...roles, role])])
     try {
+      await onBeforeExecute?.()
       let upload
       if (file) {
         if (file.size > 20 * 1024 * 1024 || !/\.mp4$/i.test(file.name)) throw Error('180초·20MB 이하의 MP4를 선택해주세요.')
@@ -63,6 +64,7 @@ export default function ShortformStudio({ campaigns = [], brand, picked = {}, re
       // Validate the brief/URLs before paid analysis; do not silently enable draft mode for generation.
       normalizePlanningInput({ ...input, requireVideoAnalysis: false, allowUnverified: true })
       setBusy(true)
+      await onBeforeExecute?.()
       const nextReferences = input.requireVideoAnalysis ? Object.fromEntries(await Promise.all(['A', 'B'].map(async role => [role, analyzedReference(references[role]) ? references[role] : await analyzeReference(role, references[role], null, false)]))) : references
       const validated = normalizePlanningInput({ ...input, references: nextReferences })
       const response = await fetch(`${base}/ai/shortform-plan`, { method: 'POST', headers: await getAuthenticatedApiHeaders(), body: JSON.stringify({ campaignId, input: validatedToForm(validated) }) })

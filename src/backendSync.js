@@ -1,8 +1,7 @@
-import { readSnapshotPages, saveSnapshotDelta, snapshotBaseline } from './snapshotTransport.js'
+import { readSnapshotPages, saveSnapshotRebased, snapshotBaseline } from './snapshotTransport.js'
 import { brandSnapshotSignature } from './workspaceSyncGuard.js'
 import { createClient } from '@supabase/supabase-js'
 import { canReadFullWorkspace, canWriteBrandWorkspace, canWriteFullWorkspace } from './workspacePermissions'
-import { compareAndSwapSnapshot } from './snapshotConcurrency.js'
 import { mergeBrandWorkspaceSnapshots } from '../shared/brandWorkspaceSnapshots.js'
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL
@@ -644,28 +643,11 @@ export async function saveCloudWorkspace(workspace, options = {}) {
     return { status: 'forbidden', message: 'Only Owner or Admin can save the full workspace snapshot.' }
   }
 
-  const { data: current, error: currentError } = await supabase
-    .from('workspace_snapshots')
-    .select('updated_at')
-    .eq('workspace_id', WORKSPACE_ID)
-    .maybeSingle()
-  if (currentError) throw currentError
-
   const expectedUpdatedAt = options.expectedUpdatedAt || null
-  if (expectedUpdatedAt && current?.updated_at && current.updated_at !== expectedUpdatedAt) {
-    return {
-      status: 'conflict',
-      workspace: (await readSnapshotPages(supabase, 'workspace_snapshots', { workspace_id: WORKSPACE_ID }))?.payload || null,
-      updatedAt: current.updated_at,
-      message: 'A newer workspace version was saved from another device.',
-    }
-  }
-
   const previous = snapshotBaseline(supabase, { workspace_id: WORKSPACE_ID }, expectedUpdatedAt)
-  let saved = await saveSnapshotDelta(supabase, { workspace_id: WORKSPACE_ID }, workspace, expectedUpdatedAt)
-  if (!saved) saved = await compareAndSwapSnapshot(supabase, 'workspace_snapshots', { workspace_id: WORKSPACE_ID }, workspace, expectedUpdatedAt)
-  if (saved.status === 'conflict' && !saved.payload) saved.payload = (await readSnapshotPages(supabase, 'workspace_snapshots', { workspace_id: WORKSPACE_ID }))?.payload ?? null
-  if (saved.status === 'conflict') return { ...saved, workspace: saved.payload, message: 'A newer workspace version exists. Review your local changes before retrying.' }
+  const saved = await saveSnapshotRebased(supabase, 'workspace_snapshots', { workspace_id: WORKSPACE_ID }, workspace, expectedUpdatedAt)
+  if (saved.status !== 'saved') return { ...saved, workspace: saved.payload, message: '동시에 같은 항목이 수정되었습니다. 내 변경사항을 보존했습니다.' }
+  workspace = saved.payload
   const updatedAt = saved.updatedAt
 
   let dataRoomRawSync
@@ -691,7 +673,7 @@ export async function saveCloudWorkspace(workspace, options = {}) {
     }
   }
 
-  return { status: 'saved', updatedAt, dataRoomRawSync, creatorOperationsSync }
+  return { status: 'saved', updatedAt, workspace, dataRoomRawSync, creatorOperationsSync }
 }
 
 export function watchCloudWorkspace(callback, options = {}) {
@@ -704,7 +686,7 @@ export function watchCloudWorkspace(callback, options = {}) {
   const intervalMs = Math.max(5000, Number(options.intervalMs) || 10000)
 
   async function poll() {
-    if (stopped || inFlight) return
+    if (stopped || inFlight || options.isSaving?.()) return
     inFlight = true
     try { await pollOnce() }
     catch (error) { if (!stopped) callback({ status: 'error', error }) }
@@ -731,6 +713,7 @@ export function watchCloudWorkspace(callback, options = {}) {
       const { data: snapshots, error: snapshotsError } = await readBrandSnapshotPages(supabase).then(data => ({ data }), error => ({ error }))
       if (stopped) return
       if (snapshotsError) { callback({ status: 'error', error: snapshotsError }); return }
+      if (options.isSaving?.()) return
       lastUpdatedAt = current.updated_at
       callback({ status: 'updated', workspace: mergeBrandWorkspaceSnapshots(current.payload || {}, snapshots || []), updatedAt: current.updated_at })
     }
@@ -776,27 +759,7 @@ export async function saveBrandCloudWorkspace(brandId, payload, options = {}) {
     return { status: 'forbidden', message: 'This role has read-only access to brand data.' }
   }
 
-  const { data: current, error: currentError } = await supabase
-    .from('brand_scoped_snapshots')
-    .select('updated_at')
-    .eq('workspace_id', WORKSPACE_ID)
-    .eq('brand_id', brandId)
-    .maybeSingle()
-  if (currentError) throw currentError
-
-  const expectedUpdatedAt = options.expectedUpdatedAt || null
-  if (expectedUpdatedAt && current?.updated_at && current.updated_at !== expectedUpdatedAt) {
-    return {
-      status: 'conflict',
-      payload: (await readSnapshotPages(supabase, 'brand_scoped_snapshots', { workspace_id: WORKSPACE_ID, brand_id: brandId }))?.payload || null,
-      updatedAt: current.updated_at,
-      message: 'A newer brand version was saved from another device.',
-    }
-  }
-
-  let saved = await saveSnapshotDelta(supabase, { workspace_id: WORKSPACE_ID, brand_id: brandId }, payload, expectedUpdatedAt)
-  if (!saved) saved = await compareAndSwapSnapshot(supabase, 'brand_scoped_snapshots', { workspace_id: WORKSPACE_ID, brand_id: brandId }, payload, expectedUpdatedAt)
-  if (saved.status === 'conflict' && !saved.payload) saved.payload = (await readSnapshotPages(supabase, 'brand_scoped_snapshots', { workspace_id: WORKSPACE_ID, brand_id: brandId }))?.payload ?? null
+  const saved = await saveSnapshotRebased(supabase, 'brand_scoped_snapshots', { workspace_id: WORKSPACE_ID, brand_id: brandId }, payload, options.expectedUpdatedAt || null)
   return { ...saved, brandId }
 }
 
@@ -810,7 +773,7 @@ export function watchBrandCloudWorkspaces(callback, options = {}) {
   const intervalMs = Math.max(5000, Number(options.intervalMs) || 10000)
 
   async function poll() {
-    if (stopped || inFlight) return
+    if (stopped || inFlight || options.isSaving?.()) return
     inFlight = true
     try { await pollOnce() }
     catch (error) { if (!stopped) callback({ status: 'error', error }) }
@@ -838,6 +801,7 @@ export function watchBrandCloudWorkspaces(callback, options = {}) {
       if (stopped) return
       if (payloadError) { callback({ status: 'error', error: payloadError }); return }
       const freshVersion = brandSnapshotSignature(Object.fromEntries((payloads || []).map(item => [String(item.brand_id), item.updated_at])))
+      if (options.isSaving?.()) return
       lastVersion = freshVersion
       if (freshVersion === options.getAcknowledgedVersion?.()) return
       callback({ status: 'updated', snapshots: payloads || [], version: freshVersion })
