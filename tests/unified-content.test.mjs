@@ -27,6 +27,22 @@ test('connection binding separates workspace, brand and exact authenticated acto
   assert.notEqual(connectionScope('workspace',1,'actor'),connectionScope('workspace',2,'actor'))
   assert.notEqual(connectionScope('workspace',1,'actor'),connectionScope('workspace',1,'other'))
 })
+
+test('handoff keeps execution settings and evidence without choosing a reference country or platform',()=>{
+  const input=normalizePlanningInput({...planning(),goal:'mixed',duration:90,brand:{...planning().brand,proof:'실측 자료 확인 필요'}})
+  const record={id:'v-settings',input,plan:plan(input)}
+  const campaign={id:'settings',shortformPlans:[record],shortformSelectedPlanId:record.id,preferredPlatforms:'YouTube, Instagram',outputLanguage:'ja'}
+  const brand={name:'brand',brief:{platforms:['TikTok']}}
+  const payload=handoffPayload(campaign,brand)
+  assert.deepEqual(payload.execution,{durationSeconds:90,objective:'mixed',platforms:['youtube','instagram'],language:'ja'})
+  assert.equal(payload.brand.evidence,'실측 자료 확인 필요')
+  assert.notEqual(payload.sourceKey,handoffPayload({...campaign,outputLanguage:'en'},brand).sourceKey)
+  assert.deepEqual(handoffPayload({...campaign,preferredPlatforms:''},brand).execution.platforms,['tiktok'])
+  const unknown=handoffPayload({...campaign,preferredPlatforms:'알 수 없는 플랫폼',outputLanguage:''},brand).execution
+  assert.deepEqual(unknown.platforms,[]);assert.equal(unknown.language,undefined)
+  assert.deepEqual(handoffPayload({...campaign,preferredPlatforms:'constructor, __proto__'},brand).execution.platforms,[])
+  assert.throws(()=>handoffPayload({...campaign,shortformPlans:[{...record,input:{...input,duration:0}}]},brand),e=>e.status===422)
+})
 test('bridge requires login, authorizes source brand before calls, and never follows user-provided origins',async()=>{
   const app=express();app.use(express.json());let paid=0,scopes=0
   createUnifiedContent({app,authenticate:(req,res,next)=>{if(req.headers.authorization!=='Bearer fixture')return res.sendStatus(401);req.workspaceUser={id:'actor',role:'Marketer'};next()},getClient:()=>null,workspaceId:'one',authorizeBrand:async()=>{scopes++;throw Object.assign(Error('Denied'),{status:403})},fetchImpl:async()=>{paid++;throw Error('not called')}})
