@@ -17,6 +17,13 @@ export function referenceAnalysisText(reference, role = reference?.role || '') {
 export function analysisEvidenceKeys(input) {
   return (input?.references || []).flatMap(r => analyzedReference(r) ? r.videoAnalysis.segments.map((_, i) => `${r.role}:S${i + 1}`) : [])
 }
+export function provenReferenceApplications(plan, input) {
+  const known = new Set(analysisEvidenceKeys(input))
+  return (Array.isArray(plan?.referenceApplications) ? plan.referenceApplications : []).filter(a =>
+    ['A', 'B'].includes(a?.role) && known.has(a.evidenceId) && a.evidenceId.startsWith(a.role + ':') &&
+    typeof a.takeaway === 'string' && a.takeaway.trim() && Array.isArray(a.shotIndices) && a.shotIndices.length &&
+    a.shotIndices.every(i => Number.isInteger(i) && i >= 0 && i < (plan.timeline?.length || 0)))
+}
 export function validateReferenceApplications(plan, input) {
   const sources = (input.references || []).filter(analyzedReference)
   if (!sources.length) return

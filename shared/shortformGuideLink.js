@@ -1,6 +1,6 @@
 import { referenceKey } from './referenceCollection.js'
 import { shortformPlanText } from './shortformPlanning.js'
-import { analyzedReference, referenceAnalysisText } from './referenceVideoAnalysis.js'
+import { analyzedReference, referenceAnalysisText, provenReferenceApplications } from './referenceVideoAnalysis.js'
 const fail = message => { throw Object.assign(new Error(message), { status: 422 }) }
 export function selectedShortformPlan(campaign = {}) {
   return campaign.shortformPlans?.find(p => p.id === campaign.shortformSelectedPlanId) || null
@@ -9,7 +9,7 @@ export function shortformGuideConstraints(campaign = {}) {
   const selected = selectedShortformPlan(campaign)
   if (!selected) return campaign.shortformGuideConstraints || null
   const requiredSite = /손등/.test(selected.input.brand.mustKeep || '') ? 'hand' : /반쪽.{0,10}얼굴|얼굴.{0,40}비교|비교.{0,40}얼굴/.test([selected.input.brand.mustKeep || '', ...selected.plan.timeline.map(s => s.visual)].join(' ')) ? 'face' : null
-  return { comparisonSite: requiredSite, planId: selected.id, title: selected.plan.title, confirmedHook: selected.input.brand.confirmedHook || '', mustKeep: selected.input.brand.mustKeep || '', cta: selected.input.brand.cta || '', ...(selected.plan.referenceApplications ? { referenceApplications: selected.plan.referenceApplications } : {}), references: selected.input.references.map(r => ({ role:r.role,url:r.url,title:r.title,views:r.views,source:r.source,viewsAsOf:r.viewsAsOf,observation:r.observation || '', ...(analyzedReference(r) ? { analysisReceiptId:r.videoAnalysis.receiptId,videoAnalysis:r.videoAnalysis } : {}) })) }
+  return { comparisonSite: requiredSite, planId: selected.id, title: selected.plan.title, confirmedHook: selected.input.brand.confirmedHook || '', mustKeep: selected.input.brand.mustKeep || '', cta: selected.input.brand.cta || '', referenceApplications: provenReferenceApplications(selected.plan, selected.input), references: selected.input.references.map(r => ({ role:r.role,url:r.url,title:r.title,views:r.views,source:r.source,viewsAsOf:r.viewsAsOf,observation:r.observation || '', ...(analyzedReference(r) ? { analysisReceiptId:r.videoAnalysis.receiptId,videoAnalysis:r.videoAnalysis } : {}) })) }
 }
 export function guidePlanStatus(campaign, guide) {
   const selected = selectedShortformPlan(campaign)
