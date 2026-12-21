@@ -46,10 +46,10 @@ export async function callGeminiVideo(source, prompt, { env = process.env, fetch
 }
 export function supabaseVideoAnalysisStore(getClient, workspaceId, env = process.env) {
   const client = () => { const value = getClient(); if (!value) throw issue(503, '분석 근거를 저장할 팀 DB 연결이 필요합니다.'); return value }
-  const query = () => client().from('job_runs').select('id,metadata,created_at').eq('workspace_id', workspaceId).eq('job_name', JOB).eq('status', 'success')
+  const query = () => client().from('job_runs').select('id,metadata,finished_at').eq('workspace_id', workspaceId).eq('job_name', JOB).eq('status', 'success')
   return {
     async cached(campaignId, key, hash) {
-      const { data, error } = await query().eq('metadata->>campaignId', String(campaignId)).eq('metadata->>referenceKey', key).eq('metadata->>requestHash', hash).gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString()).order('id', { ascending: false }).limit(1)
+      const { data, error } = await query().eq('metadata->>campaignId', String(campaignId)).eq('metadata->>referenceKey', key).eq('metadata->>requestHash', hash).gte('finished_at', new Date(Date.now() - 7 * 86400000).toISOString()).order('id', { ascending: false }).limit(1)
       if (error) throw error
       return data?.[0] ? { ...unseal(data[0].metadata.encryptedAnalysis, env), receiptId: String(data[0].id) } : null
     },
