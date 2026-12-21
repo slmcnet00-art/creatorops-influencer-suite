@@ -10,7 +10,7 @@ function harness({ user = 'owner', visible = true, readError, version = 'v1' } =
     readCloudSnapshotCache: async key => { diskReads.push(key); return key === cached.cacheKey ? cached : undefined },
     writeCloudSnapshotCache: async (key, row) => { diskWrites.push({ key, row }) },
   })
-  const source = readFileSync(new URL('../src/snapshotTransport.js', import.meta.url), 'utf8').replace(/^\uFEFF?import .*\r?\n/, '').replaceAll('export ', '')
+  const source = readFileSync(new URL('../src/snapshotTransport.js', import.meta.url), 'utf8').replace(/^\uFEFF?import .*\r?\n/gm, '').replaceAll('export ', '')
   vm.runInContext(source, context)
   const db = {
     auth: { getSession: async () => ({ data: { session: { user: { id: user } } } }) },

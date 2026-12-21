@@ -1,4 +1,6 @@
 import { readCloudSnapshotCache, writeCloudSnapshotCache } from './workspaceCache.js'
+import { compareAndSwapSnapshot } from './snapshotConcurrency.js'
+import { mergeSnapshotChanges } from './workspaceSyncGuard.js'
 // Keep wire snapshots separate from the merged screen state. Never diff a partial page.
 const baselines = new WeakMap()
 const pendingReads = new WeakMap()
@@ -190,4 +192,48 @@ export async function saveSnapshotDelta(client, keys, payload, expectedUpdatedAt
   if (data?.status !== 'saved' || !data.updated_at) throw new Error('공유 DB 저장 결과를 확인하지 못했습니다.')
   rememberSnapshot(client, keys, { payload, updated_at: data.updated_at, cacheKey: await cloudCacheKey(client, keys) })
   return { status: 'saved', payload, updatedAt: data.updated_at }
+}
+
+const saveQueues = new WeakMap()
+export function saveSnapshotRebased(client, table, keys, payload, expectedUpdatedAt) {
+  let queues = saveQueues.get(client)
+  if (!queues) { queues = new Map(); saveQueues.set(client, queues) }
+  const key = identity(keys)
+  const predecessor = queues.get(key)
+  const job = (predecessor || Promise.resolve()).catch(() => {}).then(async prior => {
+    let before = snapshotBaseline(client, keys, expectedUpdatedAt), next = payload, version = expectedUpdatedAt
+    // A later edit in this same tab supersedes its queued predecessor, while
+    // remote additions from that predecessor's rebase must still survive.
+    if (prior?.status === 'saved' && predecessor.submittedVersion === expectedUpdatedAt) {
+      const merged = mergeSnapshotChanges(predecessor.submittedPayload, payload, prior.payload)
+      if (merged.conflicts.length) return { status: 'conflict', payload: prior.payload, updatedAt: prior.updatedAt, conflicts: merged.conflicts }
+      before = prior.payload; next = merged.workspace; version = prior.updatedAt
+    }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (before && same(before, next)) {
+        // A local no-op is not proof that another tab hasn't saved since our read.
+        const current = await readSnapshotPages(client, table, keys)
+        return current?.payload && current.updated_at
+          ? { status: 'saved', payload: current.payload, updatedAt: current.updated_at }
+          : { status: 'conflict', payload: null, updatedAt: null }
+      }
+      let result = await saveSnapshotDelta(client, keys, next, version)
+      if (!result) result = await compareAndSwapSnapshot(client, table, keys, next, version)
+      if (result.status === 'saved') {
+        rememberSnapshot(client, keys, { payload: result.payload, updated_at: result.updatedAt })
+        return result
+      }
+      const current = await readSnapshotPages(client, table, keys)
+      const conflict = { ...result, payload: current?.payload ?? null, updatedAt: current?.updated_at ?? result.updatedAt }
+      if (!before || !current?.payload || !current.updated_at) return conflict
+      const merged = mergeSnapshotChanges(before, next, current.payload)
+      if (merged.conflicts.length) return { ...conflict, conflicts: merged.conflicts }
+      before = current.payload; next = merged.workspace; version = current.updated_at
+    }
+    return { status: 'conflict', message: '다른 기기에서 계속 수정 중입니다. 내 변경사항은 보존했습니다.' }
+  }).finally(() => { if (queues.get(key) === job) queues.delete(key) })
+  job.submittedPayload = payload
+  job.submittedVersion = expectedUpdatedAt
+  queues.set(key, job)
+  return job
 }
