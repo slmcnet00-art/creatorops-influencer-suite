@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { callGeminiVideo, createReferenceVideoAnalyzer, parseVideoAnalysis, supabaseVideoAnalysisStore } from '../server/referenceVideoAnalysis.js'
 import { verifiedPlanningInput, verifiedCampaignEvidence, campaignEvidencePrompt } from '../server/shortformEvidence.js'
 import { normalizePlanningInput, parseShortformPlan, saveShortformPlan, shortformPlanText } from '../shared/shortformPlanning.js'
@@ -9,6 +10,20 @@ import { campaignGenerationInput } from '../shared/campaignGenerationInput.js'
 import { assertShortformGuideHandoff, assertReferenceVideoHandoff, individualGuideBase } from '../shared/shortformGuideLink.js'
 import { footage, reference, planning, plan, mp4 } from './fixtures/reference-video.mjs'
 const user = { id: 'normal-signed-in-user', role: 'Marketer' }, env = { GEMINI_API_KEY: 'test-provider-key' }
+
+test('real analysis store queries only job_runs columns declared by the deployed schema', async () => {
+  const schema = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8').split('create table if not exists public.job_runs (')[1].split(');')[0]
+  const columns = new Set([...schema.matchAll(/^\s+(\w+)\s+\w+/gm)].map(match => match[1]))
+  let freshnessColumn
+  const query = {
+    select(value) { for (const column of value.split(',')) assert.ok(columns.has(column), `unknown job_runs column: ${column}`); return this },
+    eq() { return this }, gte(column) { assert.ok(columns.has(column), `unknown freshness column: ${column}`); freshnessColumn = column; return this },
+    order() { return this }, async limit() { return { data: [], error: null } },
+  }
+  const store = supabaseVideoAnalysisStore(() => ({ from: () => query }), 'w', {})
+  assert.equal(await store.cached('c', 'video', 'hash'), null)
+  assert.equal(freshnessColumn, 'finished_at')
+})
 const source = { kind: 'youtube-url', url: 'https://www.youtube.com/watch?v=abcdefghijk', referenceKey: 'youtube:abcdefghijk', duration: 30, hasAudio: true, sha256: 'actual-source-digest' }
 function harness(options = {}) {
   let resolves = 0, paid = 0, puts = 0
