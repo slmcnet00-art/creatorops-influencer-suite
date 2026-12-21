@@ -46,7 +46,24 @@ export function productionBoard(remote = {}, campaignId) {
     const [stage, label] = row.recordKind !== 'post' && ['pending', 'done', 'publishing'].includes(row.status)
       ? ['attention', '상태 확인 필요']
       : states[row.status] || ['attention', '상태 확인 필요']
-    groups.find(g => g.id === stage).rows.push({ ...row, key, statusLabel: label, detailUrl: contentflowLink(row.recordKind === 'post' ? '/posts/' : row.url || '/unified/') })
+    const sourcePlan = plans.find(plan => plan.sourceKey && plan.sourceKey === row.sourceKey)
+    groups.find(g => g.id === stage).rows.push({ ...row, key, ...productionDetails(row, sourcePlan), statusLabel: label, detailUrl: contentflowLink(row.recordKind === 'post' ? '/posts/' : row.url || '/unified/') })
   }
   return groups
+}
+
+export function productionDetails(row, sourcePlan) {
+  const positiveId = value => /^\d+$/.test(String(value)) && Number(value) > 0 ? String(value) : null
+  const itemId = positiveId(row.itemId), parentId = positiveId(row.sourcePlanItemId) || positiveId(sourcePlan?.itemId)
+  const recordLabel = itemId ? `${row.recordKind === 'plan' ? '기획' : row.recordKind === 'post' ? '연결 제작물' : '제작물'} #${itemId}` : ''
+  const sourceLabel = row.recordKind !== 'plan' && parentId ? `원본 기획 #${parentId}` : ''
+  const settings = row.execution || {}, conditions = []
+  if ([15,30,45,60,90].includes(settings.durationSeconds)) conditions.push(`${settings.durationSeconds}초`)
+  const objective = {reach:'노출·도달',conversion:'문의·구매',mixed:'노출·전환',save:'저장·공유',follow:'팔로우'}[settings.objective]
+  if (typeof objective === 'string') conditions.push(objective)
+  if (typeof settings.language === 'string' && /^[a-z]{2}(?:-[A-Za-z]{2})?$/.test(settings.language)) conditions.push(settings.language)
+  const platforms = Array.isArray(settings.platforms) ? settings.platforms.map(p => ({youtube:'YouTube',instagram:'Instagram',tiktok:'TikTok',facebook:'Facebook',threads:'Threads'})[p]).filter(p => typeof p === 'string') : []
+  if (platforms.length) conditions.push(platforms.join(' / '))
+  const createdAt = typeof row.createdAt === 'string' && Number.isFinite(Date.parse(row.createdAt)) ? new Date(row.createdAt).toISOString() : null
+  return { recordLabel, sourceLabel, conditionsLabel: conditions.join(' · '), createdAt }
 }
