@@ -7,7 +7,7 @@ import { verifiedPlanningInput, verifiedCampaignEvidence, campaignEvidencePrompt
 import { normalizePlanningInput, parseShortformPlan, saveShortformPlan, shortformPlanText } from '../shared/shortformPlanning.js'
 import { analyzedReference, validateReferenceApplications } from '../shared/referenceVideoAnalysis.js'
 import { campaignGenerationInput } from '../shared/campaignGenerationInput.js'
-import { assertShortformGuideHandoff, assertReferenceVideoHandoff, individualGuideBase } from '../shared/shortformGuideLink.js'
+import { assertShortformGuideHandoff, assertReferenceVideoHandoff, individualGuideBase, shortformGuideConstraints } from '../shared/shortformGuideLink.js'
 import { footage, reference, planning, plan, mp4 } from './fixtures/reference-video.mjs'
 const user = { id: 'normal-signed-in-user', role: 'Marketer' }, env = { GEMINI_API_KEY: 'test-provider-key' }
 
@@ -23,6 +23,25 @@ test('real analysis store queries only job_runs columns declared by the deployed
   const store = supabaseVideoAnalysisStore(() => ({ from: () => query }), 'w', {})
   assert.equal(await store.cached('c', 'video', 'hash'), null)
   assert.equal(freshnessColumn, 'finished_at')
+})
+
+test('unverified drafts and legacy records never export invented audiovisual evidence IDs', () => {
+  const input = normalizePlanningInput(planning())
+  const generated = plan(input)
+  const manual = structuredClone(input)
+  manual.requireVideoAnalysis = false
+  manual.allowUnverified = true
+  manual.references.forEach(r => { delete r.videoAnalysis; delete r.analysisReceiptId; r.observation = '' })
+  generated.combination.fromA = '미확인 · 제안한 형식'
+  generated.combination.fromB = '미확인 · 제안한 내용'
+  const parsed = parseShortformPlan(JSON.stringify(generated), manual)
+  assert.deepEqual(parsed.referenceApplications, [])
+  const legacy = { id: 'legacy-manual', input: manual, plan: generated }
+  const campaign = { shortformPlans: [legacy], shortformSelectedPlanId: legacy.id }
+  assert.deepEqual(shortformGuideConstraints(campaign).referenceApplications, [])
+  assert.ok(!shortformPlanText(legacy).includes('A:S1'))
+  assert.ok(!individualGuideBase(campaign).includes('원본 분석을 적용한 촬영 컷'))
+  assert.equal(generated.referenceApplications.length, 2, 'legacy history is not mutated while reading')
 })
 const source = { kind: 'youtube-url', url: 'https://www.youtube.com/watch?v=abcdefghijk', referenceKey: 'youtube:abcdefghijk', duration: 30, hasAudio: true, sha256: 'actual-source-digest' }
 function harness(options = {}) {
