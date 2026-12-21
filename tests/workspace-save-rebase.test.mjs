@@ -87,3 +87,17 @@ test('a no-op save refreshes remote data instead of acknowledging an obsolete ve
   assert.equal(result.updatedAt, 'v2')
   assert.deepEqual(result.payload.campaigns, [{ id: 'remote' }])
 })
+
+test('A then B selection merges a newly introduced draft object across tab versions', () => {
+  const base = { campaigns: [{ id: 'c', budget: 0 }] }
+  const a = { url: 'https://www.youtube.com/shorts/T9Ggf25cdaE', role: 'A' }
+  const b = { url: 'https://www.youtube.com/shorts/eE5TJKZ0-jg', role: 'B' }
+  const remote = { campaigns: [{ ...base.campaigns[0], shortformDraft: { references: { A: a } } }] }
+  const local = { campaigns: [{ ...base.campaigns[0], shortformDraft: { references: { A: a, B: b }, brand: { confirmedHook: 'hook', cta: 'CTA' } } }] }
+  const result = mergeSnapshotChanges(base, local, remote)
+  assert.deepEqual(result.conflicts, [])
+  assert.deepEqual(result.workspace, local)
+  const changed = structuredClone(remote)
+  changed.campaigns[0].shortformDraft.references.A.url = 'https://www.youtube.com/shorts/other'
+  assert.ok(mergeSnapshotChanges(base, local, changed).conflicts.length)
+})

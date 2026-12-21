@@ -225,7 +225,7 @@ export function saveSnapshotRebased(client, table, keys, payload, expectedUpdate
       }
       const current = await readSnapshotPages(client, table, keys)
       const conflict = { ...result, payload: current?.payload ?? null, updatedAt: current?.updated_at ?? result.updatedAt }
-      if (!before || !current?.payload || !current.updated_at) return conflict
+      if (!before || !current?.payload || !current.updated_at) return { ...conflict, reason: !before ? '저장 기준 버전 없음' : '원격 버전 확인 불가' }
       const merged = mergeSnapshotChanges(before, next, current.payload)
       if (merged.conflicts.length) return { ...conflict, conflicts: merged.conflicts }
       before = current.payload; next = merged.workspace; version = current.updated_at

@@ -18,6 +18,8 @@ export function mergeSnapshotChanges(base, local, remote) {
     if (same(mine, before)) return theirs
     if (same(theirs, before) || same(mine, theirs)) return mine
     if (path === 'activeBrandId') return mine // Per-browser navigation, not campaign data.
+    if (before === missing && object(mine) && object(theirs)) before = {}
+    if (before === missing && keyed(mine) && keyed(theirs)) before = []
     if (object(before) && object(mine) && object(theirs)) {
       const result = {}
       for (const key of new Set([...Object.keys(before), ...Object.keys(mine), ...Object.keys(theirs)])) {
@@ -34,7 +36,8 @@ export function mergeSnapshotChanges(base, local, remote) {
         if (value !== missing) values.set(id, value)
       }
       const common = before.map(row => String(row.id)).filter(id => maps[1].has(id) && maps[2].has(id))
-      const orders = [mine, theirs].map(rows => rows.map(row => String(row.id)).filter(id => common.includes(id)))
+      const commonIds = new Set(common)
+      const orders = [mine, theirs].map(rows => rows.map(row => String(row.id)).filter(id => commonIds.has(id)))
       const changed = orders.map(order => !same(order, common))
       if (changed.every(Boolean) && !same(orders[0], orders[1])) conflicts.push(`${path}.order`)
       const order = changed[0] ? mine : theirs

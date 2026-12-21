@@ -646,7 +646,7 @@ export async function saveCloudWorkspace(workspace, options = {}) {
   const expectedUpdatedAt = options.expectedUpdatedAt || null
   const previous = snapshotBaseline(supabase, { workspace_id: WORKSPACE_ID }, expectedUpdatedAt)
   const saved = await saveSnapshotRebased(supabase, 'workspace_snapshots', { workspace_id: WORKSPACE_ID }, workspace, expectedUpdatedAt)
-  if (saved.status !== 'saved') return { ...saved, workspace: saved.payload, message: '동시에 같은 항목이 수정되었습니다. 내 변경사항을 보존했습니다.' }
+  if (saved.status !== 'saved') return { ...saved, workspace: saved.payload, message: '동시에 같은 항목이 수정되었습니다. 내 변경사항을 보존했습니다. '+(saved.conflicts?.slice(0,8).join(', ') || saved.reason || '기준 버전 확인 필요') }
   workspace = saved.payload
   const updatedAt = saved.updatedAt
 
