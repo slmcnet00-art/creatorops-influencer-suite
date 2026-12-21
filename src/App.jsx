@@ -11111,7 +11111,7 @@ function AppContent() {
           setCloudSyncStatus({
             mode: 'conflict',
             label: '동시 수정 충돌 — 내 변경사항은 보존됨',
-            detail: '자동 저장을 중지했습니다. 설정에서 내 변경사항을 다운로드한 후 최신 데이터를 다시 불러와 병합해주세요.',
+            detail: result.message || '자동 저장을 중지했습니다. 설정에서 내 변경사항을 다운로드한 후 최신 데이터를 다시 불러와 병합해주세요.',
             updatedAt: result.updatedAt || '',
           })
           return
@@ -11236,7 +11236,7 @@ function AppContent() {
       })
       if (result.status === 'conflict') {
         cloudConflictRef.current = true
-        setCloudSyncStatus({ mode: 'conflict', label: '브랜드 동시 수정 충돌 — 내 변경사항은 보존됨', detail: '자동 저장을 중지했습니다. 내 변경사항을 다운로드하고 최신 데이터를 다시 불러와 병합해주세요.', updatedAt: result.updatedAt || '' })
+        setCloudSyncStatus({ mode: 'conflict', label: '브랜드 동시 수정 충돌 — 내 변경사항은 보존됨', detail: result.message || (result.conflicts?.join(', ') || '자동 저장을 중지했습니다. 내 변경사항을 다운로드하고 최신 데이터를 다시 불러와 병합해주세요.'), updatedAt: result.updatedAt || '' })
         return
       }
       if (cloudConflictRef.current) return
@@ -11341,7 +11341,7 @@ function AppContent() {
 
   const updateWorkspace = (mutator) => {
     const next = mutator(latestWorkspaceRef.current)
-    if (backendConfig.hasSupabase && next !== latestWorkspaceRef.current) setCloudSyncStatus(current => ({ ...current, mode: 'pending', label: '이 기기에 반영됨 · 공유 DB 저장 대기', detail: '공유 저장이 완료되면 다른 기기에서도 볼 수 있습니다.' }))
+    if (backendConfig.hasSupabase && !cloudConflictRef.current && next !== latestWorkspaceRef.current) setCloudSyncStatus(current => ({ ...current, mode: 'pending', label: '이 기기에 반영됨 · 공유 DB 저장 대기', detail: '공유 저장이 완료되면 다른 기기에서도 볼 수 있습니다.' }))
     latestWorkspaceRef.current = next
     setWorkspace(next)
   }
