@@ -4,6 +4,10 @@ import ReferencePlanningActions from './ReferencePlanningActions.jsx'
 import { selectedShortformPlan, shortformGuideConstraints, guidePlanStatus, individualGuideBase, normalizePlanningReference } from '../shared/shortformGuideLink.js'
 import ShortformStudio from './ShortformStudio.jsx'
 import UnifiedWorkspace from './UnifiedWorkspace.jsx'
+import IntegratedWorkspace from './IntegratedWorkspace.jsx'
+import { isIntegratedWorkspace } from '../shared/integratedWorkspace.js'
+const integratedEntry = isIntegratedWorkspace(window.location.pathname)
+const WorkspaceView = integratedEntry ? IntegratedWorkspace : UnifiedWorkspace
 import { applyUnifiedBrandBrief } from '../shared/unifiedBrand.js'
 import ReferenceCollectionPanel from './ReferenceCollectionPanel.jsx'
 import { attachCollectionReferences } from '../shared/referenceCollection.js'
@@ -72,6 +76,8 @@ import {
   Database,
   Download,
   Eye,
+  Film,
+  ExternalLink,
   FileText,
   Filter,
   FolderOpen,
@@ -17572,7 +17578,7 @@ function AppContent() {
   void resetWorkspace
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${integratedEntry ? ' integrated-entry' : ''}`}>
       <aside className="sidebar">
         <div className="brand-lockup">
           <div className="brand-mark">
@@ -17580,7 +17586,7 @@ function AppContent() {
           </div>
           <div>
             <strong>CreatorOps</strong>
-            <span>운영 CRM</span>
+            <span>{integratedEntry ? '통합 콘텐츠 운영' : '운영 CRM'}</span>
           </div>
         </div>
 
@@ -17605,6 +17611,19 @@ function AppContent() {
           </label>
         </div>
 
+        {integratedEntry ? <nav className="nav-list iw-main-nav" aria-label="주요 메뉴">
+          {canAccessSection('dashboard') && <NavButton active={visibleSection === 'unified' && ['home','brand','connection'].includes(unifiedTab)} icon={<LayoutDashboard size={18}/>} label="통합 홈" onClick={() => {setUnifiedTab('home');setActiveSection('unified')}}/>}
+          {canAccessSection('campaigns') && <NavButton active={visibleSection === 'campaigns'} icon={<Target size={18}/>} label="캠페인" onClick={() => jumpTo('campaigns')}/>}
+          {canAccessSection('references') && <NavButton active={visibleSection === 'references' && referenceMode !== 'studio'} icon={<ImageIcon size={18}/>} label="레퍼런스" onClick={() => {setReferenceMode('content');jumpTo('references')}}/>}
+          {canAccessSection('references') && <NavButton active={(visibleSection === 'unified' && unifiedTab === 'plan') || (visibleSection === 'references' && referenceMode === 'studio')} icon={<ClipboardList size={18}/>} label="콘텐츠 기획·전략" onClick={() => {setUnifiedTab('plan');setActiveSection('unified')}}/>}
+          {canAccessSection('discovery') && <NavButton active={(visibleSection === 'unified' && unifiedTab === 'collaboration') || visibleSection === 'discovery'} icon={<UsersRound size={18}/>} label="인플루언서 협업" onClick={() => {setUnifiedTab('collaboration');setActiveSection('unified')}}/>}
+          {canAccessSection('references') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'owned'} icon={<Film size={18}/>} label="자체 콘텐츠 제작" onClick={() => {setUnifiedTab('owned');setActiveSection('unified')}}/>}
+          {canAccessSection('messages') && <NavButton active={visibleSection === 'messages'} icon={<MessageSquare size={18}/>} label="메시지" onClick={() => jumpTo('messages')}/>}
+          {canAccessSection('report') && <NavButton active={visibleSection === 'report'} icon={<BarChart3 size={18}/>} label="성과 리포트" onClick={() => jumpTo('report')}/>}
+          {canAccessSection('groups') && <NavButton active={visibleSection === 'groups'} icon={<FolderOpen size={18}/>} label="저장한 크리에이터" onClick={() => jumpTo('groups')}/>}
+          <a className="iw-original-link" href="/" target="_blank" rel="noreferrer">기존 CreatorOps 열기 <ExternalLink size={13}/></a>
+          <button className={`nav-item mobile-settings-nav ${visibleSection === 'settings' ? 'active' : ''}`} type="button" aria-label="설정" onClick={() => jumpTo('settings')}><Settings size={18}/></button>
+        </nav> : <>
         <nav className="nav-list" aria-label="주요 메뉴">
           {canAccessSection('dashboard') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'home'} icon={<LayoutDashboard size={18}/>} label="통합 홈" onClick={() => {setUnifiedTab('home');setActiveSection('unified')}}/>}
           {canAccessSection('references') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'plan'} icon={<ClipboardList size={18}/>} label="콘텐츠 기획·전략" onClick={() => {setUnifiedTab('plan');setActiveSection('unified')}}/>}
@@ -17668,6 +17687,8 @@ function AppContent() {
           </button>
         </nav>
 
+        </>}
+
         <div className="sidebar-bottom-actions">
           <div className="sidebar-bottom-button-row">
             <button
@@ -17697,9 +17718,9 @@ function AppContent() {
 
       <main className="workspace">
         {workspaceCacheError && <p role="alert" className="workspace-help">{workspaceCacheError}</p>}
-        <header className="topbar" id="dashboard">
+        {!(integratedEntry && visibleSection === 'unified') && <header className="topbar" id="dashboard">
           <div>
-            <span className="eyebrow">{pageMeta.eyebrow}</span>
+            {!integratedEntry && <span className="eyebrow">{pageMeta.eyebrow}</span>}
             <h1>{pageMeta.title}</h1>
             <p className="topbar-subtitle">{pageMeta.description}</p>
           </div>
@@ -17708,7 +17729,7 @@ function AppContent() {
               <RefreshCw size={18} />
             </button>
           </div>
-        </header>
+        </header>}
 
         {['discovery', 'messages'].includes(visibleSection) && (
           <section className="campaign-context-bar" aria-label="현재 작업 캠페인">
@@ -17754,9 +17775,15 @@ function AppContent() {
           </section>
         )}
 
-        {visibleSection === 'unified' && <UnifiedWorkspace key={`${activeBrand.id}:${currentAccount?.id || ''}:${unifiedTab}`} initialView={unifiedTab} brand={activeBrand} campaigns={brandCampaigns} campaign={selectedCampaign}
+        {visibleSection === 'unified' && <WorkspaceView key={`${activeBrand.id}:${currentAccount?.id || ''}${integratedEntry ? '' : ':'+unifiedTab}`} initialView={unifiedTab} brand={activeBrand} campaigns={brandCampaigns} campaign={selectedCampaign}
           canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} canReadContent={canAccessSection('references')} canReport={canAccessSection('report')}
           strategyBusy={campaignGenerationProgress}
+          onViewChange={integratedEntry ? setUnifiedTab : undefined}
+          collaborators={getCreatorsByIds(creators, selectedCampaign?.creatorIds || [])}
+          recruited={selectedCampaignRecruitedPool} trackedPosts={selectedCampaignTrackedPosts}
+          onDiscovery={canAccessSection('discovery') ? () => jumpTo('discovery') : undefined}
+          onMessages={canAccessSection('messages') ? () => jumpTo('messages') : undefined}
+          onDashboard={canAccessSection('dashboard') ? () => jumpTo('dashboard') : undefined}
           onExecutionMode={mode => { if (!selectedCampaign || !canWriteBrandWorkspace(normalizeRole(currentAccount?.role)) || !['influencer','owned','hybrid'].includes(mode)) return; updateWorkspace(current => ({ ...current, campaigns: current.campaigns.map(c => c.id === selectedCampaign.id ? { ...c, executionMode: mode } : c) })) }}
           onCampaign={value => setSelectedCampaignId(resolveRecordId(brandCampaigns, value))}
           onOpenCampaign={openCampaign} onPlan={openShortformForCampaign} onStrategy={generateCampaignStrategyForDetail}
