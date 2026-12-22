@@ -53,7 +53,9 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const connection = await readConnection(req, brandId)
     if (!connection) return res.json({ data: { connected: false, connectionUrl: CONTENTFLOW_ORIGIN + '/unified/' } })
     const page = Math.max(1, Math.min(10000, Number(req.query.page) || 1))
-    const [status, data] = await Promise.all([remote(req, brandId, connection.code, 'status'), remote(req, brandId, connection.code, `workspace?page=${page}`)])
+    const draftCursor = req.query.draftCursor
+    if (draftCursor !== undefined && (typeof draftCursor !== 'string' || draftCursor.length > 500 || !/^[1-9]\d{0,18}:[1-9]\d{0,18}(?:,[1-9]\d{0,18}){0,19}$/.test(draftCursor))) throw fail(422, '제작물 조회 위치를 확인해주세요.')
+    const [status, data] = await Promise.all([remote(req, brandId, connection.code, 'status'), remote(req, brandId, connection.code, `workspace?page=${page}${draftCursor ? '&draftCursor='+encodeURIComponent(draftCursor) : ''}`)])
     res.json({ data: { connected: true, ...status, ...data, connectionUrl: CONTENTFLOW_ORIGIN + '/unified/' } })
   }))
   app.post('/unified/connections', route(async (req, res) => {
