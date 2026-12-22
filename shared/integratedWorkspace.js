@@ -11,6 +11,19 @@ export function contentflowLink(path) {
   } catch { return null }
 }
 
+export function mergeProductionPage(current, incoming) {
+  const scope = value => JSON.stringify((value.plans || []).map(p => JSON.stringify([String(p.itemId), String(p.sourceKey)])).sort())
+  if (String(current.brandId) !== String(incoming.brandId) || current.page !== incoming.page || scope(current) !== scope(incoming)) throw Error('기획 조회 범위가 바뀌었습니다. 새로고침해주세요.')
+  const rows = new Map((current.derivatives || []).map(row => [String(row.id), row]))
+  for (const row of incoming.derivatives || []) rows.set(String(row.id), row)
+  return { ...incoming, plans:current.plans, references:current.references, posts:current.posts, derivatives:[...rows.values()] }
+}
+
+export function hasMoreProductionPages(remote = {}) {
+  if (typeof remote.hasMorePlans === 'boolean' && typeof remote.hasMorePosts === 'boolean') return remote.hasMorePlans || remote.hasMorePosts
+  return Math.max(remote.plans?.length || 0, remote.posts?.length || 0) >= 20
+}
+
 export const PRODUCTION_STAGES = [
   { id: 'preparing', title: '기획·제작' },
   { id: 'review', title: '검수 대기' },

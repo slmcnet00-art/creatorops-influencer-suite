@@ -3,7 +3,7 @@ import { ArrowRight, Film, Users, Link2, ExternalLink, BookOpen } from 'lucide-r
 import { getAuthenticatedApiHeaders } from './backendSync.js'
 import { selectedShortformPlan, guidePlanStatus } from '../shared/shortformGuideLink.js'
 import { uniqueWorkflowReferences } from '../shared/contentWorkflow.js'
-import { productionBoard, contentflowLink } from '../shared/integratedWorkspace.js'
+import { productionBoard, contentflowLink, mergeProductionPage, hasMoreProductionPages } from '../shared/integratedWorkspace.js'
 import './integratedWorkspace.css'
 
 const api = import.meta.env.VITE_CREATOROPS_API_BASE_URL || ''
@@ -35,6 +35,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
   const view = onViewChange ? initialView : localView
   const [remote, setRemote] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
   const [code, setCode] = useState(''), [page, setPage] = useState(1), [refresh, setRefresh] = useState(0), [boardView, setBoardView] = useState('board')
+  const [continuation, setContinuation] = useState(null)
   const [brief, setBrief] = useState(() => ({ ...(brand.brief || {}) }))
   const chosen = selectedShortformPlan(campaign || {})
   const references = uniqueWorkflowReferences(campaign, remote?.references)
@@ -45,10 +46,11 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
   useEffect(() => {
     if (!canReadContent) return
     const controller = new AbortController()
-    request(`workspace?brandId=${encodeURIComponent(brand.id)}&page=${page}`, undefined, controller.signal).then(data => { setRemote(data); setError('') }).catch(e => { if (e.name !== 'AbortError') setError(e.message) }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    request(`workspace?brandId=${encodeURIComponent(brand.id)}&page=${page}${continuation ? '&draftCursor='+encodeURIComponent(continuation.cursor) : ''}`, undefined, controller.signal).then(data => { if (controller.signal.aborted) return; setRemote(continuation ? mergeProductionPage(continuation.baseline, data) : data); setError('') }).catch(e => { if (!controller.signal.aborted && e.name !== 'AbortError') setError(e.message) }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [brand.id, canReadContent, page, refresh])
-  const refreshData = () => { setLoading(true); setRefresh(v => v + 1) }
+  }, [brand.id, canReadContent, page, refresh, continuation])
+  const refreshData = () => { setContinuation(null); setLoading(true); setRefresh(v => v + 1) }
+  const changePage = value => { setContinuation(null); setRemote(null); setLoading(true); setPage(value) }
   const run = async operation => { if (busy) return; setBusy(true); setError(''); setNotice(''); try { await operation() } catch (e) { setError(e.message) } finally { setBusy(false) } }
   const send = () => run(async () => { await onBeforeExecute?.(); const result = await request('plans/dispatch', { brandId: brand.id, campaignId: campaign.id, planId: chosen.id }); changeView('owned'); setNotice(result.reused ? '이미 전달된 같은 기획을 불러왔습니다.' : '선택 기획을 제작 초안으로 전달했습니다.'); refreshData() })
   const button = (label, fn, primary = false, disabled = false) => <button type="button" className={primary ? 'iw-button iw-primary' : 'iw-button'} disabled={busy || disabled} onClick={fn}>{label}</button>
@@ -89,7 +91,8 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
       <div className="iw-board-toolbar"><div role="group" aria-label="제작 보기 방식" className="iw-segment"><button type="button" aria-pressed={boardView === 'board'} onClick={() => setBoardView('board')}>제작 보드</button><button type="button" aria-pressed={boardView === 'posts'} onClick={() => setBoardView('posts')}>예약·발행</button></div><span>{loading ? '데이터 확인 중' : `조회 범위 · ${rowCount}건`}</span></div>
       {!loading && !error && !remote?.connected && <div className="iw-setup"><Link2 size={21}/><div><h3>제작 브랜드를 연결해주세요</h3><p>연결 후 실제 작업을 표시합니다. 아래 보드에는 예시 작업을 채우지 않습니다.</p></div>{button('브랜드 연결', () => changeView('connection'), true)}</div>}
       <div className="iw-board" aria-label="제작 진행 보드">{stages.filter(s => (!['published','attention'].includes(s.id) || s.rows.length > 0 || boardView === 'posts') && (boardView !== 'posts' || ['scheduled','published','attention'].includes(s.id))).map(group => <section className={`iw-board-column iw-stage-${group.id}`} key={group.id}><h3>{group.title}<span>{loading ? '—' : group.rows.length}</span></h3>{group.rows.map(row => <ProductionCard key={row.key} row={row}/>)}{!group.rows.length && <p className="iw-column-empty">{loading ? '확인 중…' : error ? '데이터를 확인하지 못했습니다' : !remote?.connected ? '연결 후 표시' : '이 단계의 기록 없음'}</p>}</section>)}</div>
-      {remote?.connected && <div className="iw-pagination">{button('이전', () => { setLoading(true); setPage(p => p-1) }, false, page <= 1)}<span>브랜드 기록 {page}페이지 · 기획 최대 20개와 연결 제작물</span>{button('다음', () => { setLoading(true); setPage(p => p+1) }, false, Math.max(remote.plans?.length || 0, remote.posts?.length || 0) < 20)}</div>}
+      {remote?.nextDraftCursor && <div className="iw-actions">{button(loading ? '추가 제작물 확인 중…' : '이전 제작물 계속 불러오기', () => { setLoading(true); setContinuation({cursor:remote.nextDraftCursor,baseline:remote}) }, false, loading)}<span>이전 기록을 더 확인할 수 있습니다.</span></div>}
+      {remote?.connected && <div className="iw-pagination">{button('이전', () => changePage(page-1), false, loading || page <= 1)}<span>브랜드 기록 {page}페이지 · 기획 최대 20개와 연결 제작물</span>{button('다음', () => changePage(page+1), false, loading || !hasMoreProductionPages(remote))}</div>}
       <details className="iw-native-tools"><summary>기존 제작 도구 열기</summary><p>각 도구는 기존 ContentFlow 로그인과 브랜드 권한으로 열립니다. 새 제작은 전달된 기획 카드에서 시작하면 원본 버전이 이어집니다.</p><div className="iw-tool-groups">{[['기획·제작',[['제작 스튜디오','/studio/'],['레퍼런스 랩','/studio/references/'],['채널 전략','/studio/channel-strategy/'],['숏폼','/studio/shorts/'],['이미지·카드뉴스','/studio/images/'],['글','/studio/articles/'],['대량 제작','/studio/batch/'],['음성·아바타','/generation/avatar-guide']]],['검수·발행',[['검수','/guardian/'],['예약·발행','/posts/']]],['전환·성과',[['댓글·DM','/flows/'],['받은 메시지','/inbox/'],['성과 분석','/analytics/'],['SEO','/analytics/seo']]]].map(([name,links]) => <section key={name}><h3>{name}</h3>{links.map(([label,path]) => <NativeLink key={path} path={path}>{label}</NativeLink>)}</section>)}</div></details>
     </>}
 
