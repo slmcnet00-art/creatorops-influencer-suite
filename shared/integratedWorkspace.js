@@ -11,17 +11,30 @@ export function contentflowLink(path) {
   } catch { return null }
 }
 
-export function mergeProductionPage(current, incoming) {
+export function productionQueryState(scope, loaded, pagination, continuation) {
+  return { remote:loaded?._campaignScope === scope ? loaded : null, page:pagination.scope === scope ? pagination.page : 1, continuation:continuation?.scope === scope ? continuation : null }
+}
+
+export function mergeProductionPage(current, incoming, kind = 'drafts') {
   const scope = value => JSON.stringify((value.plans || []).map(p => JSON.stringify([String(p.itemId), String(p.sourceKey)])).sort())
-  if (String(current.brandId) !== String(incoming.brandId) || current.page !== incoming.page || scope(current) !== scope(incoming)) throw Error('기획 조회 범위가 바뀌었습니다. 새로고침해주세요.')
-  const rows = new Map((current.derivatives || []).map(row => [String(row.id), row]))
-  for (const row of incoming.derivatives || []) rows.set(String(row.id), row)
-  return { ...incoming, plans:current.plans, references:current.references, posts:current.posts, derivatives:[...rows.values()] }
+  if (String(current.brandId) !== String(incoming.brandId) || String(current.campaignId ?? '') !== String(incoming.campaignId ?? '') || current.page !== incoming.page || scope(current) !== scope(incoming)) throw Error('기획 조회 범위가 바뀌었습니다. 새로고침해주세요.')
+  const field = kind === 'posts' ? 'posts' : 'derivatives'
+  const rows = new Map((current[field] || []).map(row => [String(row.id), row]))
+  for (const row of incoming[field] || []) rows.set(String(row.id), row)
+  return { ...incoming, plans:current.plans, references:current.references, posts:current.posts, derivatives:current.derivatives, ...(kind === 'posts' ? {nextDraftCursor:current.nextDraftCursor} : {nextPostCursor:current.nextPostCursor}), [field]:[...rows.values()] }
 }
 
 export function hasMoreProductionPages(remote = {}) {
   if (typeof remote.hasMorePlans === 'boolean' && typeof remote.hasMorePosts === 'boolean') return remote.hasMorePlans || remote.hasMorePosts
   return Math.max(remote.plans?.length || 0, remote.posts?.length || 0) >= 20
+}
+
+export function productionPostMetrics(row) {
+  const metrics = row.metrics || {}
+  return [['조회수',['views','view_count']],['좋아요',['likes','like_count']],['댓글',['comments','comment_count']]].map(([label,keys]) => {
+    const value = keys.map(key => metrics[key]).find(v => typeof v === 'number' && Number.isFinite(v) && v >= 0)
+    return {label,value:value ?? null}
+  })
 }
 
 export const PRODUCTION_STAGES = [
@@ -48,7 +61,7 @@ export function productionBoard(remote = {}, campaignId) {
   const sourceKeys = new Set(plans.map(p => p.sourceKey).filter(Boolean))
   const drafts = campaignId == null ? allDrafts : allDrafts.filter(d => sourceKeys.has(d.sourceKey))
   const itemIds = new Set([...plans, ...drafts].map(r => String(r.itemId)))
-  const posts = (Array.isArray(remote.posts) ? remote.posts : []).filter(p => campaignId == null || (p.itemId != null && itemIds.has(String(p.itemId))))
+  const posts = (Array.isArray(remote.posts) ? remote.posts : []).filter(p => campaignId == null || (p.sourceKey ? String(p.sourceKey).startsWith(String(campaignId)+':') : p.itemId != null && itemIds.has(String(p.itemId))))
   const rows = [...plans.map(r => ({ ...r, recordKind: 'plan', format: '공통 기획' })), ...drafts.map(r => ({ ...r, recordKind: 'draft', format: ({ shortform: '숏폼', image: '이미지·카드뉴스', article: '글' })[r.contentType] || '제작 결과' })), ...posts.map(r => ({ ...r, recordKind: 'post', format: r.platform || '발행 기록' }))]
   const seen = new Set()
   const groups = PRODUCTION_STAGES.map(stage => ({ ...stage, rows: [] }))

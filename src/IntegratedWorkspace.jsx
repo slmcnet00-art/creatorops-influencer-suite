@@ -3,7 +3,7 @@ import { ArrowRight, Film, Users, Link2, ExternalLink, BookOpen } from 'lucide-r
 import { getAuthenticatedApiHeaders } from './backendSync.js'
 import { selectedShortformPlan, guidePlanStatus } from '../shared/shortformGuideLink.js'
 import { uniqueWorkflowReferences } from '../shared/contentWorkflow.js'
-import { productionBoard, contentflowLink, mergeProductionPage, hasMoreProductionPages } from '../shared/integratedWorkspace.js'
+import { productionBoard, contentflowLink, mergeProductionPage, hasMoreProductionPages, productionPostMetrics, productionQueryState } from '../shared/integratedWorkspace.js'
 import './integratedWorkspace.css'
 
 const api = import.meta.env.VITE_CREATOROPS_API_BASE_URL || ''
@@ -27,15 +27,18 @@ function ProductionCard({ row }) {
     {row.conditionsLabel && <p className="iw-record-conditions">{row.conditionsLabel}</p>}
     {row.createdAt && <time dateTime={row.createdAt}>저장 {new Date(row.createdAt).toLocaleString('ko-KR')}</time>}
     {row.sourceKey && <small>공통 기획 연결됨</small>}{row.scheduledAt && <small>예약 {row.scheduledAt}</small>}
-    {row.recordKind === 'post' && <p>조회수 {row.metrics?.views ?? row.metrics?.view_count ?? '미확인'}</p>}
+    {row.recordKind === 'post' && <p>{productionPostMetrics(row).map(metric => `${metric.label} ${metric.value === null ? '미확인' : metric.value.toLocaleString('ko-KR')}`).join(' · ')}</p>}
     <div className="iw-job-footer">{row.detailUrl ? <a href={row.detailUrl} target="_blank" rel="noreferrer">{row.recordKind === 'plan' ? '이 기획으로 제작' : row.recordKind === 'post' ? '발행 관리' : '저장 결과 열기'}<ArrowRight size={14}/></a> : <span>상세 경로 확인 필요</span>}</div></article>
 }
 export default function IntegratedWorkspace({ brand, campaigns, campaign, canWrite, canReadContent, canReport, onCampaign, onOpenCampaign, onPlan, onReferences, onReference, onReport, onStrategy, onSaveBrand, onExecutionMode, strategyBusy, onBeforeExecute, syncStatus, onGroups, onViewChange, onDiscovery, onMessages, onDashboard, collaborators = [], recruited = [], trackedPosts = [], documentCollector, initialView = 'home' }) {
   const [localView, setLocalView] = useState(initialView)
   const view = onViewChange ? initialView : localView
-  const [remote, setRemote] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
-  const [code, setCode] = useState(''), [page, setPage] = useState(1), [refresh, setRefresh] = useState(0), [boardView, setBoardView] = useState('board')
+  const campaignScope = campaign?.id == null ? '' : String(campaign.id)
+  const [remoteResult, setRemote] = useState(null), [requestLoading, setLoading] = useState(true), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+  const [code, setCode] = useState(''), [pagination, setPagination] = useState({scope:campaignScope,page:1}), [refresh, setRefresh] = useState(0), [boardView, setBoardView] = useState('board')
   const [continuation, setContinuation] = useState(null)
+  const {remote,page,continuation:activeContinuation} = productionQueryState(campaignScope,remoteResult,pagination,continuation)
+  const loading = requestLoading || (!remote && !error)
   const [brief, setBrief] = useState(() => ({ ...(brand.brief || {}) }))
   const chosen = selectedShortformPlan(campaign || {})
   const references = uniqueWorkflowReferences(campaign, remote?.references)
@@ -46,11 +49,11 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
   useEffect(() => {
     if (!canReadContent) return
     const controller = new AbortController()
-    request(`workspace?brandId=${encodeURIComponent(brand.id)}&page=${page}${continuation ? '&draftCursor='+encodeURIComponent(continuation.cursor) : ''}`, undefined, controller.signal).then(data => { if (controller.signal.aborted) return; setRemote(continuation ? mergeProductionPage(continuation.baseline, data) : data); setError('') }).catch(e => { if (!controller.signal.aborted && e.name !== 'AbortError') setError(e.message) }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    request(`workspace?brandId=${encodeURIComponent(brand.id)}&page=${page}${campaignScope ? '&campaignId='+encodeURIComponent(campaignScope) : ''}${activeContinuation ? '&'+(activeContinuation.kind === 'posts' ? 'postCursor' : 'draftCursor')+'='+encodeURIComponent(activeContinuation.cursor) : ''}`, undefined, controller.signal).then(data => { if (controller.signal.aborted) return; const result = activeContinuation ? mergeProductionPage(activeContinuation.baseline, data, activeContinuation.kind) : data; setRemote({...result,_campaignScope:campaignScope}); setPagination(current => current.scope === campaignScope ? current : {scope:campaignScope,page}); setError('') }).catch(e => { if (!controller.signal.aborted && e.name !== 'AbortError') setError(e.message) }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [brand.id, canReadContent, page, refresh, continuation])
+  }, [brand.id, canReadContent, page, refresh, activeContinuation, campaignScope])
   const refreshData = () => { setContinuation(null); setLoading(true); setRefresh(v => v + 1) }
-  const changePage = value => { setContinuation(null); setRemote(null); setLoading(true); setPage(value) }
+  const changePage = value => { setContinuation(null); setRemote(null); setLoading(true); setPagination({scope:campaignScope,page:value}) }
   const run = async operation => { if (busy) return; setBusy(true); setError(''); setNotice(''); try { await operation() } catch (e) { setError(e.message) } finally { setBusy(false) } }
   const send = () => run(async () => { await onBeforeExecute?.(); const result = await request('plans/dispatch', { brandId: brand.id, campaignId: campaign.id, planId: chosen.id }); changeView('owned'); setNotice(result.reused ? '이미 전달된 같은 기획을 불러왔습니다.' : '선택 기획을 제작 초안으로 전달했습니다.'); refreshData() })
   const button = (label, fn, primary = false, disabled = false) => <button type="button" className={primary ? 'iw-button iw-primary' : 'iw-button'} disabled={busy || disabled} onClick={fn}>{label}</button>
@@ -60,7 +63,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
 
   return <section className="iw-workspace" aria-label="통합 콘텐츠 작업 화면">
     <header className="iw-header"><div><p className="iw-context">{brand.name}{campaign ? ` / ${campaign.name}` : ''}</p><h1>{titles[view] || '콘텐츠 운영'}</h1></div><div className="iw-header-actions">{connection}{canWrite && button('브랜드 정보', () => changeView('brand'))}</div></header>
-    <div className="iw-contextbar"><label>현재 캠페인<select aria-label="현재 캠페인" value={campaign?.id ?? ''} onChange={e => onCampaign(e.target.value)}><option value="">캠페인 선택</option>{campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>{campaign && <><span className="iw-status">{({ influencer: '인플루언서 협업', owned: '자체 제작', hybrid: '협업 + 자체 제작' })[campaign.executionMode || 'influencer']}</span>{button('캠페인 설정·견적', () => onOpenCampaign(campaign, 'overview'))}</>}</div>
+    <div className="iw-contextbar"><label>현재 캠페인<select aria-label="현재 캠페인" value={campaign?.id ?? ''} onChange={e => { setPagination({scope:e.target.value,page:1}); setContinuation(null); setLoading(true); setError(''); setNotice(''); onCampaign(e.target.value) }}><option value="">캠페인 선택</option>{campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>{campaign && <><span className="iw-status">{({ influencer: '인플루언서 협업', owned: '자체 제작', hybrid: '협업 + 자체 제작' })[campaign.executionMode || 'influencer']}</span>{button('캠페인 설정·견적', () => onOpenCampaign(campaign, 'overview'))}</>}</div>
     {syncStatus && <p role={['error','conflict'].includes(syncStatus.mode) ? 'alert' : 'status'} className={['error','conflict'].includes(syncStatus.mode) ? 'iw-alert' : 'iw-context'}>{syncStatus.label}{['error','conflict','auth'].includes(syncStatus.mode) ? ' · '+syncStatus.detail : ''}</p>}
     {error && <div role="alert" className="iw-alert">{error}{button('다시 확인', refreshData)}</div>}{notice && <p role="status" className="iw-notice">{notice}</p>}
 
@@ -91,8 +94,9 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
       <div className="iw-board-toolbar"><div role="group" aria-label="제작 보기 방식" className="iw-segment"><button type="button" aria-pressed={boardView === 'board'} onClick={() => setBoardView('board')}>제작 보드</button><button type="button" aria-pressed={boardView === 'posts'} onClick={() => setBoardView('posts')}>예약·발행</button></div><span>{loading ? '데이터 확인 중' : `조회 범위 · ${rowCount}건`}</span></div>
       {!loading && !error && !remote?.connected && <div className="iw-setup"><Link2 size={21}/><div><h3>제작 브랜드를 연결해주세요</h3><p>연결 후 실제 작업을 표시합니다. 아래 보드에는 예시 작업을 채우지 않습니다.</p></div>{button('브랜드 연결', () => changeView('connection'), true)}</div>}
       <div className="iw-board" aria-label="제작 진행 보드">{stages.filter(s => (!['published','attention'].includes(s.id) || s.rows.length > 0 || boardView === 'posts') && (boardView !== 'posts' || ['scheduled','published','attention'].includes(s.id))).map(group => <section className={`iw-board-column iw-stage-${group.id}`} key={group.id}><h3>{group.title}<span>{loading ? '—' : group.rows.length}</span></h3>{group.rows.map(row => <ProductionCard key={row.key} row={row}/>)}{!group.rows.length && <p className="iw-column-empty">{loading ? '확인 중…' : error ? '데이터를 확인하지 못했습니다' : !remote?.connected ? '연결 후 표시' : '이 단계의 기록 없음'}</p>}</section>)}</div>
-      {remote?.nextDraftCursor && <div className="iw-actions">{button(loading ? '추가 제작물 확인 중…' : '이전 제작물 계속 불러오기', () => { setLoading(true); setContinuation({cursor:remote.nextDraftCursor,baseline:remote}) }, false, loading)}<span>이전 기록을 더 확인할 수 있습니다.</span></div>}
-      {remote?.connected && <div className="iw-pagination">{button('이전', () => changePage(page-1), false, loading || page <= 1)}<span>브랜드 기록 {page}페이지 · 기획 최대 20개와 연결 제작물</span>{button('다음', () => changePage(page+1), false, loading || !hasMoreProductionPages(remote))}</div>}
+      {remote?.nextDraftCursor && <div className="iw-actions">{button(loading ? '추가 제작물 확인 중…' : '이전 제작물 계속 불러오기', () => { setLoading(true); setContinuation({scope:campaignScope,kind:'drafts',cursor:remote.nextDraftCursor,baseline:remote}) }, false, loading)}<span>이전 기록을 더 확인할 수 있습니다.</span></div>}
+      {remote?.nextPostCursor && <div className="iw-actions">{button(loading ? '추가 발행 기록 확인 중…' : '이전 발행 기록 계속 불러오기', () => { setLoading(true); setContinuation({scope:campaignScope,kind:'posts',cursor:remote.nextPostCursor,baseline:remote}) }, false, loading)}</div>}
+      {remote?.connected && <div className="iw-pagination">{button('이전', () => changePage(page-1), false, loading || page <= 1)}<span>{campaign ? '캠페인' : '브랜드'} 기록 {page}페이지 · 기획 최대 20개와 연결 제작물</span>{button('다음', () => changePage(page+1), false, loading || !hasMoreProductionPages(remote))}</div>}
       <details className="iw-native-tools"><summary>기존 제작 도구 열기</summary><p>각 도구는 기존 ContentFlow 로그인과 브랜드 권한으로 열립니다. 새 제작은 전달된 기획 카드에서 시작하면 원본 버전이 이어집니다.</p><div className="iw-tool-groups">{[['기획·제작',[['제작 스튜디오','/studio/'],['레퍼런스 랩','/studio/references/'],['채널 전략','/studio/channel-strategy/'],['숏폼','/studio/shorts/'],['이미지·카드뉴스','/studio/images/'],['글','/studio/articles/'],['대량 제작','/studio/batch/'],['음성·아바타','/generation/avatar-guide']]],['검수·발행',[['검수','/guardian/'],['예약·발행','/posts/']]],['전환·성과',[['댓글·DM','/flows/'],['받은 메시지','/inbox/'],['성과 분석','/analytics/'],['SEO','/analytics/seo']]]].map(([name,links]) => <section key={name}><h3>{name}</h3>{links.map(([label,path]) => <NativeLink key={path} path={path}>{label}</NativeLink>)}</section>)}</div></details>
     </>}
 

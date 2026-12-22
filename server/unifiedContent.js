@@ -54,8 +54,15 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     if (!connection) return res.json({ data: { connected: false, connectionUrl: CONTENTFLOW_ORIGIN + '/unified/' } })
     const page = Math.max(1, Math.min(10000, Number(req.query.page) || 1))
     const draftCursor = req.query.draftCursor
-    if (draftCursor !== undefined && (typeof draftCursor !== 'string' || draftCursor.length > 500 || !/^[1-9]\d{0,18}:[1-9]\d{0,18}(?:,[1-9]\d{0,18}){0,19}$/.test(draftCursor))) throw fail(422, '제작물 조회 위치를 확인해주세요.')
-    const [status, data] = await Promise.all([remote(req, brandId, connection.code, 'status'), remote(req, brandId, connection.code, `workspace?page=${page}${draftCursor ? '&draftCursor='+encodeURIComponent(draftCursor) : ''}`)])
+    const postCursor = req.query.postCursor, campaignId = req.query.campaignId
+    if (campaignId !== undefined && (typeof campaignId !== 'string' || !campaignId || campaignId.length > 150 || Array.from(campaignId).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127))) throw fail(422, '캠페인 조회 범위를 확인해주세요.')
+    if (draftCursor && postCursor || postCursor && !campaignId) throw fail(422, '추가 조회할 기록을 하나만 선택해주세요.')
+    for (const cursor of [draftCursor,postCursor]) if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 500 || !/^[1-9]\d{0,18}:[1-9]\d{0,18}(?:,[1-9]\d{0,18}){0,19}$/.test(cursor))) throw fail(422, '제작물 조회 위치를 확인해주세요.')
+    const query = new URLSearchParams({page:String(page)})
+    if (campaignId) query.set('campaignId',campaignId)
+    if (draftCursor) query.set('draftCursor',draftCursor)
+    if (postCursor) query.set('postCursor',postCursor)
+    const [status, data] = await Promise.all([remote(req, brandId, connection.code, 'status'), remote(req, brandId, connection.code, 'workspace?'+query)])
     res.json({ data: { connected: true, ...status, ...data, connectionUrl: CONTENTFLOW_ORIGIN + '/unified/' } })
   }))
   app.post('/unified/connections', route(async (req, res) => {
