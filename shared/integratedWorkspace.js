@@ -1,3 +1,6 @@
+import { referenceKey } from './referenceCollection.js'
+import { CONTENT_METRICS, metricValue } from './contentMetricHistory.js'
+
 // A separate frontend entry, using the existing workspace and permissions.
 export function isIntegratedWorkspace(pathname = '') {
   return /^\/workspace\/?$/.test(pathname)
@@ -34,6 +37,42 @@ export function productionPostMetrics(row) {
   return [['조회수',['views','view_count']],['좋아요',['likes','like_count']],['댓글',['comments','comment_count']]].map(([label,keys]) => {
     const value = keys.map(key => metrics[key]).find(v => typeof v === 'number' && Number.isFinite(v) && v >= 0)
     return {label,value:value ?? null}
+  })
+}
+
+export function publicContentLink(value) {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null
+  } catch { return null }
+}
+
+export function performanceObservedAt(row) {
+  const value = [row.observedAt,row.sourceCollectedAtIso,row.metricsUpdatedAt,row.checkedAt,row.fetchedAt].find(stamp => typeof stamp === 'string' && /T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(stamp) && Number.isFinite(Date.parse(stamp)))
+  return value ? new Date(value).toISOString() : null
+}
+
+// Summaries describe only loaded observations. Separate lanes are never a combined audience total.
+export function sharedPerformanceSummary({ campaignId, trackedPosts = [], remote = {} } = {}) {
+  const owned = productionBoard(remote, campaignId).flatMap(group => group.rows).filter(row => row.recordKind === 'post' && row.status === 'done').map(row => ({
+    ...row, ...Object.fromEntries(productionPostMetrics(row).map((metric,index) => [CONTENT_METRICS[index],metric.value])),
+    shares:row.metrics?.shares, saves:row.metrics?.saves,
+  }))
+  const collaboration = trackedPosts.filter(row => campaignId == null || String(row.campaignId) === String(campaignId))
+  return [collaboration,owned].map((input,index) => {
+    const observedAt = performanceObservedAt
+    const records = new Map()
+    input.forEach((row,i) => {
+      const key = referenceKey(publicContentLink(row.url)) || (row.id == null ? `row:${i}` : `id:${row.id}:${row.platform || ''}`)
+      const previous = records.get(key)
+      if (!previous || (Date.parse(observedAt(row)) || 0) > (Date.parse(observedAt(previous)) || 0)) records.set(key,row)
+    })
+    const rows = [...records.values()], dates = rows.map(observedAt).filter(Boolean).map(value => Date.parse(value))
+    const metrics = Object.fromEntries(CONTENT_METRICS.map(field => {
+      const values = rows.map(row => metricValue(row,field)).filter(value => value !== null)
+      return [field,{value:values.length ? values.reduce((sum,value) => sum + value,0) : null,known:values.length,total:rows.length}]
+    }))
+    return {id:index ? 'owned' : 'collaboration',count:rows.length,duplicates:input.length-rows.length,metrics,dated:dates.length,oldest:dates.length ? new Date(Math.min(...dates)).toISOString() : null,latest:dates.length ? new Date(Math.max(...dates)).toISOString() : null,linked:rows.filter(row => publicContentLink(row.url)).length}
   })
 }
 
