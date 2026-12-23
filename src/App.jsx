@@ -1,3 +1,4 @@
+import { applyRefreshResults, kstDayKey } from './trackingSchedule.js'
 import { dedupeExternalReportRows as dedupeExternalRows, getPayloadValue, parseMetricNumber, parseRatePercent, rateColumnIsFraction } from './externalReportParsing.js'
 import { parseMoney } from '../shared/money.js'
 import { clearGmailAuth, gmailAuthForUser, readGmailAuth, writeGmailAuth } from './gmailAuthStore.js'
@@ -8859,7 +8860,7 @@ function AppContent() {
 
   useEffect(() => {
     if (!trackedPosts.length) return undefined
-    const today = new Date().toISOString().slice(0, 10)
+    const today = kstDayKey()
     if (window.localStorage.getItem(TRACKING_DAILY_REFRESH_KEY) === today) return undefined
 
     // Claim today's automatic refresh before the request starts so multiple tabs
@@ -8870,7 +8871,12 @@ function AppContent() {
       if (trackingRefreshInFlightRef.current) return
       trackingRefreshInFlightRef.current = true
       // eslint-disable-next-line react-hooks/immutability
-      Promise.resolve(refreshTracking({ mode: 'daily-auto' })).finally(() => {
+      Promise.resolve(refreshTracking({ mode: 'daily-auto' })).then((succeeded) => {
+        // A failed attempt releases today's claim so the next visit retries.
+        if (succeeded === false && window.localStorage.getItem(TRACKING_DAILY_REFRESH_KEY) === today) {
+          window.localStorage.removeItem(TRACKING_DAILY_REFRESH_KEY)
+        }
+      }).finally(() => {
         trackingRefreshInFlightRef.current = false
       })
     }, 250)
@@ -15567,7 +15573,9 @@ function AppContent() {
         url: uploadedUrl,
         thumbnailUrl: effectiveDraft.thumbnailUrl || '',
         status: hasManualMetrics ? '\uCD94\uC801 \uC911' : '\uC790\uB3D9 \uAC31\uC2E0 \uB300\uAE30',
-        publishedAt: nowLabel(),
+        // The real publish date is unknown at registration; a refresh fills it in when the platform provides it.
+        publishedAt: '',
+        registeredAt: new Date().toISOString(),
         views: String(effectiveDraft.views ?? '').trim() === '' ? null : Number(effectiveDraft.views),
         likes: String(effectiveDraft.likes ?? '').trim() === '' ? null : Number(effectiveDraft.likes),
         comments: String(effectiveDraft.comments ?? '').trim() === '' ? null : Number(effectiveDraft.comments),
@@ -15757,29 +15765,13 @@ function AppContent() {
           appendActivity(
             {
               ...current,
-              trackedPosts: current.trackedPosts.map((post) => {
-                const next = refreshedById.get(post.id)
-                if (!next || next.lastRefreshStatus !== 'refreshed') {
-                  return {
-                    ...post,
-                    ...(next?.thumbnailUrl ? { thumbnailUrl: next.thumbnailUrl, thumbnailCollectedAt: next.thumbnailCollectedAt, thumbnailSource: next.thumbnailSource } : {}),
-                    lastRefreshStatus: next?.lastRefreshStatus || post.lastRefreshStatus,
-                    metricsSource: next?.message || post.metricsSource || '수동 확인 필요',
-                    lastChecked: nowLabel(),
-                  }
-                }
-                return {
-                  ...recordContentMetrics(post, next),
-                  metricsSource: next.source || '공식 API 갱신',
-                  lastChecked: nowLabel(),
-                }
-              }),
+              trackedPosts: applyRefreshResults(current.trackedPosts, refreshedById, { checkedLabel: nowLabel(), onRefreshed: recordContentMetrics }),
             },
             'tracking',
             isAuto ? '콘텐츠 성과 일일 공식 API 갱신' : '콘텐츠 성과 공식 API 즉시 갱신',
           ),
         )
-        window.localStorage.setItem(TRACKING_DAILY_REFRESH_KEY, new Date().toISOString().slice(0, 10))
+        window.localStorage.setItem(TRACKING_DAILY_REFRESH_KEY, kstDayKey())
         if (!isAuto) {
           showToast(`성과 데이터 ${refreshed.length}건을 갱신했어요. Instagram/TikTok은 수동 확인이 필요할 수 있어요.`)
         }

@@ -31,7 +31,7 @@ export function campaignWorkbookSheets({ brand, campaign, posts = [], creators =
     { name: '콘텐츠 성과', title: '개별 업로드 콘텐츠 성과', metadata, note: '원본 열기를 누르면 게시물로 이동합니다. 게시일과 수집일은 별도 기록입니다.',
       headers: ['번호', '크리에이터', '플랫폼', '콘텐츠 제목', '게시일', '조회수', '좋아요', '댓글', '공유', '저장', '원본 링크', '수집일 (한국시간)', '출처'],
       widths: [7, 24, 14, 44, 14, 15, 14, 12, 12, 12, 15, 23, 38],
-      rows: posts.map((post, i) => [i + 1, creators.find(c => c.id === post.creatorId)?.name || post.creator || '', post.platform || '', post.title || '', dateCell(post.publishedAt), ...CONTENT_METRICS.map(key => metric(post, key)), link(post.url || post.contentUrl, '원본 열기'), dateCell(post.sourceCollectedAtIso || post.checkedAt || post.fetchedAt), post.metricsSource || post.source || '미기재']) },
+      rows: posts.map((post, i) => [i + 1, creators.find(c => String(c.id) === String(post.creatorId))?.name || post.creator || '', post.platform || '', post.title || '', dateCell(post.publishedAt), ...CONTENT_METRICS.map(key => metric(post, key)), link(post.url || post.contentUrl, '원본 열기'), dateCell(post.sourceCollectedAtIso || post.checkedAt || post.fetchedAt), post.metricsSource || post.source || '미기재']) },
     { name: '관측 이력', title: '콘텐츠별 실제 관측 이력', metadata, note: '최근 30일 실제 관측값만 포함합니다. 게시일이나 작성일로 과거 수집일을 만들지 않습니다.',
       headers: ['콘텐츠 제목', '관측일 (한국시간)', '조회수', '좋아요', '댓글', '공유', '저장', '출처', '원본 링크'], widths: [44, 23, 15, 14, 12, 12, 12, 38, 15],
       rows: posts.flatMap(post => contentMetricHistory(post).map(point => [post.title || '', dateCell(point.measuredAt), ...CONTENT_METRICS.map(key => point[key] ?? '미확인'), point.source || '', link(post.url || post.contentUrl, '원본 열기')])) },
