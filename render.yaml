@@ -34,7 +34,8 @@ services:
     name: creatorops-suite-api
     runtime: node
     buildCommand: npm install && npx playwright install chromium
-    startCommand: npm run api:dev
+    startCommand: npm start
+    healthCheckPath: /health
     envVars:
       - key: NODE_VERSION
         value: 22
@@ -103,6 +104,10 @@ services:
       - key: OUTREACH_DAILY_LIMIT_PER_CAMPAIGN
         value: 50
       - key: CRON_SECRET
+        sync: false
+      # Required for every AI feature. Generate once with `openssl rand -base64 32` and keep a
+      # backup: stored AI records cannot be read without it.
+      - key: LLM_OPS_ENCRYPTION_KEY
         sync: false
       - key: AUTOMATION_TRACKING_LIMIT
         value: 100

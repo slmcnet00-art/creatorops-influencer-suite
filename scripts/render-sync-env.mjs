@@ -45,6 +45,7 @@ const apiEnvKeys = [
   'GMAIL_CLIENT_SECRET',
   'GOOGLE_OAUTH_REDIRECT_URI',
   'CRON_SECRET',
+  'LLM_OPS_ENCRYPTION_KEY',
 ]
 
 const staticEnvKeys = [

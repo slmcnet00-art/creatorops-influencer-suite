@@ -90,6 +90,7 @@ loadEnv({ path: '.env.local', override: false })
 
 const app = express()
 const port = Number(process.env.PORT || 8787)
+const OUTBOUND_TIMEOUT_MS = 90_000
 const TRACKING_REFRESH_CONCURRENCY = 5
 const TRACKING_REFRESH_REQUEST_LIMIT = 50
 const DISCOVERY_RESULT_LIMIT = 1000
@@ -158,7 +159,8 @@ app.use(cors({
       callback(null, true)
       return
     }
-    callback(new Error(`Origin not allowed: ${origin}`))
+    // Refuse without raising: the browser blocks the response, and the server does not log a 500.
+    callback(null, false)
   },
 }))
 registerOsFeedbackCandidates(app, { receive: candidate => decisionMemory.receiveOsCandidate(candidate) })
@@ -387,8 +389,12 @@ function sanitizeAiPromptValue(value) {
 app.get('/health', (request, response) => {
   const integrations = getConfigurationReadiness()
   const gmailOAuth = integrations.find((item) => item.key === 'gmail-oauth')
-  response.json({
-    ok: true,
+  // On the hosting platform a server without its database settings cannot serve any signed-in
+  // request, so the deploy must fail its health check instead of going live.
+  const databaseReady = Boolean(integrations.find((item) => item.key === 'data-room')?.configured)
+  const healthy = databaseReady || !process.env.RENDER
+  response.status(healthy ? 200 : 503).json({
+    ok: healthy,
     service: 'creatorops-api',
     version: process.env.RENDER_GIT_COMMIT || 'local',
     readiness: {
@@ -2842,9 +2848,23 @@ app.use((error, request, response, next) => {
   response.status(failure.status).json(failure.body)
 })
 
-app.listen(port, () => {
+const server = app.listen(port, () => {
   console.log(`CreatorOps API listening on ${port}`)
 })
+
+// A failed background promise is logged instead of taking the whole API down.
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled promise rejection:', reason)
+})
+
+// On deploy or restart, stop taking new requests and let in-flight ones finish.
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    console.log(`${signal} received, closing CreatorOps API`)
+    server.close(() => process.exit(0))
+    setTimeout(() => process.exit(0), 25_000).unref()
+  })
+}
 
 async function requestYouTubeEvidenceData(resource, params, country = '', deadline = null) {
   const searchParams = new URLSearchParams({ ...params, key: requireEnv('YOUTUBE_DATA_API_KEY') })
@@ -5626,7 +5646,8 @@ async function fetchJson(url, options) {
 }
 
 async function fetchJsonResponse(url, options) {
-  const response = await fetch(url, options)
+  // No outbound call may hang a request forever; callers can pass their own shorter signal.
+  const response = await fetch(url, { ...options, signal: options?.signal || AbortSignal.timeout(OUTBOUND_TIMEOUT_MS) })
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
     const statusHints = {
