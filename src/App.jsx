@@ -50,7 +50,7 @@ import { reviewCampaignGuides } from '../shared/guideClaimReview.js'
 import { planCampaignBudget } from './campaignBudget.js'
 import { buildCandidateEvidence, validateCandidateAssessments, applyCandidateAssessments } from '../shared/evidenceRanking.js'
 import CampaignBudgetPanel from './CampaignBudgetPanel.jsx'
-import { nextDiscoveryId, discoverySelectionKey, matchesDiscoverySelection } from './discoveryIdentity.js'
+import { mergeRediscoveredCreator, nextDiscoveryId, discoverySelectionKey, matchesDiscoverySelection } from './discoveryIdentity.js'
 import { campaignGenerationInput, generationSourceInput, emptyBrandBrief } from '../shared/campaignGenerationInput.js'
 import { hasTrackingDestination, trackingLogTimestamp, invalidatePlaceholderTrackingLogs } from './trackingDestination.js'
 import { resolveCampaignBudget, buildNewCampaignAllocation } from './campaignCreationDefaults.js'
@@ -12959,7 +12959,7 @@ function AppContent() {
         const existingByKey = new Map(current.creators.map((creator) => [keyFor(creator), creator]))
         const mergedCreators = discoveredCreators.map((creator) => {
           const existing = existingByKey.get(keyFor(creator))
-          const nextCreator = existing ? { ...existing, ...creator, actualPrice: getCreatorRateSummary(existing).actualPrice || null, id: existing.id, isDemo: false, isSynthetic: false } : creator
+          const nextCreator = existing ? { ...mergeRediscoveredCreator(existing, creator), actualPrice: getCreatorRateSummary(existing).actualPrice || null, isDemo: false, isSynthetic: false } : creator
           return nextCreator
         })
         const mergedKeys = new Set(mergedCreators.map(keyFor))
