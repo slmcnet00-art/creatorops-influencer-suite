@@ -1,3 +1,4 @@
+import { dedupeExternalReportRows as dedupeExternalRows, getPayloadValue, parseMetricNumber, parseRatePercent, rateColumnIsFraction } from './externalReportParsing.js'
 import { parseMoney } from '../shared/money.js'
 import { clearGmailAuth, gmailAuthForUser, readGmailAuth, writeGmailAuth } from './gmailAuthStore.js'
 import { briefContextHints } from './briefAutoSetup.js'
@@ -4641,50 +4642,6 @@ function exportExcelWorkbook(filename, sheets) {
 }
 
 
-function normalizeRawKey(value) {
-  return String(value ?? '').toLowerCase().replace(/[^\u3131-\u318e\uac00-\ud7a3a-z0-9]+/gi, '')
-}
-
-function getPayloadValue(payload = {}, aliases = []) {
-  const entries = Object.entries(payload)
-  const normalizedAliases = aliases.map(normalizeRawKey).filter(Boolean)
-  const exact = entries.find(([key]) => normalizedAliases.includes(normalizeRawKey(key)))
-  if (exact) return exact[1]
-  const fuzzy = entries.find(([key]) =>
-    normalizedAliases.some((alias) => {
-      const normalizedKey = normalizeRawKey(key)
-      return normalizedKey && (normalizedKey.includes(alias) || alias.includes(normalizedKey))
-    }),
-  )
-  return fuzzy?.[1]
-}
-
-function parseMetricNumber(value) {
-  if (value === null || value === undefined || value === '') return 0
-  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
-  const raw = String(value).trim()
-  if (!raw || raw === '-' || raw.toLowerCase() === 'n/a') return 0
-  const lower = raw.toLowerCase()
-  const multiplier = raw.includes('\uc5b5')
-    ? 100000000
-    : raw.includes('\ub9cc')
-      ? 10000
-      : /m|million/.test(lower)
-        ? 1000000
-        : /k|thousand/.test(lower)
-          ? 1000
-          : 1
-  const number = Number(raw.replace(/,/g, '').replace(/[^0-9.-]/g, ''))
-  return Number.isFinite(number) ? number * multiplier : 0
-}
-
-function parseRatePercent(value) {
-  if (value === null || value === undefined || value === '') return 0
-  if (typeof value === 'number') return Math.abs(value) <= 1 ? value * 100 : value
-  const parsed = Number(String(value).replace(/,/g, '').replace(/[^0-9.-]/g, ''))
-  return Number.isFinite(parsed) ? parsed : 0
-}
-
 const REPORT_URL_ALIASES = [
   'url',
   'link',
@@ -4736,34 +4693,24 @@ function externalRowUrl(payload = {}) {
   return String(getPayloadValue(payload, REPORT_URL_ALIASES) ?? '').trim()
 }
 
+const RATE_ALIASES = ['engagement rate', 'engagement_rate', 'engagement', '\ucc38\uc5ec\uc728', '\uc778\uac8c\uc774\uc9c0\uba3c\ud2b8']
+
 function dedupeExternalReportRows(rows = []) {
-  const seen = new Set()
-  return rows.filter((row) => {
-    const payload = row?.payload ?? {}
-    const key = [
-      row?.rawSourceId,
-      row?.normalizedType,
-      externalRowUrl(payload),
-      getPayloadValue(payload, REPORT_CREATOR_ALIASES),
-      getPayloadValue(payload, REPORT_TITLE_ALIASES),
-      row?.sheetName,
-      row?.rowIndex,
-    ]
-      .filter(Boolean)
-      .map((value) => String(value).trim())
-      .join('|')
-    if (!key) return true
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
+  return dedupeExternalRows(rows, {
+    urlOf: externalRowUrl,
+    creatorOf: (payload) => getPayloadValue(payload, REPORT_CREATOR_ALIASES),
+    titleOf: (payload) => getPayloadValue(payload, REPORT_TITLE_ALIASES),
   })
 }
 
 function normalizeImportedExternalRows({ sheets = [], profile, fileName, importedAt }) {
   return dedupeExternalReportRows(
-    sheets.flatMap((sheet) =>
-      sheet.rows.map((row) => ({
+    sheets.flatMap((sheet) => {
+      // Decided once per sheet so a 0.8% cell is not mistaken for the fraction 0.8.
+      const rateIsFraction = rateColumnIsFraction(sheet.rows.map((row) => getPayloadValue(row.payload ?? {}, RATE_ALIASES)))
+      return sheet.rows.map((row) => ({
         ...row,
+        rateIsFraction,
         id: [profile.rawSourceId || 'RAW-EXT-CUSTOM', sheet.sheetName, row.rowIndex, importedAt].join('-'),
         rawSourceId: profile.rawSourceId,
         reportType: profile.reportType,
@@ -4772,8 +4719,8 @@ function normalizeImportedExternalRows({ sheets = [], profile, fileName, importe
         fileName,
         sheetName: sheet.sheetName,
         importedAt,
-      })),
-    ),
+      }))
+    }),
   )
 }
 
@@ -4792,7 +4739,7 @@ function normalizeExternalVideoRow(row) {
   const comments = parseMetricNumber(getPayloadValue(payload, ['comments', 'comment count', '\ub313\uae00']))
   const shares = parseMetricNumber(getPayloadValue(payload, ['shares', 'share count', '\uacf5\uc720']))
   const saves = parseMetricNumber(getPayloadValue(payload, ['saves', 'collects', 'bookmarks', '\uc800\uc7a5']))
-  const explicitRate = parseRatePercent(getPayloadValue(payload, ['engagement rate', 'er', 'engagement', '\ucc38\uc5ec\uc728', '\uc778\uac8c\uc774\uc9c0\uba3c\ud2b8']))
+  const explicitRate = parseRatePercent(getPayloadValue(payload, ['er', ...RATE_ALIASES]), row?.rateIsFraction)
   return {
     id: row?.id,
     rawSourceId: row?.rawSourceId || 'RAW-EXT-MON-VIDEO-001',
@@ -4836,7 +4783,7 @@ function normalizeExternalBrandInfluencerRow(row) {
     language: String(getPayloadValue(payload, ['language', '\uc5b8\uc5b4']) ?? ''),
     averageViews,
     totalViews,
-    engagementRate: parseRatePercent(getPayloadValue(payload, ['engagement rate', 'er', '\ucc38\uc5ec\uc728', '\uc778\uac8c\uc774\uc9c0\uba3c\ud2b8'])),
+    engagementRate: parseRatePercent(getPayloadValue(payload, ['er', 'engagement rate', '\ucc38\uc5ec\uc728', '\uc778\uac8c\uc774\uc9c0\uba3c\ud2b8']), row?.rateIsFraction),
     videos: parseMetricNumber(getPayloadValue(payload, ['videos', 'content count', 'mentions', 'video count', '\uc601\uc0c1\uc218', '\ucf58\ud150\uce20\uc218', '\uc5b8\uae09\ub7c9'])),
     lastVideo: String(getPayloadValue(payload, ['last video', 'latest upload', 'last upload', '\ucd5c\uc2e0\uc601\uc0c1', '\ucd5c\uc2e0\uc5c5\ub85c\ub4dc']) ?? ''),
     price: String(getPayloadValue(payload, ['price', 'cost', 'estimated budget', '\ub2e8\uac00', '\ube44\uc6a9', '\uc608\uc0c1\uc608\uc0b0']) ?? ''),
@@ -10757,6 +10704,7 @@ function AppContent() {
       const rows = await readSpreadsheet(file)
       const sourceRows = buildExternalRowsFromSheet(rows, 'creator_group_bulk')
       const payloads = sourceRows.map((row) => row.payload)
+      const bulkRateIsFraction = rateColumnIsFraction(payloads.map((payload) => getPayloadValue(payload, ['engagement_rate', 'engagement', '참여율'])))
       if (!payloads.length) {
         showToast('후보 정보가 포함된 행을 찾지 못했습니다.')
         return
@@ -10778,7 +10726,7 @@ function AppContent() {
           metrics: {
             followers: parseMetricNumber(getPayloadValue(payload, ['followers', 'subscribers', 'fans', '팔로워', '구독자'])),
             averageViews: parseMetricNumber(getPayloadValue(payload, ['average_views', 'average views', 'avg views', '평균 조회수'])),
-            engagement: parseRatePercent(getPayloadValue(payload, ['engagement_rate', 'engagement', '참여율'])),
+            engagement: parseRatePercent(getPayloadValue(payload, ['engagement_rate', 'engagement', '참여율']), bulkRateIsFraction),
           },
         }
       })
@@ -10805,7 +10753,7 @@ function AppContent() {
           const platform = String(getPayloadValue(payload, ['platform', 'channel', '플랫폼', '채널']) || inferPlatformFromUrl(profileUrl) || 'Instagram')
           const followers = parseMetricNumber(getPayloadValue(payload, ['followers', 'subscribers', 'fans', '팔로워', '구독자']))
           const averageViews = parseMetricNumber(getPayloadValue(payload, ['average_views', 'average views', 'avg views', '평균 조회수']))
-          const engagement = parseRatePercent(getPayloadValue(payload, ['engagement_rate', 'engagement', '참여율']))
+          const engagement = parseRatePercent(getPayloadValue(payload, ['engagement_rate', 'engagement', '참여율']), bulkRateIsFraction)
           const country = String(getPayloadValue(payload, ['country', '국가']) || activeBrand.country || 'KR').trim()
           const category = String(getPayloadValue(payload, ['category', '카테고리']) || activeBrand.category || '???').trim()
           const email = String(getPayloadValue(payload, ['email', 'contact_email', '이메일']) || '').trim()
