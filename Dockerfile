@@ -6,6 +6,18 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
+
+# Vite bakes these into the bundle, so they are given at build time (--build-arg).
+ARG VITE_SUPABASE_URL
+ARG VITE_SUPABASE_ANON_KEY
+ARG VITE_WORKSPACE_ID=miping-main
+ARG VITE_CREATOROPS_API_BASE_URL
+ARG VITE_APP_URL
+ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL \
+    VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY \
+    VITE_WORKSPACE_ID=$VITE_WORKSPACE_ID \
+    VITE_CREATOROPS_API_BASE_URL=$VITE_CREATOROPS_API_BASE_URL \
+    VITE_APP_URL=$VITE_APP_URL
 RUN npm run build
 
 FROM node:22-bookworm-slim AS runtime

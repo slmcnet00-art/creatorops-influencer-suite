@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>CreatorOps 통합 워크스페이스 화면설계 시안</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard/dist/web/static/pretendard.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont/dist/tabler-icons.min.css">
+<style>
+:root{--primary:#2563EB;--primary-2:#1D4ED8;--primary-ink:#1E40AF;--primary-soft:#EAF1FE;--bg:#F4F6FA;--surface:#FFFFFF;--surface-2:#F8FAFD;--ink:#141A22;--ink-2:#515C6B;--ink-3:#8A94A3;--line:#E4E8EF;--line-2:#D6DCE6;--ok:#059669;--ok-soft:#E7F7F0;--ok-ink:#047857;--warn:#B45309;--warn-soft:#FBF1E3;--danger:#DC2626;--danger-soft:#FDECEC;--danger-ink:#B91C1C;--mono-bg:#EFF2F7;--shadow:0 1px 2px rgba(20,26,34,.04),0 8px 24px -12px rgba(20,26,34,.12)}
+*{box-sizing:border-box}
+body{margin:0;background:#DDE3EC;font-family:Pretendard,system-ui,sans-serif;color:var(--ink);font-size:13px;line-height:1.45;font-feature-settings:'tnum'}
+h1,h2,h3,h4,p{margin:0}
+.doc{max-width:1440px;margin:0 auto;padding:32px 0 64px}
+.intro{background:var(--surface);border-radius:14px;padding:28px 32px;margin-bottom:36px;box-shadow:var(--shadow)}
+.intro h1{font-size:22px;margin-bottom:6px}
+.intro p{color:var(--ink-2)}
+.map{display:grid;grid-template-columns:1fr 40px 1fr;gap:0;margin-top:22px;align-items:stretch}
+.map .col{border:1px solid var(--line);border-radius:13px;padding:16px 18px;background:var(--surface-2)}
+.map .col h3{font-size:13px;margin-bottom:10px}
+.map .arrow{display:flex;align-items:center;justify-content:center;color:var(--ink-3);font-size:22px}
+.map ul{margin:0;padding:0;list-style:none;display:grid;gap:5px}
+.map li{display:flex;gap:8px;align-items:center;color:var(--ink-2)}
+.map li b{color:var(--ink);font-weight:600}
+.map .grp{font-size:11px;color:var(--primary-ink);font-weight:700;margin-top:8px}
+.map .bad{color:var(--danger-ink)}
+.screen{margin-bottom:44px}
+.slab{display:inline-block;background:var(--primary);color:#fff;font-weight:700;font-size:13px;padding:7px 14px;border-radius:9px 9px 0 0}
+.note{background:var(--surface);border:1px solid var(--line);border-top:0;border-radius:0 0 13px 13px;padding:14px 20px;color:var(--ink-2)}
+.note b{color:var(--ink)}
+.note ul{margin:6px 0 0;padding-left:18px}
+.shell{display:grid;grid-template-columns:232px 1fr;background:var(--bg);border:1px solid var(--line-2);min-height:820px}
+.side{background:var(--surface);border-right:1px solid var(--line);padding:18px 14px;display:flex;flex-direction:column}
+.brandmark{display:flex;gap:10px;align-items:center;padding:0 6px 18px}
+.brandmark .logo{width:34px;height:34px;border-radius:9px;background:var(--primary);color:#fff;display:grid;place-items:center;font-size:18px}
+.brandmark strong{font-size:15px;display:block}
+.brandmark span{font-size:11px;color:var(--ink-3)}
+.navgrp{font-size:11px;font-weight:700;color:var(--ink-3);padding:14px 8px 5px;letter-spacing:.02em}
+.nav{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;color:var(--ink-2);font-weight:500}
+.nav i{font-size:17px}
+.nav.on{background:var(--primary-soft);color:var(--primary-ink);font-weight:700}
+.nav .cnt{margin-left:auto;font-size:11px;background:var(--mono-bg);border-radius:20px;padding:1px 7px;color:var(--ink-2)}
+.nav .cnt.alert{background:var(--danger-soft);color:var(--danger-ink);font-weight:700}
+.side .foot{margin-top:auto;border-top:1px solid var(--line);padding-top:10px}
+.main{padding:0;min-width:0}
+.top{display:flex;align-items:center;gap:10px;background:var(--surface);border-bottom:1px solid var(--line);padding:11px 26px}
+.ctx{display:flex;align-items:center;gap:8px;border:1px solid var(--line-2);border-radius:9px;padding:6px 10px;background:var(--surface);font-weight:600}
+.ctx small{font-weight:500;color:var(--ink-3);font-size:11px}
+.ctx .av{width:20px;height:20px;border-radius:6px;background:var(--primary-soft);color:var(--primary-ink);display:grid;place-items:center;font-size:11px;font-weight:700}
+.ctx i{color:var(--ink-3);font-size:14px}
+.top .sp{flex:1}
+.chip{display:inline-flex;align-items:center;gap:5px;border-radius:20px;padding:3px 10px;font-size:12px;font-weight:600;white-space:nowrap}
+.chip.ok{background:var(--ok-soft);color:var(--ok-ink)}
+.chip.info{background:var(--primary-soft);color:var(--primary-ink)}
+.chip.warn{background:var(--warn-soft);color:var(--warn)}
+.chip.danger{background:var(--danger-soft);color:var(--danger-ink)}
+.chip.type{background:var(--surface);border:1px solid var(--line-2);color:var(--ink-2);font-weight:500}
+.chip.mono{background:var(--mono-bg);color:var(--ink-2);font-family:ui-monospace,Menlo,monospace;font-weight:500;border-radius:6px}
+.user{width:30px;height:30px;border-radius:50%;background:var(--mono-bg);display:grid;place-items:center;font-weight:700;color:var(--ink-2)}
+.page{padding:24px 26px 30px}
+.ph{display:flex;align-items:flex-end;gap:12px;margin-bottom:18px}
+.ph h2{font-size:21px}
+.ph p{color:var(--ink-2);margin-top:3px}
+.ph .sp{flex:1}
+.btn{display:inline-flex;align-items:center;gap:6px;border-radius:9px;padding:8px 13px;font-weight:600;font-size:13px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink);white-space:nowrap}
+.btn.pri{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.sm{padding:5px 10px;font-size:12px}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--ink-2)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.card .hd{display:flex;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.card .hd h3{font-size:14px}
+.card .hd .sp{flex:1}
+.card .bd{padding:16px 18px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.steps{display:grid;grid-template-columns:repeat(5,1fr);gap:0;padding:18px}
+.step{position:relative;padding:0 10px}
+.step .dot{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;border:2px solid var(--line-2);background:var(--surface);color:var(--ink-3);position:relative;z-index:1}
+.step:not(:last-child)::after{content:"";position:absolute;left:38px;right:-10px;top:13px;height:2px;background:var(--line-2)}
+.step.done .dot{background:var(--primary);border-color:var(--primary);color:#fff}
+.step.done::after{background:var(--primary)}
+.step.now .dot{border-color:var(--primary);color:var(--primary)}
+.step.stop .dot{background:var(--danger);border-color:var(--danger);color:#fff}
+.step h4{font-size:13px;margin-top:9px}
+.step p{font-size:12px;color:var(--ink-2);margin-top:2px}
+.step.stop p{color:var(--danger-ink);font-weight:600}
+.callout{display:flex;gap:10px;align-items:center;background:var(--danger-soft);color:var(--danger-ink);border-radius:9px;padding:10px 14px;margin:0 18px 16px;font-weight:600}
+.callout .sp{flex:1}
+.todo{display:grid}
+.todo .row{display:flex;align-items:center;gap:12px;padding:11px 18px;border-bottom:1px solid var(--line)}
+.todo .row:last-child{border-bottom:0}
+.todo .row i.lead{font-size:18px;color:var(--ink-3)}
+.todo .row b{font-weight:600}
+.todo .row span.d{color:var(--ink-2);font-size:12px;display:block}
+.todo .row .sp{flex:1}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:0}
+.kpi{padding:14px 18px;border-right:1px solid var(--line)}
+.kpi:last-child{border-right:0}
+.kpi dt{font-size:12px;color:var(--ink-2)}
+.kpi dd{margin:4px 0 0;font-size:20px;font-weight:700}
+.kpi small{display:block;font-size:11px;color:var(--ink-3);font-weight:500;margin-top:2px}
+.kpi dd.na{font-size:14px;color:var(--ink-3);font-weight:600}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.tab{padding:9px 14px;font-weight:600;color:var(--ink-2);border-bottom:2px solid transparent;margin-bottom:-1px;display:flex;gap:6px;align-items:center}
+.tab.on{color:var(--primary-ink);border-color:var(--primary)}
+.tab .n{font-size:11px;background:var(--mono-bg);border-radius:20px;padding:0 7px;color:var(--ink-2)}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;color:var(--ink-2);font-weight:600;text-align:left;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--line)}
+td{padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+.who{display:flex;gap:9px;align-items:center}
+.who .av{width:30px;height:30px;border-radius:50%;background:var(--mono-bg);display:grid;place-items:center;font-weight:700;color:var(--ink-2);font-size:12px}
+.who b{display:block;font-weight:600}
+.who span{font-size:11px;color:var(--ink-3)}
+.pf{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600}
+.pf.yt{color:#D92D20}.pf.ig{color:#C13584}.pf.tt{color:#111}
+.muted{color:var(--ink-3)}
+.filters{display:flex;gap:8px;margin-bottom:12px;align-items:center}
+.filters .sp{flex:1}
+.kan{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.kcol{background:var(--surface-2);border:1px solid var(--line);border-radius:13px;padding:10px;min-height:420px}
+.kcol h4{font-size:12px;display:flex;gap:6px;align-items:center;padding:2px 4px 10px;color:var(--ink-2)}
+.kcol h4 .n{margin-left:auto;background:var(--mono-bg);border-radius:20px;padding:0 7px;font-size:11px}
+.kcol.alert{border-color:#F3B8B8;background:#FFF8F8}
+.kcol.alert h4{color:var(--danger-ink)}
+.kc{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;box-shadow:0 1px 2px rgba(20,26,34,.04)}
+.kc b{display:block;font-weight:600;margin-bottom:6px}
+.kc .meta{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.kc .foot{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:11px;color:var(--ink-3)}
+.kc .foot .sp{flex:1}
+.empty{border:1.5px dashed var(--line-2);border-radius:10px;padding:18px 10px;text-align:center;color:var(--ink-3);font-size:12px}
+.empty i{font-size:20px;display:block;margin-bottom:4px}
+.lane h3 i{color:var(--ink-3)}
+.src{font-size:11px;color:var(--ink-3);padding:9px 18px;border-top:1px solid var(--line);background:var(--surface-2);border-radius:0 0 14px 14px}
+.bar{height:6px;border-radius:6px;background:var(--mono-bg);overflow:hidden;margin-top:6px}
+.bar span{display:block;height:100%;background:var(--primary)}
+.goal{padding:12px 18px;border-bottom:1px solid var(--line)}
+.goal:last-child{border-bottom:0}
+.goal .r{display:flex}.goal .r .sp{flex:1}.goal .r b{font-weight:600}
+</style>
+</head>
+<body>
+<div class="doc">
+
+<div class="intro">
+  <h1>CreatorOps 통합 워크스페이스 · 화면설계 시안</h1>
+  <p>인플루언서 협업(CreatorOps)과 자체 콘텐츠 제작(ContentFlow)을 합친 뒤의 정보구조와 핵심 4개 화면입니다. 화면 안의 브랜드·인물·수치는 모두 배치 확인용 예시입니다.</p>
+  <div class="map">
+    <div class="col">
+      <h3>지금 · 평평한 메뉴 9개</h3>
+      <ul>
+        <li><b>통합 홈</b></li><li><b>캠페인</b></li><li><b>레퍼런스</b></li><li><b>콘텐츠 기획·전략</b></li>
+        <li><b>인플루언서 협업</b> <span class="bad">발굴이 버튼 뒤에 숨음</span></li>
+        <li><b>자체 콘텐츠 제작</b> <span class="bad">검수·예약은 외부 링크</span></li>
+        <li><b>메시지</b> <span class="bad">협업과 분리</span></li>
+        <li><b>성과 리포트</b> <span class="bad">헤더·캠페인 선택이 따로</span></li>
+        <li><b>저장한 크리에이터</b></li>
+      </ul>
+    </div>
+    <div class="arrow"><i class="ti ti-arrow-right"></i></div>
+    <div class="col">
+      <h3>제안 · 일의 순서대로 4묶음</h3>
+      <ul>
+        <li><b>홈</b> 캠페인 진행 단계와 지금 할 일</li>
+        <li class="grp">준비</li>
+        <li><b>캠페인</b> · <b>레퍼런스</b> · <b>기획·전략</b></li>
+        <li class="grp">실행</li>
+        <li><b>인플루언서 협업</b> 발굴 · 후보·섭외 · 메시지 · 가이드 · 업로드</li>
+        <li><b>자체 제작</b> 제작 보드 · 검수 · 예약·발행</li>
+        <li class="grp">성과</li>
+        <li><b>리포트</b> 인플루언서 · 자체 제작 나란히</li>
+        <li class="grp">자산</li>
+        <li><b>크리에이터 풀</b></li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- 01 홈 -->
+<section class="screen">
+  <div class="slab">01 · 홈</div>
+  <div class="shell">
+    <aside class="side">
+      <div class="brandmark"><div class="logo"><i class="ti ti-broadcast"></i></div><div><strong>CreatorOps</strong><span>통합 콘텐츠 운영</span></div></div>
+      <div class="nav on"><i class="ti ti-layout-dashboard"></i>홈</div>
+      <div class="navgrp">준비</div>
+      <div class="nav"><i class="ti ti-target"></i>캠페인<span class="cnt">3</span></div>
+      <div class="nav"><i class="ti ti-photo"></i>레퍼런스</div>
+      <div class="nav"><i class="ti ti-clipboard-list"></i>기획·전략</div>
+      <div class="navgrp">실행</div>
+      <div class="nav"><i class="ti ti-users"></i>인플루언서 협업<span class="cnt alert">2</span></div>
+      <div class="nav"><i class="ti ti-movie"></i>자체 제작<span class="cnt">4</span></div>
+      <div class="navgrp">성과</div>
+      <div class="nav"><i class="ti ti-chart-bar"></i>리포트</div>
+      <div class="navgrp">자산</div>
+      <div class="nav"><i class="ti ti-folder"></i>크리에이터 풀</div>
+      <div class="foot"><div class="nav"><i class="ti ti-settings"></i>설정</div><div class="nav"><i class="ti ti-shield-lock"></i>관리자</div></div>
+    </aside>
+    <div class="main">
+      <div class="top">
+        <div class="ctx"><span class="av">예</span><span><small>브랜드</small><br>예시 브랜드</span><i class="ti ti-selector"></i></div>
+        <div class="ctx"><i class="ti ti-target"></i><span><small>캠페인</small><br>봄 신제품 런칭</span><i class="ti ti-selector"></i></div>
+        <span class="chip type"><i class="ti ti-arrows-split-2"></i>협업 + 자체 제작</span>
+        <div class="sp"></div>
+        <span class="chip ok"><i class="ti ti-cloud-check"></i>저장됨 · 방금</span>
+        <div class="user">김</div>
+      </div>
+      <div class="page">
+        <div class="ph"><div><h2>봄 신제품 런칭</h2><p>업로드 마감 5월 28일 · D-12</p></div><div class="sp"></div><button class="btn">캠페인 설정</button><button class="btn pri"><i class="ti ti-send"></i>섭외 메일 2건 발송</button></div>
+
+        <div class="card" style="margin-bottom:16px">
+          <div class="hd"><h3>진행 단계</h3><div class="sp"></div><span class="muted">막힌 단계는 빨간색으로 표시됩니다</span></div>
+          <div class="steps">
+            <div class="step done"><div class="dot"><i class="ti ti-check"></i></div><h4>기획</h4><p>촬영 기획 v3 확정</p></div>
+            <div class="step stop"><div class="dot">2</div><h4>섭외</h4><p>이메일 없음 2명</p></div>
+            <div class="step now"><div class="dot">3</div><h4>제작·가이드</h4><p>가이드 4/6 · 자체 초안 3</p></div>
+            <div class="step"><div class="dot">4</div><h4>업로드·발행</h4><p>업로드 1 · 예약 2</p></div>
+            <div class="step"><div class="dot">5</div><h4>성과</h4><p>관측 1건</p></div>
+          </div>
+          <div class="callout"><i class="ti ti-alert-triangle"></i>후보 2명의 이메일이 없어 섭외 메일을 보낼 수 없습니다.<div class="sp"></div><button class="btn sm">연락처 입력</button></div>
+        </div>
+
+        <div class="grid2" style="margin-bottom:16px">
+          <div class="card">
+            <div class="hd"><h3>지금 할 일</h3><span class="chip info">5</span></div>
+            <div class="todo">
+              <div class="row"><i class="ti ti-mail lead"></i><div><b>섭외 메일 2건 승인 대기</b><span class="d">인플루언서 협업 · 메시지</span></div><div class="sp"></div><span class="chip info">대기</span></div>
+              <div class="row"><i class="ti ti-address-book lead"></i><div><b>이메일 없는 후보 2명</b><span class="d">인플루언서 협업 · 후보·섭외</span></div><div class="sp"></div><span class="chip danger">막힘</span></div>
+              <div class="row"><i class="ti ti-shield-check lead"></i><div><b>자체 제작 초안 3건 검수</b><span class="d">자체 제작 · 검수</span></div><div class="sp"></div><span class="chip info">대기</span></div>
+              <div class="row"><i class="ti ti-message-reply lead"></i><div><b>회신 1건 확인</b><span class="d">인플루언서 협업 · 메시지</span></div><div class="sp"></div><span class="chip info">대기</span></div>
+              <div class="row"><i class="ti ti-refresh lead"></i><div><b>성과 갱신 실패 1건</b><span class="d">리포트 · 콘텐츠별</span></div><div class="sp"></div><span class="chip warn">보류</span></div>
+            </div>
+          </div>
+          <div style="display:grid;gap:16px">
+            <div class="card lane">
+              <div class="hd"><h3><i class="ti ti-users"></i> 인플루언서 협업</h3><div class="sp"></div><button class="btn sm ghost">열기 <i class="ti ti-arrow-right"></i></button></div>
+              <dl class="kpis" style="margin:0"><div class="kpi"><dt>후보</dt><dd>12</dd></div><div class="kpi"><dt>발송</dt><dd>8</dd></div><div class="kpi"><dt>확정</dt><dd>6</dd></div><div class="kpi"><dt>업로드</dt><dd>1</dd></div></dl>
+            </div>
+            <div class="card lane">
+              <div class="hd"><h3><i class="ti ti-movie"></i> 자체 제작</h3><span class="chip ok"><i class="ti ti-link"></i>제작 브랜드 연결됨</span><div class="sp"></div><button class="btn sm ghost">열기 <i class="ti ti-arrow-right"></i></button></div>
+              <dl class="kpis" style="margin:0"><div class="kpi"><dt>초안</dt><dd>3</dd></div><div class="kpi"><dt>검수 대기</dt><dd>3</dd></div><div class="kpi"><dt>예약</dt><dd>2</dd></div><div class="kpi"><dt>발행</dt><dd>0</dd></div></dl>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>바뀐 것</b><ul>
+    <li>브랜드·캠페인 선택을 상단 한 곳으로 모았습니다. 모든 화면이 같은 캠페인을 봅니다.</li>
+    <li>"로컬 MVP 저장", "연결 확인 필요" 같은 개발용 문구 대신 저장 상태 칩 하나만 둡니다.</li>
+    <li>홈의 첫 화면은 빈 카드 나열이 아니라 진행 단계와 "지금 할 일"입니다. 막힌 단계는 빨간색과 원인 안내로 표시합니다.</li>
+    <li>주 버튼은 화면에 하나이고, 지금 가장 급한 일로 바뀝니다.</li>
+  </ul></div>
+</section>
+
+<!-- 02 협업 -->
+<section class="screen">
+  <div class="slab">02 · 인플루언서 협업</div>
+  <div class="shell">
+    <aside class="side">
+      <div class="brandmark"><div class="logo"><i class="ti ti-broadcast"></i></div><div><strong>CreatorOps</strong><span>통합 콘텐츠 운영</span></div></div>
+      <div class="nav"><i class="ti ti-layout-dashboard"></i>홈</div>
+      <div class="navgrp">준비</div>
+      <div class="nav"><i class="ti ti-target"></i>캠페인<span class="cnt">3</span></div>
+      <div class="nav"><i class="ti ti-photo"></i>레퍼런스</div>
+      <div class="nav"><i class="ti ti-clipboard-list"></i>기획·전략</div>
+      <div class="navgrp">실행</div>
+      <div class="nav on"><i class="ti ti-users"></i>인플루언서 협업<span class="cnt alert">2</span></div>
+      <div class="nav"><i class="ti ti-movie"></i>자체 제작<span class="cnt">4</span></div>
+      <div class="navgrp">성과</div>
+      <div class="nav"><i class="ti ti-chart-bar"></i>리포트</div>
+      <div class="navgrp">자산</div>
+      <div class="nav"><i class="ti ti-folder"></i>크리에이터 풀</div>
+      <div class="foot"><div class="nav"><i class="ti ti-settings"></i>설정</div><div class="nav"><i class="ti ti-shield-lock"></i>관리자</div></div>
+    </aside>
+    <div class="main">
+      <div class="top">
+        <div class="ctx"><span class="av">예</span><span><small>브랜드</small><br>예시 브랜드</span><i class="ti ti-selector"></i></div>
+        <div class="ctx"><i class="ti ti-target"></i><span><small>캠페인</small><br>봄 신제품 런칭</span><i class="ti ti-selector"></i></div>
+        <div class="sp"></div><span class="chip ok"><i class="ti ti-cloud-check"></i>저장됨 · 방금</span><div class="user">김</div>
+      </div>
+      <div class="page">
+        <div class="ph"><div><h2>인플루언서 협업</h2><p>발굴부터 업로드 확인까지 한 화면에서 이어집니다.</p></div><div class="sp"></div><button class="btn"><i class="ti ti-search"></i>크리에이터 발굴</button><button class="btn pri"><i class="ti ti-send"></i>선택 2명 섭외 메일</button></div>
+        <div class="tabs">
+          <div class="tab"><i class="ti ti-search"></i>발굴</div>
+          <div class="tab on"><i class="ti ti-user-check"></i>후보·섭외<span class="n">12</span></div>
+          <div class="tab"><i class="ti ti-mail"></i>메시지<span class="n">3</span></div>
+          <div class="tab"><i class="ti ti-file-text"></i>가이드<span class="n">4</span></div>
+          <div class="tab"><i class="ti ti-video"></i>업로드 추적<span class="n">1</span></div>
+        </div>
+        <div class="filters">
+          <span class="chip info">전체 12</span><span class="chip type">발송 전 4</span><span class="chip type">회신 대기 2</span><span class="chip type">확정 6</span>
+          <div class="sp"></div><button class="btn sm"><i class="ti ti-filter"></i>필터</button><button class="btn sm"><i class="ti ti-download"></i>내보내기</button>
+        </div>
+        <div class="card">
+          <table>
+            <thead><tr><th style="width:34px"></th><th>크리에이터</th><th>플랫폼</th><th>팔로워</th><th>평균 조회</th><th>연락처</th><th>섭외</th><th>가이드</th><th>업로드</th><th></th></tr></thead>
+            <tbody>
+              <tr><td><i class="ti ti-square-check" style="color:var(--primary);font-size:17px"></i></td><td><div class="who"><div class="av">가</div><div><b>크리에이터 가</b><span>@creator_a</span></div></div></td><td><span class="pf yt"><i class="ti ti-brand-youtube"></i>YouTube</span></td><td>184,000</td><td>42,300</td><td>a@example.com</td><td><span class="chip info">승인 대기</span></td><td class="muted">—</td><td class="muted">—</td><td><i class="ti ti-chevron-right muted"></i></td></tr>
+              <tr><td><i class="ti ti-square-check" style="color:var(--primary);font-size:17px"></i></td><td><div class="who"><div class="av">나</div><div><b>크리에이터 나</b><span>@creator_b</span></div></div></td><td><span class="pf ig"><i class="ti ti-brand-instagram"></i>Instagram</span></td><td>96,500</td><td class="muted">미확인</td><td>b@example.com</td><td><span class="chip info">승인 대기</span></td><td class="muted">—</td><td class="muted">—</td><td><i class="ti ti-chevron-right muted"></i></td></tr>
+              <tr><td><i class="ti ti-square muted" style="font-size:17px"></i></td><td><div class="who"><div class="av">다</div><div><b>크리에이터 다</b><span>@creator_c</span></div></div></td><td><span class="pf tt"><i class="ti ti-brand-tiktok"></i>TikTok</span></td><td>310,000</td><td>88,100</td><td><button class="btn sm"><i class="ti ti-plus"></i>이메일 입력</button></td><td><span class="chip danger">연락처 없음</span></td><td class="muted">—</td><td class="muted">—</td><td><i class="ti ti-chevron-right muted"></i></td></tr>
+              <tr><td><i class="ti ti-square muted" style="font-size:17px"></i></td><td><div class="who"><div class="av">라</div><div><b>크리에이터 라</b><span>@creator_d</span></div></div></td><td><span class="pf yt"><i class="ti ti-brand-youtube"></i>YouTube</span></td><td>52,800</td><td>11,900</td><td>d@example.com</td><td><span class="chip info">회신 대기 · 3일</span></td><td class="muted">—</td><td class="muted">—</td><td><button class="btn sm">후속 메일</button></td></tr>
+              <tr><td><i class="ti ti-square muted" style="font-size:17px"></i></td><td><div class="who"><div class="av">마</div><div><b>크리에이터 마</b><span>@creator_e</span></div></div></td><td><span class="pf ig"><i class="ti ti-brand-instagram"></i>Instagram</span></td><td>128,400</td><td>27,600</td><td>e@example.com</td><td><span class="chip ok">확정</span></td><td><span class="chip ok">전달됨</span></td><td><span class="chip info">촬영 중</span></td><td><i class="ti ti-chevron-right muted"></i></td></tr>
+              <tr><td><i class="ti ti-square muted" style="font-size:17px"></i></td><td><div class="who"><div class="av">바</div><div><b>크리에이터 바</b><span>@creator_f</span></div></div></td><td><span class="pf yt"><i class="ti ti-brand-youtube"></i>YouTube</span></td><td>71,200</td><td>19,400</td><td>f@example.com</td><td><span class="chip ok">확정</span></td><td><span class="chip ok">전달됨</span></td><td><span class="chip ok">업로드 완료</span></td><td><i class="ti ti-chevron-right muted"></i></td></tr>
+              <tr><td><i class="ti ti-square muted" style="font-size:17px"></i></td><td><div class="who"><div class="av">사</div><div><b>크리에이터 사</b><span>@creator_g</span></div></div></td><td><span class="pf tt"><i class="ti ti-brand-tiktok"></i>TikTok</span></td><td>45,000</td><td class="muted">미확인</td><td>g@example.com</td><td><span class="chip warn">거절</span></td><td class="muted">—</td><td class="muted">—</td><td><i class="ti ti-chevron-right muted"></i></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>바뀐 것</b><ul>
+    <li>발굴 · 후보·섭외 · 메시지 · 가이드 · 업로드 추적을 한 화면의 탭으로 묶었습니다. 지금은 메뉴 3곳과 버튼 뒤에 흩어져 있습니다.</li>
+    <li>한 줄이 크리에이터 한 명의 진행 상황입니다. 섭외 → 가이드 → 업로드가 왼쪽에서 오른쪽으로 읽힙니다.</li>
+    <li>이메일이 없으면 그 자리에서 바로 입력합니다. 발송이 막히는 가장 흔한 원인입니다.</li>
+    <li>측정하지 않은 값은 "미확인"으로 둡니다. 지어낸 안정성·위험 점수는 표에서 뺐습니다.</li>
+  </ul></div>
+</section>
+
+<!-- 03 자체 제작 -->
+<section class="screen">
+  <div class="slab">03 · 자체 제작</div>
+  <div class="shell">
+    <aside class="side">
+      <div class="brandmark"><div class="logo"><i class="ti ti-broadcast"></i></div><div><strong>CreatorOps</strong><span>통합 콘텐츠 운영</span></div></div>
+      <div class="nav"><i class="ti ti-layout-dashboard"></i>홈</div>
+      <div class="navgrp">준비</div>
+      <div class="nav"><i class="ti ti-target"></i>캠페인<span class="cnt">3</span></div>
+      <div class="nav"><i class="ti ti-photo"></i>레퍼런스</div>
+      <div class="nav"><i class="ti ti-clipboard-list"></i>기획·전략</div>
+      <div class="navgrp">실행</div>
+      <div class="nav"><i class="ti ti-users"></i>인플루언서 협업<span class="cnt alert">2</span></div>
+      <div class="nav on"><i class="ti ti-movie"></i>자체 제작<span class="cnt">4</span></div>
+      <div class="navgrp">성과</div>
+      <div class="nav"><i class="ti ti-chart-bar"></i>리포트</div>
+      <div class="navgrp">자산</div>
+      <div class="nav"><i class="ti ti-folder"></i>크리에이터 풀</div>
+      <div class="foot"><div class="nav"><i class="ti ti-settings"></i>설정</div><div class="nav"><i class="ti ti-shield-lock"></i>관리자</div></div>
+    </aside>
+    <div class="main">
+      <div class="top">
+        <div class="ctx"><span class="av">예</span><span><small>브랜드</small><br>예시 브랜드</span><i class="ti ti-selector"></i></div>
+        <div class="ctx"><i class="ti ti-target"></i><span><small>캠페인</small><br>봄 신제품 런칭</span><i class="ti ti-selector"></i></div>
+        <div class="sp"></div><span class="chip ok"><i class="ti ti-cloud-check"></i>저장됨 · 방금</span><div class="user">김</div>
+      </div>
+      <div class="page">
+        <div class="ph"><div><h2>자체 제작</h2><p>확정한 기획에서 만든 숏폼·이미지·글의 진행 상황입니다.</p></div><div class="sp"></div><span class="chip ok"><i class="ti ti-link"></i>제작 브랜드 연결됨</span><button class="btn pri"><i class="ti ti-arrow-forward-up"></i>기획 v3 제작으로 보내기</button></div>
+        <div class="tabs">
+          <div class="tab on"><i class="ti ti-layout-kanban"></i>제작 보드<span class="n">8</span></div>
+          <div class="tab"><i class="ti ti-shield-check"></i>검수<span class="n">3</span></div>
+          <div class="tab"><i class="ti ti-calendar-event"></i>예약·발행<span class="n">2</span></div>
+        </div>
+        <div class="kan">
+          <div class="kcol"><h4><i class="ti ti-pencil"></i>기획·제작<span class="n">2</span></h4>
+            <div class="kc"><b>세럼 3초 후킹 A안</b><div class="meta"><span class="chip type"><i class="ti ti-movie"></i>숏폼</span><span class="chip mono">v3</span></div><div class="foot">생성 중<div class="sp"></div>오늘</div></div>
+            <div class="kc"><b>성분 비교 카드뉴스</b><div class="meta"><span class="chip type"><i class="ti ti-photo"></i>이미지</span><span class="chip mono">v3</span></div><div class="foot">초안<div class="sp"></div>어제</div></div>
+          </div>
+          <div class="kcol"><h4><i class="ti ti-shield-check"></i>검수 대기<span class="n">3</span></h4>
+            <div class="kc"><b>세럼 3초 후킹 B안</b><div class="meta"><span class="chip type"><i class="ti ti-movie"></i>숏폼</span><span class="chip warn">과장 효능 주의</span></div><div class="foot"><div class="sp"></div><button class="btn sm">검수</button></div></div>
+            <div class="kc"><b>사용 전후 루틴</b><div class="meta"><span class="chip type"><i class="ti ti-movie"></i>숏폼</span></div><div class="foot"><div class="sp"></div><button class="btn sm">검수</button></div></div>
+            <div class="kc"><b>런칭 소개 글</b><div class="meta"><span class="chip type"><i class="ti ti-file-text"></i>글</span></div><div class="foot"><div class="sp"></div><button class="btn sm">검수</button></div></div>
+          </div>
+          <div class="kcol"><h4><i class="ti ti-calendar-event"></i>승인·예약<span class="n">2</span></h4>
+            <div class="kc"><b>언박싱 15초</b><div class="meta"><span class="chip type"><i class="ti ti-movie"></i>숏폼</span><span class="pf ig"><i class="ti ti-brand-instagram"></i></span></div><div class="foot"><span class="chip info">5월 20일 18:00</span></div></div>
+            <div class="kc"><b>성분 한 장 요약</b><div class="meta"><span class="chip type"><i class="ti ti-photo"></i>이미지</span><span class="pf ig"><i class="ti ti-brand-instagram"></i></span></div><div class="foot"><span class="chip info">5월 21일 12:00</span></div></div>
+          </div>
+          <div class="kcol"><h4><i class="ti ti-circle-check"></i>발행 완료<span class="n">0</span></h4>
+            <div class="empty"><i class="ti ti-inbox"></i>아직 발행된 콘텐츠가 없습니다</div>
+          </div>
+          <div class="kcol alert"><h4><i class="ti ti-alert-triangle"></i>확인 필요<span class="n">1</span></h4>
+            <div class="kc"><b>티저 릴스</b><div class="meta"><span class="chip type"><i class="ti ti-movie"></i>숏폼</span><span class="chip danger">발행 실패</span></div><div class="foot">계정 권한 만료<div class="sp"></div><button class="btn sm">다시 시도</button></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>바뀐 것</b><ul>
+    <li>제작 보드 · 검수 · 예약·발행을 이 화면의 탭으로 둡니다. 지금은 ContentFlow로 나가는 링크입니다.</li>
+    <li>형식(숏폼·이미지·글)은 상태가 아니므로 회색 테두리 칩으로 통일하고, 색은 상태에만 씁니다.</li>
+    <li>실패·차단은 "확인 필요" 열에 모으고 원인과 다음 행동을 카드에 바로 적습니다.</li>
+    <li>검수·예약을 이 안에서 처리하려면 ContentFlow 쪽 수정이 필요합니다(통합 2단계). 그 전까지는 버튼이 ContentFlow의 해당 화면을 엽니다.</li>
+  </ul></div>
+</section>
+
+<!-- 04 리포트 -->
+<section class="screen">
+  <div class="slab">04 · 리포트</div>
+  <div class="shell">
+    <aside class="side">
+      <div class="brandmark"><div class="logo"><i class="ti ti-broadcast"></i></div><div><strong>CreatorOps</strong><span>통합 콘텐츠 운영</span></div></div>
+      <div class="nav"><i class="ti ti-layout-dashboard"></i>홈</div>
+      <div class="navgrp">준비</div>
+      <div class="nav"><i class="ti ti-target"></i>캠페인<span class="cnt">3</span></div>
+      <div class="nav"><i class="ti ti-photo"></i>레퍼런스</div>
+      <div class="nav"><i class="ti ti-clipboard-list"></i>기획·전략</div>
+      <div class="navgrp">실행</div>
+      <div class="nav"><i class="ti ti-users"></i>인플루언서 협업<span class="cnt alert">2</span></div>
+      <div class="nav"><i class="ti ti-movie"></i>자체 제작<span class="cnt">4</span></div>
+      <div class="navgrp">성과</div>
+      <div class="nav on"><i class="ti ti-chart-bar"></i>리포트</div>
+      <div class="navgrp">자산</div>
+      <div class="nav"><i class="ti ti-folder"></i>크리에이터 풀</div>
+      <div class="foot"><div class="nav"><i class="ti ti-settings"></i>설정</div><div class="nav"><i class="ti ti-shield-lock"></i>관리자</div></div>
+    </aside>
+    <div class="main">
+      <div class="top">
+        <div class="ctx"><span class="av">예</span><span><small>브랜드</small><br>예시 브랜드</span><i class="ti ti-selector"></i></div>
+        <div class="ctx"><i class="ti ti-target"></i><span><small>캠페인</small><br>봄 신제품 런칭</span><i class="ti ti-selector"></i></div>
+        <div class="sp"></div><span class="chip ok"><i class="ti ti-cloud-check"></i>저장됨 · 방금</span><div class="user">김</div>
+      </div>
+      <div class="page">
+        <div class="ph"><div><h2>리포트</h2><p>마지막 성과 갱신 5월 16일 09:10</p></div><div class="sp"></div><button class="btn"><i class="ti ti-refresh"></i>성과 갱신</button><button class="btn"><i class="ti ti-dots"></i>더보기</button><button class="btn pri"><i class="ti ti-download"></i>보고서 다운로드</button></div>
+        <div class="tabs">
+          <div class="tab on">종합 요약</div><div class="tab">인플루언서별</div><div class="tab">콘텐츠별</div><div class="tab">유입·구매</div><div class="tab">자체 제작</div><div class="tab">분석·다음 전략</div>
+        </div>
+        <div class="grid2" style="margin-bottom:16px">
+          <div class="card lane">
+            <div class="hd"><h3><i class="ti ti-users"></i> 인플루언서 협업</h3><div class="sp"></div><span class="muted">업로드 1건</span></div>
+            <dl class="kpis" style="margin:0"><div class="kpi"><dt>조회수</dt><dd>19,400<small>1/1건 확인</small></dd></div><div class="kpi"><dt>좋아요</dt><dd>1,120<small>1/1건 확인</small></dd></div><div class="kpi"><dt>댓글</dt><dd>86<small>1/1건 확인</small></dd></div><div class="kpi"><dt>집행 비용</dt><dd class="na">미입력<small>정산 1/6명 기록</small></dd></div></dl>
+            <div class="src">원천: 추적 등록 콘텐츠의 공개 지표</div>
+          </div>
+          <div class="card lane">
+            <div class="hd"><h3><i class="ti ti-movie"></i> 자체 제작</h3><div class="sp"></div><span class="muted">발행 0건 · 예약 2건</span></div>
+            <dl class="kpis" style="margin:0"><div class="kpi"><dt>조회수</dt><dd class="na">발행 후 표시</dd></div><div class="kpi"><dt>좋아요</dt><dd class="na">발행 후 표시</dd></div><div class="kpi"><dt>댓글</dt><dd class="na">발행 후 표시</dd></div><div class="kpi"><dt>다음 발행</dt><dd style="font-size:15px">5월 20일 18:00</dd></div></dl>
+            <div class="src">원천: 연결된 제작 브랜드의 발행 기록</div>
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="hd"><h3>목표 대비</h3><div class="sp"></div><span class="muted">두 영역은 합산하지 않습니다</span></div>
+            <div class="goal"><div class="r"><b>조회수 · 인플루언서</b><div class="sp"></div>19,400 / 500,000</div><div class="bar"><span style="width:4%"></span></div></div>
+            <div class="goal"><div class="r"><b>업로드 · 인플루언서</b><div class="sp"></div>1 / 6</div><div class="bar"><span style="width:17%"></span></div></div>
+            <div class="goal"><div class="r"><b>발행 · 자체 제작</b><div class="sp"></div>0 / 5</div><div class="bar"><span style="width:0"></span></div></div>
+          </div>
+          <div class="card">
+            <div class="hd"><h3>비어 있는 값</h3><span class="chip warn">3</span></div>
+            <div class="todo">
+              <div class="row"><i class="ti ti-receipt lead"></i><div><b>집행 비용 5명 미입력</b><span class="d">입력해야 CPV·CPM이 계산됩니다</span></div><div class="sp"></div><button class="btn sm">정산 입력</button></div>
+              <div class="row"><i class="ti ti-shopping-cart lead"></i><div><b>매출 원천 미연결</b><span class="d">주문 데이터가 없어 매출은 표시하지 않습니다</span></div><div class="sp"></div><button class="btn sm">연결 안내</button></div>
+              <div class="row"><i class="ti ti-video-off lead"></i><div><b>업로드 미등록 5명</b><span class="d">확정됐지만 콘텐츠 URL이 없습니다</span></div><div class="sp"></div><button class="btn sm">업로드 추적</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>바뀐 것</b><ul>
+    <li>리포트도 다른 화면과 같은 상단을 씁니다. 화면 안의 별도 캠페인 선택을 없앴습니다.</li>
+    <li>같은 무게의 버튼 6개를 주 버튼 1개 + 보조 2개로 줄였습니다. 대량 양식·대량 업로드·검토 완료는 "더보기" 안으로 갑니다.</li>
+    <li>"연결 필요 / 계산 대기 / 수집 필요"를 큰 숫자 자리에 쓰지 않습니다. 값이 없으면 작게 표시하고, 무엇을 하면 채워지는지 "비어 있는 값"에 모읍니다.</li>
+    <li>인플루언서와 자체 제작을 나란히 두되 합산하지 않고, 각 수치의 원천을 카드 아래에 적습니다.</li>
+  </ul></div>
+</section>
+
+</div>
+</body>
+</html>
