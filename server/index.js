@@ -65,6 +65,8 @@ import {
   aggregateOperationalMetrics,
   AUTOMATED_METRIC_DEFINITIONS,
   normalizeOperationJobName,
+  selectPostsForRefresh,
+  mapWithConcurrency,
 } from './operationsJobs.js'
 import { getYouTubeRetentionCutoff, sanitizeStaleYouTubeApiData } from './youtubeRetention.js'
 import {
@@ -87,6 +89,8 @@ loadEnv({ path: '.env.local', override: false })
 
 const app = express()
 const port = Number(process.env.PORT || 8787)
+const TRACKING_REFRESH_CONCURRENCY = 5
+const TRACKING_REFRESH_REQUEST_LIMIT = 50
 const DISCOVERY_RESULT_LIMIT = 1000
 const REFERENCE_RESULT_LIMIT = 500
 const PROFILE_SNAPSHOT_ENRICH_LIMIT = 80
@@ -1299,7 +1303,7 @@ async function runTrackingRefreshOperation() {
     })
   })
   const limit = Math.max(1, Math.min(500, Number(process.env.AUTOMATION_TRACKING_LIMIT || 100)))
-  const sourcePosts = [...uniquePosts.values()].slice(0, limit)
+  const sourcePosts = selectPostsForRefresh([...uniquePosts.values()], limit)
   if (!sourcePosts.length) return { refreshedPosts: 0, updatedSnapshots: 0, reason: 'no_tracked_posts' }
 
   const refreshedPosts = await refreshTrackedPosts(sourcePosts)
@@ -2230,6 +2234,7 @@ app.post('/tracking/refresh', async (request, response, next) => {
   const endpoint = '/tracking/refresh'
   const posts = Array.isArray(request.body?.posts) ? request.body.posts : []
   try {
+    if (posts.length > TRACKING_REFRESH_REQUEST_LIMIT) throw httpError(400, `A refresh request can contain up to ${TRACKING_REFRESH_REQUEST_LIMIT} posts.`)
     const refreshed = await refreshTrackedPosts(posts)
     await safeLogExternalCollectionEvent({
       rawSourceId: 'RAW-EXT-CONT-001',
@@ -4070,9 +4075,8 @@ function getProfileDiscoveryPlatforms(platform) {
 }
 
 async function refreshTrackedPosts(posts) {
-  const safePosts = posts.slice(0, 50)
-  return Promise.all(
-    safePosts.map(async (post) => {
+  const attemptedAt = new Date().toISOString()
+  const results = await mapWithConcurrency(posts, TRACKING_REFRESH_CONCURRENCY, async (post) => {
       try {
         const platform = String(post.platform || '').toLowerCase()
         if (platform.includes('youtube')) {
@@ -4098,8 +4102,8 @@ async function refreshTrackedPosts(posts) {
           lastRefreshAttemptAt: new Date().toISOString(),
         }
       }
-    }),
-  )
+  })
+  return results.map((post) => ({ ...post, lastRefreshAttemptAt: attemptedAt }))
 }
 
 async function fetchYouTubeVideoMetrics(post) {

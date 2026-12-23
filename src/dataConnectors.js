@@ -633,13 +633,14 @@ export async function searchGoogleProfileDiscovery({ apiKey, cx, query, platform
 export async function refreshContentMetrics(posts) {
   if (!CREATOROPS_API_BASE_URL) return null
 
-  return callCreatorOpsApi('/tracking/refresh', {
-    posts: (posts || []).map((post) => ({
-      id: post.id,
-      platform: post.platform,
-      url: post.url,
-    })),
-  })
+  // The API accepts up to 50 posts per request; larger sets are sent in consecutive requests.
+  const requested = (posts || []).map((post) => ({ id: post.id, platform: post.platform, url: post.url }))
+  const refreshed = []
+  for (let start = 0; start < Math.max(requested.length, 1); start += 50) {
+    const result = await callCreatorOpsApi('/tracking/refresh', { posts: requested.slice(start, start + 50) })
+    refreshed.push(...(result?.posts || []))
+  }
+  return { posts: refreshed }
 }
 
 export async function fetchPublicProfileSnapshot(url) {

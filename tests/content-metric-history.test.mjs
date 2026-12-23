@@ -1,3 +1,4 @@
+import { mapWithConcurrency } from '../server/operationsJobs.js'
 import vm from 'node:vm'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -75,7 +76,7 @@ test('NUM-8: a two-second server clock skew remains observable but far future is
 test('NUM-8: server refresh results keep business status on success and failure', async () => {
   const source = readFileSync(new URL('../server/index.js', import.meta.url), 'utf8')
   for (const status of ['refreshed', 'manual_required', 'refresh_failed']) {
-    const context = vm.createContext({ recordContentMetrics, isPublicSnapshotEnabled: () => false, fetchYouTubeVideoMetrics: async () => {
+    const context = vm.createContext({ recordContentMetrics, mapWithConcurrency, TRACKING_REFRESH_CONCURRENCY: 5, isPublicSnapshotEnabled: () => false, fetchYouTubeVideoMetrics: async () => {
       if (status === 'refresh_failed') throw new Error('test failure')
       return { status, checkedAt: new Date().toISOString(), views: 500, title: '' }
     } })
