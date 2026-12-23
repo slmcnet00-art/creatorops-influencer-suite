@@ -1,3 +1,6 @@
+import { collectBravePages, uniqueSocialReferences, enrichPublicSocialReferences } from './socialReferenceSearch.js'
+import { fetchPublicVideoMetadata } from './referenceVideoMedia.js'
+import { referenceKey } from '../shared/referenceCollection.js'
 import { registerDocumentReferenceRoutes } from './documentReferences.js'
 import { createReferenceLibrary, supabaseReferenceLibraryStore } from './referenceLibrary.js'
 import { createUnifiedContent } from './unifiedContent.js'
@@ -2948,6 +2951,7 @@ async function searchContentReferences({ query, country, platform, sort, maxResu
     }
 
     if (!process.env.BRAVE_SEARCH_API_KEY) {
+      if (strict && !(targetPlatform === 'TikTok' && isTikTokCommercialContentConfigured())) throw httpError(503, `${targetPlatform} 검색 공급원 연결이 필요합니다.`)
       continue
     }
 
@@ -2980,7 +2984,9 @@ async function searchContentReferences({ query, country, platform, sort, maxResu
     relevant: relevant.length,
     final: finalResults.length,
   })
-  return sortContentReferences(finalResults, sort).slice(0, maxResults)
+  const sorted = sortContentReferences(finalResults, sort)
+  if (strict) sorted.sort((a,b) => Number(Boolean(b.countryBasis && b.duration && b.collectedAt)) - Number(Boolean(a.countryBasis && a.duration && a.collectedAt)))
+  return sorted.slice(0, maxResults)
 }
 
 function debugReferenceSearch(label, payload) {
@@ -3406,80 +3412,20 @@ async function searchWebContentReferences({ query, country, platform, maxResults
   const key = requireEnv('BRAVE_SEARCH_API_KEY')
   const siteQuery = getReferenceSiteQuery(platform)
   const regionCode = normalizeRegionCode(country)
-  const items = []
   const rawResultLimit = Math.max(maxResults * 10, 80)
-
-  for (const referenceQuery of buildReferenceSearchQueries(siteQuery, query, platform)) {
-    for (let page = 0; page < Math.ceil(maxResults / 20) && items.length < rawResultLimit; page += 1) {
-      const params = new URLSearchParams({
-        q: referenceQuery,
-        count: '20',
-        safesearch: 'moderate',
-        offset: String(page * 20),
+  const items = await collectBravePages({
+    queries: buildReferenceSearchQueries(siteQuery, query, platform), maxResults, rawResultLimit,
+    requestPage: async (referenceQuery, page) => {
+      const params = new URLSearchParams({q:referenceQuery, count:'20', safesearch:'moderate', offset:String(page)})
+      if (regionCode) params.set('country',regionCode)
+      return fetchJson(`https://api.search.brave.com/res/v1/web/search?${params}`, {
+        signal:AbortSignal.timeout(12000), headers:{Accept:'application/json','X-Subscription-Token':key},
       })
-      if (regionCode) params.set('country', regionCode)
-
-      const payload = await fetchJson(`https://api.search.brave.com/res/v1/web/search?${params}`, {
-        headers: {
-          Accept: 'application/json',
-          'X-Subscription-Token': key,
-        },
-      }).catch((error) => {
-        if ([400, 422].includes(error.status)) return { web: { results: [] } }
-        throw error
-      })
-      const pageItems = payload.web?.results || []
-      debugReferenceSearch('brave-page', {
-        platform,
-        referenceQuery,
-        page,
-        count: pageItems.length,
-        sample: pageItems.slice(0, 3).map((item) => item.url || item.link || ''),
-      })
-      items.push(...pageItems)
-      if (pageItems.length < 20) break
-    }
-  }
-
-  const normalized = items
-    .map((item) => normalizeWebReferenceSearchItem(item, platform, regionCode || country || 'GLOBAL', query))
-    .filter(Boolean)
-    .filter((item, index, list) => list.findIndex((candidate) => candidate.url === item.url) === index)
-    .slice(0, Math.max(maxResults * 2, maxResults))
-  debugReferenceSearch('normalized', {
-    platform,
-    rawItems: items.length,
-    normalized: normalized.length,
-    sample: normalized.slice(0, 5).map((item) => item.url),
+    },
   })
-
+  const normalized = uniqueSocialReferences(items.map(item => normalizeWebReferenceSearchItem(item, platform, regionCode || country || 'GLOBAL', query)).filter(Boolean)).slice(0, Math.max(maxResults * 2, maxResults))
   if (!isPublicSnapshotEnabled()) return normalized
-
-  const maxSnapshotEnrichment = maxResults > 40 ? 40 : maxResults
-  const enrichedHead = await Promise.all(normalized.slice(0, maxSnapshotEnrichment).map(async (item) => {
-    const snapshot = await fetchPublicProfileSnapshot(item.url).catch(() => null)
-    if (!snapshot || (platform === 'Instagram' && isInstagramLoginTitle(snapshot.title))) {
-      return item
-    }
-
-    const metrics = snapshot.metrics || {}
-    return {
-      ...item,
-      title: item.title || snapshot.title,
-      fetchedAt: snapshot.fetchedAt || '',
-      thumbnailUrl: selectReferenceThumbnail(item.thumbnailUrl, snapshot.image),
-      views: metrics.views ?? item.views,
-      accountFollowers: metrics.followers ?? item.accountFollowers,
-      likes: metrics.likes ?? item.likes,
-      comments: metrics.comments ?? item.comments,
-      shares: metrics.shares ?? item.shares,
-      analysis: snapshot.description || item.analysis,
-      source: `${item.source} + ${snapshot.source}`,
-      confidence: Math.max(item.confidence, snapshot.confidence || 0),
-    }
-  }))
-
-  return [...enrichedHead, ...normalized.slice(maxSnapshotEnrichment)]
+  return enrichPublicSocialReferences(normalized, (url, signal) => fetchPublicVideoMetadata(url, {signal}))
 }
 
 function buildReferenceSearchQueries(siteQuery, query, platform) {
@@ -3624,14 +3570,14 @@ function isSupportedReferenceContentUrl(value, platform) {
     const hostname = url.hostname.replace(/^www\./, '').toLowerCase()
     const segments = url.pathname.split('/').filter(Boolean)
     if (platform === 'TikTok') {
-      return hostname.includes('tiktok.com') &&
+      return url.protocol === 'https:' && !url.username && !url.password && !url.port && hostname === 'tiktok.com' &&
         segments[0]?.startsWith('@') &&
-        segments[1] === 'video' &&
+        segments[1] === 'video' && segments.length === 3 &&
         /^[0-9]{8,}$/.test(segments[2] || '')
     }
     if (platform === 'Instagram') {
-      return hostname.includes('instagram.com') &&
-        ['reel', 'p'].includes(segments[0]) &&
+      return url.protocol === 'https:' && !url.username && !url.password && !url.port && ['instagram.com','m.instagram.com'].includes(hostname) &&
+        ['reel', 'reels', 'p'].includes(segments[0]) && segments.length === 2 &&
         /^[A-Za-z0-9_-]{5,}$/.test(segments[1] || '')
     }
   } catch {
@@ -3784,13 +3730,14 @@ function isGenericReferenceTitle(title, platform) {
 }
 
 function dedupeContentReferences(results) {
-  const seen = new Set()
-  return results.filter((item) => {
-    const key = String(item.url || item.id || '').toLowerCase()
-    if (!key || seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
+  const unique = new Map()
+  for (const item of results) {
+    const key = referenceKey(item.url) || String(item.url || item.id || '')
+    if (!key) continue
+    const prior = unique.get(key)
+    if (!prior || (!prior.collectedAt && item.collectedAt && item.duration != null)) unique.set(key,item)
+  }
+  return [...unique.values()]
 }
 
 function sortContentReferences(results, sort) {
