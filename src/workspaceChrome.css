@@ -80,3 +80,17 @@
 .oi-reply textarea{width:100%;resize:vertical}
 .oi-thread>.iw-context{padding:12px 16px;border-top:1px solid var(--wc-line);margin:0}
 @media(max-width:800px){.oi-grid{grid-template-columns:1fr}.oi-list{border-right:0;border-bottom:1px solid var(--wc-line);max-height:280px}}
+.op{display:grid;gap:12px}
+.op .oi-toolbar h3{font-size:14px;margin:0}
+.op td small{display:block;color:var(--wc-ink-3)}
+.op-editor-row>td{background:#FAFBFD}
+.op-editor{display:grid;gap:12px;max-width:760px;padding:6px 0}
+.op-editor label{display:grid;gap:5px;font-size:12px;font-weight:600;color:var(--wc-ink-2)}
+.op-editor label small{font-weight:400;color:var(--wc-ink-3)}
+.op-editor input,.op-editor textarea{width:100%}
+.op-guardian{display:grid;gap:8px;justify-items:start;margin-top:4px}
+.op-guardian ul{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.op-guardian li{padding:8px 12px;border-radius:8px;background:var(--wc-warn-soft);color:var(--wc-ink)}
+.op-guardian li small{display:block;color:var(--wc-ink-2)}
+.op-check .op-editor{padding:16px 18px}
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

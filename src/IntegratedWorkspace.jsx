@@ -3,6 +3,7 @@ import { contentflowClickHandler } from './contentflowOpen.js'
 import { campaignProgress, creatorOutreachState, validContactEmail } from '../shared/campaignProgress.js'
 import { SectionTabs } from './WorkspaceChrome.jsx'
 import { OwnedAccounts, OwnedAutomations, OwnedInbox } from './OwnedInbox.jsx'
+import { OwnedPosts, OwnedReview } from './OwnedPosts.jsx'
 import { ArrowRight, Film, Users, Link2, ExternalLink, BookOpen, Check, TriangleAlert } from 'lucide-react'
 import { getAuthenticatedApiHeaders } from './backendSync.js'
 import { selectedShortformPlan, guidePlanStatus, strategyPlanStatus } from '../shared/shortformGuideLink.js'
@@ -133,17 +134,19 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
     {view === 'owned' && <>
       <SectionTabs label="자체 제작 화면" active={boardView} onSelect={setBoardView} tabs={[
         { id: 'board', label: '제작 보드', count: loading ? null : rowCount },
+        { id: 'review', label: '검수', disabled: !remote?.connected },
         { id: 'posts', label: '예약·발행' },
         { id: 'comment', label: '댓글', disabled: !remote?.connected },
         { id: 'dm', label: 'DM', disabled: !remote?.connected },
         { id: 'flows', label: '자동 응답', disabled: !remote?.connected },
         { id: 'accounts', label: '채널 계정', disabled: !remote?.connected },
-        { id: 'review', label: '검수', href: contentflowLink('/guardian/'), title: 'ContentFlow에서 열립니다' },
       ]}/>
       {remote?.connected && ['comment','dm'].includes(boardView) && <OwnedInbox key={boardView} brandId={brand.id} channel={boardView} canWrite={canWrite} request={request}/>}
+      {remote?.connected && boardView === 'review' && <OwnedReview brandId={brand.id} canWrite={canWrite} request={request}/>}
+      {remote?.connected && boardView === 'posts' && <OwnedPosts brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'flows' && <OwnedAutomations brandId={brand.id} request={request}/>}
       {remote?.connected && boardView === 'accounts' && <OwnedAccounts brandId={brand.id} request={request}/>}
-      {['board','posts'].includes(boardView) && <>
+      {(boardView === 'board' || (boardView === 'posts' && !remote?.connected)) && <>
       <div className="iw-section-heading"><div><h2>{campaign ? campaign.name : '연결 브랜드 전체'} · 제작 현황</h2><p>현재 불러온 기획·제작물·발행 기록입니다. 같은 콘텐츠의 단계별 기록은 각각 표시됩니다.</p></div><div className="iw-actions">{button('새 기획', () => changeView('plan'))}{remote?.connected && <NativeLink path="/studio/batch/">여러 건 한 번에 만들기</NativeLink>}{button(loading ? '확인 중…' : '새로고침', refreshData, false, loading)}{canWrite && campaign && chosen && button('선택 기획 전달', send, true, !remote?.connected)}</div></div>
       {performance}
       <div className="iw-board-toolbar"><span>{loading ? '데이터 확인 중' : `조회 범위 · ${rowCount}건`}</span></div>
@@ -159,7 +162,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
     {view === 'references' && <><div className="iw-section-heading"><div><h2>캠페인과 연결된 원본 자료</h2><p>저장 자료를 확인하고 영상 형식과 내용을 선택합니다.</p></div><div className="iw-actions"><NativeLink path="/studio/references/">레퍼런스 랩·위닝 소재</NativeLink>{button('검색·라이브러리 열기', onReferences, true)}</div></div><div className="iw-reference-grid">{references.map((r,i) => <article key={r.from+':'+r.id+':'+i}><BookOpen size={19}/><span className="iw-context">{r.from} · {r.platform || r.contentType || '원본 자료'}</span><h3>{r.title || '저장 레퍼런스'}</h3><a href={r.url} target="_blank" rel="noreferrer">원본 열기<ExternalLink size={13}/></a>{canWrite && campaign && !['article','image','carousel'].includes(r.contentType) && <div className="iw-actions">{button('A 형식', () => onReference(r,'A'))}{button('B 내용', () => onReference(r,'B'))}</div>}</article>)}</div>{documentCollector}</>}
 
     {view === 'brand' && <form className="iw-brand-form" onSubmit={e => { e.preventDefault(); onSaveBrand(brief); setNotice('브랜드 정보를 저장했습니다.'); }}><p>브랜드 공통 정보입니다. 기존 학습자료는 유지됩니다.</p>{[['product','제품·서비스'],['persona','핵심 타깃'],['keywords','핵심 키워드'],['differentiator','확인된 차별점·근거'],['exclusions','금지·제외 표현'],['cta','기본 CTA']].map(([key,label]) => <label key={key}>{label}<textarea aria-label={label} value={brief[key] || ''} onChange={e => setBrief({ ...brief, [key]: e.target.value })} maxLength={5000} rows={3}/></label>)}<button className="iw-button iw-primary" disabled={!canWrite}>브랜드 정보 저장</button></form>}
-    {view === 'connection' && <section className="iw-connect-panel"><h2>자체 제작에 사용할 브랜드</h2><p>현재 CreatorOps 브랜드: <strong>{brand.name}</strong></p><p>{remote?.connected ? `연결된 ContentFlow 브랜드: ${remote.brandName} · 만료 ${remote.expiresAt || '확인 필요'}` : '연결된 ContentFlow 브랜드가 없습니다.'}</p><p>연결은 브랜드 단위입니다. 한 번 연결하면 이 브랜드를 담당하는 팀원 모두가 같은 제작 브랜드를 보며, 연결과 교체는 Owner·Admin·Manager만 할 수 있습니다.</p><NativeLink path="/unified/">ContentFlow 로그인·연결 코드 발급</NativeLink>{canWrite && <form onSubmit={e => { e.preventDefault(); run(async () => { const data = await request('connections', { brandId: brand.id, code: code.trim() }); setCode(''); setNotice(data.brandName+' 브랜드를 연결했습니다.'); refreshData() }) }}><label>브랜드 연결 코드<input type="password" value={code} onChange={e => setCode(e.target.value)} autoComplete="off" maxLength={110}/></label><button className="iw-button iw-primary" disabled={busy || !code.trim()}>현재 브랜드에 연결</button></form>}<p>연결만으로 유료 생성·발행은 실행되지 않습니다. 댓글 답글·DM 답장은 ContentFlow에서 연결 코드를 만들 때 "보내기 허용"을 켠 경우에만 이 화면에서 보낼 수 있습니다.</p><details><summary>브랜드·계정 관리</summary><NativeLink path="/brands/">ContentFlow 브랜드 관리</NativeLink><NativeLink path="/accounts/">연동 계정 관리</NativeLink></details></section>}
+    {view === 'connection' && <section className="iw-connect-panel"><h2>자체 제작에 사용할 브랜드</h2><p>현재 CreatorOps 브랜드: <strong>{brand.name}</strong></p><p>{remote?.connected ? `연결된 ContentFlow 브랜드: ${remote.brandName} · 만료 ${remote.expiresAt || '확인 필요'}` : '연결된 ContentFlow 브랜드가 없습니다.'}</p><p>연결은 브랜드 단위입니다. 한 번 연결하면 이 브랜드를 담당하는 팀원 모두가 같은 제작 브랜드를 보며, 연결과 교체는 Owner·Admin·Manager만 할 수 있습니다.</p><NativeLink path="/unified/">ContentFlow 로그인·연결 코드 발급</NativeLink>{canWrite && <form onSubmit={e => { e.preventDefault(); run(async () => { const data = await request('connections', { brandId: brand.id, code: code.trim() }); setCode(''); setNotice(data.brandName+' 브랜드를 연결했습니다.'); refreshData() }) }}><label>브랜드 연결 코드<input type="password" value={code} onChange={e => setCode(e.target.value)} autoComplete="off" maxLength={110}/></label><button className="iw-button iw-primary" disabled={busy || !code.trim()}>현재 브랜드에 연결</button></form>}<p>연결만으로 유료 생성·즉시 발행은 실행되지 않습니다. 예약 콘텐츠 수정과 로그인 없이 열기도 ContentFlow에서 연결 코드를 만들 때 각각 허용해야 동작합니다. 댓글 답글·DM 답장은 ContentFlow에서 연결 코드를 만들 때 "보내기 허용"을 켠 경우에만 이 화면에서 보낼 수 있습니다.</p><details><summary>브랜드·계정 관리</summary><NativeLink path="/brands/">ContentFlow 브랜드 관리</NativeLink><NativeLink path="/accounts/">연동 계정 관리</NativeLink></details></section>}
     {campaign && view === 'brand' && onExecutionMode && <label className="iw-mode-setting">캠페인 실행 방식<select value={campaign.executionMode || 'influencer'} disabled={!canWrite} onChange={e => onExecutionMode(e.target.value)}><option value="influencer">인플루언서 협업</option><option value="owned">자체 제작</option><option value="hybrid">협업 + 자체 제작</option></select></label>}
   </section>
 }

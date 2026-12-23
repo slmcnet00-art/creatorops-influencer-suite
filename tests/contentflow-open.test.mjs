@@ -29,3 +29,36 @@ test('로그인 없이 열기: 작성 권한 팀원에게만 1회용 입장 주�
     assert.equal((await open('/guardian/')).status, 403)
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('예약 콘텐츠: 조회는 열람 권한, 변경은 작성 권한이 필요하고 제작 서버의 거절 사유를 그대로 전한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString('base64') }, code = 'cfu_' + 'f'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { posts: [], editEnabled: true } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = (path, body) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  const change = { postId: 3, title: 't', caption: 'c', hashtags: '#h', scheduledAt: '2027-01-05T09:30' }
+  try {
+    assert.equal((await fetch(base + '/unified/posts?brandId=7')).status, 200)
+    assert.equal(calls[0].url, CONTENTFLOW_ORIGIN + '/unified/bridge/posts?status=open')
+    assert.equal((await fetch(base + '/unified/posts?brandId=7&status=x')).status, 422)
+    assert.equal((await post('/unified/guardian/check', { caption: '문구' })).status, 200)
+    assert.deepEqual(JSON.parse(calls[1].options.body), { title: '', caption: '문구', hashtags: '', platforms: [] })
+    assert.equal((await post('/unified/posts/update', change)).status, 403)
+    role = 'Marketer'
+    assert.equal((await post('/unified/posts/update', { ...change, scheduledAt: '' })).status, 422)
+    assert.equal((await post('/unified/posts/update', { ...change, scheduledAt: '2027-01-05 09:30' })).status, 422)
+    assert.equal((await post('/unified/posts/update', { ...change, caption: 'x'.repeat(5001) })).status, 422)
+    assert.equal(calls.length, 2)
+    assert.equal((await post('/unified/posts/update', change)).status, 200)
+    assert.equal(calls[2].url, CONTENTFLOW_ORIGIN + '/unified/bridge/posts/3/update')
+    reply = { status: 422, body: { detail: '예약 시간은 현재 이후로 정해주세요.' } }
+    const refused = await post('/unified/posts/update', change)
+    assert.equal(refused.status, 422); assert.equal((await refused.json()).message, '예약 시간은 현재 이후로 정해주세요.')
+    reply = { status: 409, body: { detail: '발행 중이거나 이미 발행된 콘텐츠는 바꿀 수 없습니다.' } }
+    assert.match((await (await post('/unified/posts/update', change)).json()).message, /이미 발행된/)
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

@@ -43,10 +43,11 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     // the code to the member who connected it, so calls keep presenting that member's scope.
     return { id: data[0].id, connectedBy: data[0].metadata.actorId || req.workspaceUser.id, ...unseal(data[0].metadata.encryptedConnection, env) }
   }
-  async function remote(req, brandId, connection, path, body, notFound) {
+  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/)/.test(path)) {
     const { code, connectedBy = req.workspaceUser.id } = connection
     const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
+    if (!response.ok && detail && [409, 422].includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
     if (!response.ok) { await response.body?.cancel(); throw fail([401, 403, 409, 422].includes(response.status) ? response.status : 502, response.status === 409 ? '기존 전달 버전과 내용이 다릅니다. 새 기획으로 저장한 뒤 전달해주세요.' : 'ContentFlow 연결·브랜드 권한을 확인해주세요. 기존 데이터는 변경하지 않았습니다.') }
     return response.json()
   }
@@ -140,6 +141,28 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const data = await remote(req, brandId, connection, 'session-ticket', { path })
     if (typeof data?.url !== 'string' || !/^\/unified\/enter\?ticket=cft_[A-Za-z0-9_-]{20,100}$/.test(data.url)) throw fail(502, '제작 서버 응답을 확인하지 못했습니다.')
     res.json({ data: { url: CONTENTFLOW_ORIGIN + data.url } })
+  }))
+  // Scheduled posts of the brand's own channels and the pre-publish text check.
+  const text = (value, limit) => { if (value !== undefined && (typeof value !== 'string' || value.length > limit)) throw fail(422, '입력 길이와 형식을 확인해주세요.'); return value || '' }
+  app.get('/unified/posts', route(async (req, res) => {
+    const { brandId, status = 'open' } = req.query
+    if (!['open', 'pending', 'failed', 'done', 'all'].includes(status)) throw fail(422, '조회 조건을 확인해주세요.')
+    const connection = await connected(req, brandId, false)
+    res.json({ data: await remote(req, brandId, connection, 'posts?status=' + status) })
+  }))
+  app.post('/unified/guardian/check', route(async (req, res) => {
+    const { brandId, title, caption, hashtags, platforms = [] } = req.body || {}
+    if (!Array.isArray(platforms) || platforms.length > 10 || platforms.some(item => typeof item !== 'string' || item.length > 30)) throw fail(422, '플랫폼을 확인해주세요.')
+    const body = { title: text(title, 300), caption: text(caption, 5000), hashtags: text(hashtags, 2000), platforms }
+    const connection = await connected(req, brandId, false)
+    res.json({ data: await remote(req, brandId, connection, 'guardian/check', body) })
+  }))
+  app.post('/unified/posts/update', route(async (req, res) => {
+    const { brandId, postId, title, caption, hashtags, scheduledAt } = req.body || {}
+    if (typeof scheduledAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(scheduledAt)) throw fail(422, '예약 시간을 정해주세요.')
+    const body = { title: text(title, 300), caption: text(caption, 5000), hashtags: text(hashtags, 2000), scheduledAt }
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `posts/${threadId(postId)}/update`, body, '예약 콘텐츠를 찾을 수 없습니다. 목록을 새로고침해주세요.') })
   }))
   app.get('/unified/flows', route(async (req, res) => {
     const connection = await connected(req, req.query.brandId, false)
