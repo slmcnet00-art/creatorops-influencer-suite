@@ -57,3 +57,43 @@ test('같은 콘텐츠를 다시 올리면 최신 값 1건만 남는다', () => 
   // The same URL under a different campaign is a different record.
   assert.equal(dedupeExternalReportRows([{ ...week1, campaignId: 1 }, { ...week1, campaignId: 2 }], accessors).length, 2)
 })
+
+test('NUM-3: 캠페인 A에 올린 행은 캠페인 B 리포트에 들어가지 않는다', async () => {
+  const { reportRowsForBrand, reportRowsForCampaign, stampReportScope } = await import('../src/externalReportParsing.js')
+  const a = stampReportScope([{ id: 1, payload: { views: 100 } }, { id: 2, payload: { views: 50 } }], { brandId: 'b1', campaignId: 10 })
+  const b = stampReportScope([{ id: 3, payload: { views: 7 } }], { brandId: 'b2', campaignId: 20 })
+  const unowned = [{ id: 4, payload: { views: 9999 } }]
+  const all = [...a, ...b, ...unowned]
+  assert.deepEqual(reportRowsForCampaign(all, 10).map(row => row.id), [1, 2])
+  assert.deepEqual(reportRowsForCampaign(all, '20').map(row => row.id), [3])
+  assert.deepEqual(reportRowsForCampaign(all, 30), [])
+  assert.deepEqual(reportRowsForCampaign(all, undefined), [])
+  assert.deepEqual(reportRowsForBrand(all, 'b1').map(row => row.id), [1, 2])
+  // Uploading with no campaign open keeps the brand but joins no campaign report.
+  const brandOnly = stampReportScope([{ id: 5 }], { brandId: 'b1' })
+  assert.equal(brandOnly[0].campaignId, null)
+  assert.deepEqual(reportRowsForCampaign(brandOnly, null), [])
+  // A row already stamped keeps its owner.
+  assert.equal(stampReportScope(a, { brandId: 'x', campaignId: 99 })[0].campaignId, 10)
+})
+
+test('NUM-3: 업로드 행은 브랜드 범위로 저장되고, 소유 표시 없는 행은 모든 브랜드에 퍼지지 않는다', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { BRAND_SCOPED_ARRAY_KEYS, OWNER_REQUIRED_KEYS } = await import('../shared/brandWorkspaceSnapshots.js')
+  assert.ok(BRAND_SCOPED_ARRAY_KEYS.includes('externalReportRows'))
+  assert.ok(OWNER_REQUIRED_KEYS.has('externalReportRows'))
+  const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
+  assert.match(source, /reportRowsForCampaign\(externalReportRows, selectedCampaign\?\.id\)/)
+  assert.equal((source.match(/stampReportScope\(/g) || []).length, 3)
+  assert.match(source, /!OWNER_REQUIRED_KEYS\.has\(key\) \|\| hasOwner\(item\)/)
+})
+
+test('NUM-6: 대량 업로드 구간에 깨진 한글 문구가 남아 있지 않다', async () => {
+  const { readFileSync } = await import('node:fs')
+  const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
+  const region = source.slice(source.indexOf('const handleTrackingBulkUpload ='), source.indexOf('const downloadCreatorGroupBulkTemplate ='))
+    + source.slice(source.indexOf('const handleCreatorGroupBulkUpload ='), source.indexOf('const handleCreatorGroupBulkUpload =') + 12000)
+  assert.ok(region.length > 5000)
+  assert.ok(!/'[^'\n]*\?\?\?[^'\n]*'/.test(region))
+  assert.ok(!/'\?\? /.test(region))
+})

@@ -17,7 +17,12 @@ export const BRAND_SCOPED_ARRAY_KEYS = [
   'creatorOperations',
   'contentTemplates',
   'operationalAlerts',
+  'externalReportRows',
 ]
+
+// Rows in these lists are shared only with the brand recorded on them; a row with no owner is not
+// handed to every brand.
+export const OWNER_REQUIRED_KEYS = new Set(['externalReportRows'])
 
 function recordIdentity(item, index) {
   if (item == null || typeof item !== 'object') return `${typeof item}:${String(item)}`

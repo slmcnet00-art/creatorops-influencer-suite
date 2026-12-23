@@ -4,7 +4,7 @@ import { removeCampaignRecords, removePoolOutreach, tsvCell } from './workspaceC
 import { derivedSyncWarning, saveFailureStatus } from './saveStatus.js'
 import { keepConfirmedTerms, OPERATOR_CONFIRMED_SOURCE, outreachIsSent, planOutreachRebuild } from './outreachRebuild.js'
 import { applyRefreshResults, kstDayKey } from './trackingSchedule.js'
-import { dedupeExternalReportRows as dedupeExternalRows, getPayloadValue, parseMetricNumber, parseRatePercent, rateColumnIsFraction } from './externalReportParsing.js'
+import { dedupeExternalReportRows as dedupeExternalRows, reportRowsForBrand, reportRowsForCampaign, stampReportScope, getPayloadValue, parseMetricNumber, parseRatePercent, rateColumnIsFraction } from './externalReportParsing.js'
 import { parseMoney } from '../shared/money.js'
 import { clearGmailAuth, gmailAuthForUser, readGmailAuth, writeGmailAuth } from './gmailAuthStore.js'
 import { briefContextHints } from './briefAutoSetup.js'
@@ -40,7 +40,7 @@ import CreatorAccountGroupBadge from './CreatorAccountGroupBadge.jsx'
 import { creatorAudience } from '../shared/creatorProfilePresentation.js'
 import { campaignContactMessage, contactProductLabel, CONTACT_TEMPLATE_PRESETS, contactPresetId, withContactPreset } from '../shared/campaignContact.js'
 import { creatorGroupBrandId, creatorGroupsForBrand, normalizeCreatorGroups } from '../shared/creatorGroups.js'
-import { BRAND_SCOPED_ARRAY_KEYS, mergeBrandWorkspaceSnapshots } from '../shared/brandWorkspaceSnapshots.js'
+import { BRAND_SCOPED_ARRAY_KEYS, OWNER_REQUIRED_KEYS, mergeBrandWorkspaceSnapshots } from '../shared/brandWorkspaceSnapshots.js'
 import { referencedBrandCreatorIds } from '../shared/brandCreatorReferences.js'
 import { canWriteBrandWorkspace } from './workspacePermissions.js'
 import { buildReportXlsx, campaignWorkbookSheets } from './reportWorkbook.js'
@@ -1992,8 +1992,9 @@ function buildBrandScopedWorkspace(workspace, brandId) {
     const campaignId = item.campaignId ?? item.campaign_id
     return campaignId == null || campaignIds.has(String(campaignId))
   }
+  const hasOwner = (item) => item && typeof item === 'object' && (item.brandId ?? item.brand_id ?? item.campaignId ?? item.campaign_id) != null
   const scoped = (key) =>
-    (workspace[key] ?? []).filter(belongsToBrand).map((item) =>
+    (workspace[key] ?? []).filter((item) => (!OWNER_REQUIRED_KEYS.has(key) || hasOwner(item)) && belongsToBrand(item)).map((item) =>
       item && typeof item === 'object' && item.brandId == null && item.brand_id == null ? { ...item, brandId } : item,
     )
   const creatorIds = referencedBrandCreatorIds({ brandId, creators: workspace.creators, campaigns,
@@ -9049,17 +9050,17 @@ function AppContent() {
   )
   const externalVideoReportRows = useMemo(
     () =>
-      dedupeExternalReportRows(externalReportRows.filter(isExternalVideoRawRow))
+      dedupeExternalReportRows(reportRowsForCampaign(externalReportRows, selectedCampaign?.id).filter(isExternalVideoRawRow))
         .map(normalizeExternalVideoRow)
         .filter((row) => row.url || row.views || row.title !== 'Untitled content'),
-    [externalReportRows],
+    [externalReportRows, selectedCampaign?.id],
   )
   const externalBrandInfluencerRows = useMemo(
     () =>
-      dedupeExternalReportRows(externalReportRows.filter(isExternalBrandInfluencerRawRow))
+      dedupeExternalReportRows(reportRowsForBrand(externalReportRows, activeBrand.id).filter(isExternalBrandInfluencerRawRow))
         .map(normalizeExternalBrandInfluencerRow)
         .filter((row) => row.creatorName || row.profileUrl || row.totalViews || row.followers),
-    [externalReportRows],
+    [externalReportRows, activeBrand.id],
   )
   const fallbackTrackedReportRows = useMemo(
     () =>
@@ -10334,7 +10335,7 @@ function AppContent() {
       const sheets = await readExternalReportWorkbook(file, profile)
       const rowCount = sheets.reduce((total, sheet) => total + sheet.rows.length, 0)
       const importedAt = new Date().toISOString()
-      const localRows = normalizeImportedExternalRows({ sheets, profile, fileName: file.name, importedAt })
+      const localRows = stampReportScope(normalizeImportedExternalRows({ sheets, profile, fileName: file.name, importedAt }), { brandId: activeBrand.id, campaignId: selectedCampaign?.id })
       updateWorkspace((current) => ({
         ...current,
         externalReportRows: dedupeExternalReportRows([...(current.externalReportRows ?? []), ...localRows]).slice(-12000),
@@ -10356,7 +10357,9 @@ function AppContent() {
 
       if (result.status === 'imported') {
         setDataRoomImportStatus(`${profile.sourceName} 적재 완료 · ${result.sheetCount}개 시트 / ${result.rowCount}행`)
-        showToast(`데이터룸에 ${result.rowCount}개 raw row를 적재했어요.`)
+        showToast(selectedCampaign
+          ? `데이터룸에 ${result.rowCount}개 raw row를 적재했어요. '${selectedCampaign.name}' 캠페인 리포트에만 반영됩니다.`
+          : `데이터룸에 ${result.rowCount}개 raw row를 적재했어요. 선택된 캠페인이 없어 캠페인 리포트에는 반영되지 않습니다.`)
       } else if (result.status === 'auth_required') {
         setDataRoomImportStatus('팀 공유 DB 로그인 후 외부 리포트를 적재할 수 있어요.')
         showToast(result.message)
@@ -10519,7 +10522,7 @@ function AppContent() {
         const nextCreators = [...(current.creators ?? [])]
         const nextTrackedPosts = [...(current.trackedPosts ?? [])]
         let nextUtmTrackingLogs = current.utmTrackingLogs ?? []
-        const nextExternalReportRows = dedupeExternalReportRows([...(current.externalReportRows ?? []), ...rawRows]).slice(-12000)
+        const nextExternalReportRows = dedupeExternalReportRows([...(current.externalReportRows ?? []), ...stampReportScope(rawRows, { brandId: activeBrand.id, campaignId: selectedCampaign?.id })]).slice(-12000)
         const seenUrls = new Set(nextTrackedPosts.map((post) => String(post.url || '').trim().toLowerCase()).filter(Boolean))
 
         payloads.forEach((payload, index) => {
@@ -10586,11 +10589,11 @@ function AppContent() {
               fakeRisk: 0,
               cpm: 0,
               price: 0,
-              audience: '??? ?? ???? ??',
+              audience: '대량등록 후보 · 검증 필요',
               city: '',
               lastPost: nowLabel(),
-              status: '?? ??',
-              topics: [activeBrand.category || '???', platform],
+              status: '신규 등록',
+              topics: [activeBrand.category || '미분류', platform],
               source: 'Content tracking bulk upload',
               sourceUrl: url,
               rawSourceId: BULK_TRACKING_RAW_SOURCE_ID,
@@ -10605,9 +10608,9 @@ function AppContent() {
             campaignId: targetCampaign.id,
             creatorId,
             platform,
-            title: String(getPayloadValue(payload, ['content_title', 'title', 'video title', '콘텐츠 제목', '제목']) || '???? ???').trim(),
+            title: String(getPayloadValue(payload, ['content_title', 'title', 'video title', '콘텐츠 제목', '제목']) || '대량등록 콘텐츠').trim(),
             url,
-            status: views || likes || comments || shares || saves ? '?? ???' : '?? ?? ??',
+            status: views || likes || comments || shares || saves ? '추적 중' : '자동 갱신 대기',
             publishedAt: String(getPayloadValue(payload, ['published_at', 'published', 'date', '업로드일', '게시일']) || nowLabel()).trim(),
             views,
             likes,
@@ -10617,7 +10620,7 @@ function AppContent() {
             conversions,
             rawSourceId: BULK_TRACKING_RAW_SOURCE_ID,
             rawRowId: rawRow?.id,
-            metricsSource: '???? ???',
+            metricsSource: '대량등록 업로드',
             lastChecked: nowLabel(),
           }
           nextTrackedPosts.unshift(nextPost)
@@ -10648,14 +10651,14 @@ function AppContent() {
             externalReportRows: nextExternalReportRows,
           },
           'tracking',
-          '??? ?? URL ' + importedCount + '? ?? ??',
+          '콘텐츠 추적 URL ' + importedCount + '건 대량 등록',
         )
       })
 
-      setDataRoomImportStatus('??? ?? ???? raw ' + rawRows.length + '? ?? ? ?? ?? ' + importedCount + '?')
-      showToast('??? ?? ' + importedCount + '?? ??????. ??/?? ' + skippedCount + '?? ????, ???? raw? ??????.')
+      setDataRoomImportStatus('콘텐츠 추적 대량등록 raw ' + rawRows.length + '건 저장 · 추적 등록 ' + importedCount + '건')
+      showToast('콘텐츠 추적 ' + importedCount + '건을 등록했습니다. 중복/누락 ' + skippedCount + '건은 제외했고, 데이터룸 raw에 저장했습니다.')
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '??? ?? ????? ??????.')
+      showToast(error instanceof Error ? error.message : '콘텐츠 추적 대량등록에 실패했습니다.')
     }
   }
 
@@ -10744,7 +10747,7 @@ function AppContent() {
 
       updateWorkspace((current) => {
         const nextCreators = [...(current.creators ?? [])]
-        const nextExternalReportRows = dedupeExternalReportRows([...(current.externalReportRows ?? []), ...rawRows]).slice(-12000)
+        const nextExternalReportRows = dedupeExternalReportRows([...(current.externalReportRows ?? []), ...stampReportScope(rawRows, { brandId: activeBrand.id, campaignId: selectedCampaign?.id })]).slice(-12000)
         const groupMap = new Map((current.creatorGroups ?? []).map((group) => [String(group.name || '').toLowerCase(), { ...group, creatorIds: [...(group.creatorIds ?? [])] }]))
 
         payloads.forEach((payload, index) => {
@@ -10762,7 +10765,7 @@ function AppContent() {
           const averageViews = parseMetricNumber(getPayloadValue(payload, ['average_views', 'average views', 'avg views', '평균 조회수']))
           const engagement = parseRatePercent(getPayloadValue(payload, ['engagement_rate', 'engagement', '참여율']), bulkRateIsFraction)
           const country = String(getPayloadValue(payload, ['country', '국가']) || activeBrand.country || 'KR').trim()
-          const category = String(getPayloadValue(payload, ['category', '카테고리']) || activeBrand.category || '???').trim()
+          const category = String(getPayloadValue(payload, ['category', '카테고리']) || activeBrand.category || '미분류').trim()
           const email = String(getPayloadValue(payload, ['email', 'contact_email', '이메일']) || '').trim()
 
           let creator = nextCreators.find((item) => {
@@ -10793,10 +10796,10 @@ function AppContent() {
               fakeRisk: 0,
               cpm: 0,
               price: 0,
-              audience: String(getPayloadValue(payload, ['memo', 'note', '메모', '비고']) || '???? ?? ??'),
+              audience: String(getPayloadValue(payload, ['memo', 'note', '메모', '비고']) || '대량등록 후보 · 검증 필요'),
               city: '',
               lastPost: nowLabel(),
-              status: '??? ??',
+              status: '신규 등록',
               topics: [category, platform],
               source: 'Creator group bulk upload',
               sourceUrl: profileUrl,
@@ -10809,9 +10812,9 @@ function AppContent() {
             importedCreators += 1
           }
 
-          const groupName = String(getPayloadValue(payload, ['group_name', 'group name', 'list name', '그룹명', '리스트명']) || activeBrand.name + ' ?? ??').trim()
+          const groupName = String(getPayloadValue(payload, ['group_name', 'group name', 'list name', '그룹명', '리스트명']) || activeBrand.name + ' 후보 그룹').trim()
           const groupKey = groupName.toLowerCase()
-          const groupType = String(getPayloadValue(payload, ['group_type', 'group type', 'type', '그룹 유형', '유형']) || '????').trim()
+          const groupType = String(getPayloadValue(payload, ['group_type', 'group type', 'type', '그룹 유형', '유형']) || '일반').trim()
           const currentGroup = groupMap.get(groupKey)
 
           if (currentGroup) {
@@ -10826,10 +10829,10 @@ function AppContent() {
               name: groupName,
               brandId: activeBrand.id,
               campaignId: selectedCampaign?.id,
-              description: String(getPayloadValue(payload, ['memo', 'note', 'description', '메모', '설명']) || '?????? ??? ?? ??'),
+              description: String(getPayloadValue(payload, ['memo', 'note', 'description', '메모', '설명']) || '대량등록으로 생성한 후보 그룹'),
               platform,
               type: groupType,
-              owner: currentAccount?.name || '?? ???',
+              owner: currentAccount?.name || '운영 담당자',
               creatorIds: [creator.id],
               rawSourceId: BULK_CREATOR_GROUP_RAW_SOURCE_ID,
               rawRowIds: [rawRow?.id].filter(Boolean),
@@ -10853,14 +10856,14 @@ function AppContent() {
             externalReportRows: nextExternalReportRows,
           },
           'group',
-          '?? ?? ???? ' + importedCreators + '? ??',
+          '후보 그룹 대량등록 ' + importedCreators + '명 반영',
         )
       })
 
-      setDataRoomImportStatus('?? ?? ???? raw ' + rawRows.length + '? ?? ? ?? ?? ' + importedCreators + '? ??')
-      showToast('?? ???? ???????. ?? ' + importedCreators + '?, ?? ?? ' + importedGroups + '?, ?? ' + skippedRows + '?. ???? raw? ??????.')
+      setDataRoomImportStatus('후보 그룹 대량등록 raw ' + rawRows.length + '건 저장 · 후보 등록 ' + importedCreators + '명 반영')
+      showToast('후보 그룹 대량등록을 완료했습니다. 후보 ' + importedCreators + '명, 신규 그룹 ' + importedGroups + '개, 제외 ' + skippedRows + '행. 데이터룸 raw에 저장했습니다.')
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '?? ?? ????? ??????.')
+      showToast(error instanceof Error ? error.message : '후보 그룹 대량등록에 실패했습니다.')
     }
   }
 

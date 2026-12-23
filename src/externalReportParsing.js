@@ -91,3 +91,15 @@ export function dedupeExternalReportRows(rows = [], { urlOf, creatorOf, titleOf 
   })
   return [...latest.values(), ...passthrough].sort((left, right) => left.index - right.index).map((entry) => entry.row)
 }
+
+// Every uploaded row records the brand and campaign that were open when it was uploaded, so one
+// campaign's file can never be counted in another campaign's report.
+export function stampReportScope(rows = [], { brandId, campaignId } = {}) {
+  return rows.map((row) => ({ ...row, brandId: row.brandId ?? brandId ?? null, campaignId: row.campaignId ?? campaignId ?? null }))
+}
+
+const sameId = (left, right) => left != null && right != null && String(left) === String(right)
+
+// Rows with no recorded owner belong to no report.
+export const reportRowsForCampaign = (rows = [], campaignId) => rows.filter((row) => sameId(row?.campaignId, campaignId))
+export const reportRowsForBrand = (rows = [], brandId) => rows.filter((row) => sameId(row?.brandId, brandId))
