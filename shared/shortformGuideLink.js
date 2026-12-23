@@ -13,13 +13,29 @@ export function shortformGuideConstraints(campaign = {}) {
 }
 export function guidePlanStatus(campaign, guide) {
   const selected = selectedShortformPlan(campaign)
+  if (!selected && guide?.guide && (guide.shortformPlanId || campaign.workflowStatus === 'references_changed')) return { state:'stale',label:'이전 기획의 가이드 · 새 기획 선택 후 재생성 필요' }
   if (!selected) return { state:'none',label:'숏폼 기획 미선택' }
   if (!guide?.guide) return { state:'pending',label:`적용 예정: ${selected.plan.title}` }
   return guide.shortformPlanId === selected.id ? { state:'linked',label:`적용 기획: ${selected.plan.title}` } : { state:'stale',label:'선택한 숏폼 기획이 변경됨 · 개별 가이드 재생성 필요' }
 }
+export function strategyPlanStatus(campaign = {}) {
+  if (!campaign.influencerStrategy) return {state:'none',label:'전략 생성 전'}
+  const currentId = selectedShortformPlan(campaign)?.id || campaign.shortformGuideConstraints?.planId || null
+  if (campaign.workflowStatus === 'references_changed' && (!campaign.strategyReferenceSelectionUpdatedAt || campaign.strategyReferenceSelectionUpdatedAt !== campaign.referenceSelectionUpdatedAt)) return {state:'stale',label:'레퍼런스 변경 · 전략 재검토 필요'}
+  if (!Object.hasOwn(campaign,'strategyShortformPlanId')) return {state:'unknown',label:'기존 전략 · 적용 기획 버전 미확인'}
+  if (campaign.strategyShortformPlanId !== currentId) return {state:'stale',label:'이전 기획의 전략 · 재생성 필요'}
+  return {state:'linked',label:currentId ? '현재 기획 적용 전략' : '캠페인 기본 전략'}
+}
+export function commonGuidePlanStatus(campaign = {}) {
+  return guidePlanStatus(campaign, {guide:campaign.generatedContentGuide,shortformPlanId:campaign.contentGuideShortformPlanId})
+}
+export function currentCampaignStrategy(campaign = {}) {
+  return strategyPlanStatus(campaign).state === 'stale' ? '' : String(campaign.influencerStrategy || '')
+}
 export function individualGuideBase(campaign, commonGuide = '') {
   const selected = selectedShortformPlan(campaign)
   if (selected && (!commonGuide || campaign.contentGuideShortformPlanId !== selected.id)) return shortformPlanText(selected)
+  if (!selected && (campaign.contentGuideShortformPlanId || campaign.workflowStatus === 'references_changed')) return ''
   return commonGuide
 }
 export function assertShortformGuideHandoff(text, campaign = {}) {

@@ -1,7 +1,7 @@
 import DocumentReferenceCollector from './DocumentReferenceCollector.jsx'
 import { selectCampaignReference, attachDocumentReference } from '../shared/contentWorkflow.js'
 import ReferencePlanningActions from './ReferencePlanningActions.jsx'
-import { selectedShortformPlan, shortformGuideConstraints, guidePlanStatus, individualGuideBase, normalizePlanningReference } from '../shared/shortformGuideLink.js'
+import { selectedShortformPlan, shortformGuideConstraints, guidePlanStatus, individualGuideBase, normalizePlanningReference, strategyPlanStatus, currentCampaignStrategy, commonGuidePlanStatus } from '../shared/shortformGuideLink.js'
 import ShortformStudio from './ShortformStudio.jsx'
 import UnifiedWorkspace from './UnifiedWorkspace.jsx'
 import IntegratedWorkspace from './IntegratedWorkspace.jsx'
@@ -5309,8 +5309,8 @@ function extractStrategyDiscoveryTerms(value, limit = 18) {
 
 function buildCampaignStrategyLearningMaterial(campaign = {}) {
   const strategyText = [
-    campaign.influencerStrategy,
-    campaign.generatedContentGuide,
+    currentCampaignStrategy(campaign),
+    commonGuidePlanStatus(campaign).state === 'stale' ? '' : campaign.generatedContentGuide,
     campaign.oneMessage,
     campaign.hookPoints,
     campaign.mission,
@@ -14519,6 +14519,8 @@ function AppContent() {
                   ...item,
                   strategyInputRaw,
                   influencerStrategy: strategy,
+                  strategyShortformPlanId: selectedShortformPlan(campaign)?.id || null,
+                  strategyReferenceSelectionUpdatedAt: campaign.referenceSelectionUpdatedAt || null,
                   strategyGeneratedAt: generatedAt,
                     generationState: {
                       ...(item.generationState || campaign.generationState || {}),
@@ -21156,7 +21158,7 @@ function AppContent() {
 
                 </CampaignDetailPanel>
                 <CampaignDetailPanel id="strategy" activeTab={campaignDetailTab}>
-                <div className="campaign-shortform-link"><div><strong>{selectedShortformPlan(activeCampaignForModal) ? `연결된 숏폼 기획: ${selectedShortformPlan(activeCampaignForModal).plan.title}` : '숏폼 기획을 연결해 공통·개별 가이드에 적용하세요.'}</strong><p>레퍼런스 A/B와 확정 훅·필수 장면·CTA를 유지하고, 인플루언서별 촬영 방식과 말투를 조정합니다.</p>{activeCampaignForModal.generatedContentGuide && selectedShortformPlan(activeCampaignForModal) && activeCampaignForModal.contentGuideShortformPlanId !== activeCampaignForModal.shortformSelectedPlanId && <p className="guide-plan-state stale">공통 가이드는 이전 기획입니다. 개별 가이드는 현재 선택한 숏폼 기획을 기준으로 생성합니다.</p>}</div><button type="button" className="secondary-button compact-button" onClick={() => openShortformForCampaign(activeCampaignForModal)}>숏폼 기획 열기</button></div>
+                <div className="campaign-shortform-link"><div><strong>{selectedShortformPlan(activeCampaignForModal) ? `연결된 숏폼 기획: ${selectedShortformPlan(activeCampaignForModal).plan.title}` : '숏폼 기획을 연결해 공통·개별 가이드에 적용하세요.'}</strong><p>레퍼런스 A/B와 확정 훅·필수 장면·CTA를 유지하고, 인플루언서별 촬영 방식과 말투를 조정합니다.</p>{activeCampaignForModal.generatedContentGuide && commonGuidePlanStatus(activeCampaignForModal).state === 'stale' && <p className="guide-plan-state stale">이전 공통 가이드 · 현재 기획에 맞춰 재생성 필요</p>}{activeCampaignForModal.influencerStrategy && ['stale','unknown'].includes(strategyPlanStatus(activeCampaignForModal).state) && <p className="guide-plan-state stale">{strategyPlanStatus(activeCampaignForModal).label}</p>}</div><button type="button" className="secondary-button compact-button" onClick={() => openShortformForCampaign(activeCampaignForModal)}>숏폼 기획 열기</button></div>
                 <div className="dashboard-section-label">
                   <span className="mini-label">가이드</span>
                   <small>전략 · 콘텐츠 · 첨부 · 개별 가이드</small>

@@ -1,4 +1,4 @@
-import { shortformGuideConstraints } from './shortformGuideLink.js'
+import { shortformGuideConstraints, currentCampaignStrategy } from './shortformGuideLink.js'
 import { shortformCreativeContext } from './shortformPlanning.js'
 // Previous AI output is not product evidence and must not become the next prompt's facts.
 export function emptyBrandBrief(defaults = {}) {
@@ -28,7 +28,7 @@ export function campaignGenerationInput(campaign = {}, { includeStrategy = false
   const constraints = shortformGuideConstraints(campaign)
   if (constraints) next.shortformGuideConstraints = constraints
   for (const key of ['generatedContentGuide', 'individualContentGuides', 'generationState', 'strategyInputRaw', 'shortformPlans', 'shortformDraft', 'shortformSelectedPlanId']) delete next[key]
-  if (!includeStrategy) delete next.influencerStrategy
+  if (!includeStrategy || !currentCampaignStrategy(campaign)) delete next.influencerStrategy
   return generationSourceInput(next)
 }
 
