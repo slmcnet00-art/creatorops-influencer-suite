@@ -6,6 +6,7 @@ import { keepConfirmedTerms, OPERATOR_CONFIRMED_SOURCE, outreachIsSent, planOutr
 import { applyRefreshResults, kstDayKey } from './trackingSchedule.js'
 import { dedupeExternalReportRows as dedupeExternalRows, reportRowsForBrand, reportRowsForCampaign, resolveReportUploadTarget, resolveTrackingRowCampaign, stampReportScope, getPayloadValue, parseMetricNumber, parseRatePercent, rateColumnIsFraction } from './externalReportParsing.js'
 import { NO_BRAND_ID, stripSeedRecords } from './operationalWorkspace.js'
+import { operatorMessage } from './apiErrorCopy.js'
 import { parseMoney } from '../shared/money.js'
 import { clearGmailAuth, gmailAuthForUser, readGmailAuth, writeGmailAuth } from './gmailAuthStore.js'
 import { briefContextHints } from './briefAutoSetup.js'
@@ -371,6 +372,9 @@ function formatApiRouteFailure(path, response, payload = {}, fallbackText = '') 
     fallbackText ||
     response?.statusText ||
     ''
+  // A known cause is shown as the action to take, not as a generic status hint.
+  const known = operatorMessage(upstreamMessage)
+  if (known) return known
   const detail = upstreamMessage ? ` (${String(upstreamMessage).replace(/\s+/g, ' ').slice(0, 180)})` : ''
   return `${path} · ${status || 'network'}: ${statusHints[status] || 'API 요청에 실패했습니다.'}${detail}`
 }
