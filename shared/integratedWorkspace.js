@@ -1,9 +1,10 @@
 import { referenceKey } from './referenceCollection.js'
 import { CONTENT_METRICS, metricValue } from './contentMetricHistory.js'
 
-// A separate frontend entry, using the existing workspace and permissions.
+// The unified workspace is the one entrance. The earlier influencer-only menu stays reachable at
+// /classic during the transition and is linked from nowhere.
 export function isIntegratedWorkspace(pathname = '') {
-  return /^\/workspace\/?$/.test(pathname)
+  return !/^\/classic\/?$/.test(pathname)
 }
 
 export function contentflowLink(path) {
@@ -141,4 +142,17 @@ export function productionVersionLabel(row, campaign, selectedId) {
   const current = `${prefix}${selectedId}`
   if (row.sourceKey === current || row.sourceKey.startsWith(`${current}:wf2:`)) return '현재 선택한 기획 버전'
   return '이전 기획 버전'
+}
+
+// Rows and per-metric totals for the campaign report's own-content tab: published posts only.
+export function ownedReportRows(remote = {}, campaignId) {
+  const groups = productionBoard(remote, campaignId)
+  const published = groups.flatMap(group => group.rows).filter(row => row.recordKind === 'post' && row.status === 'done')
+  const rows = published.map(row => ({ key:row.key, title:row.title || String(row.id), format:row.format, link:publicContentLink(row.url), metrics:productionPostMetrics(row), observedAt:performanceObservedAt(row) }))
+  const totals = (rows[0]?.metrics || productionPostMetrics({})).map((metric,index) => {
+    const values = rows.map(row => row.metrics[index].value).filter(value => value !== null)
+    return { label:metric.label, value:values.length ? values.reduce((sum,value) => sum + value,0) : null, known:values.length }
+  })
+  const inProgress = groups.filter(group => group.id !== 'published').reduce((sum,group) => sum + group.rows.filter(row => row.recordKind !== 'plan').length,0)
+  return { rows, totals, inProgress }
 }

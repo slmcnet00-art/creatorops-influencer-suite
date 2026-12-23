@@ -5,7 +5,9 @@ import { isIntegratedWorkspace, contentflowLink, productionBoard, productionDeta
 test('integrated entry is isolated from existing CreatorOps paths', () => {
   assert.equal(isIntegratedWorkspace('/workspace'), true)
   assert.equal(isIntegratedWorkspace('/workspace/'), true)
-  for (const path of ['/', '/admin', '/workspaces', '/workspace-other']) assert.equal(isIntegratedWorkspace(path), false)
+  // One entrance: every app path opens the unified workspace; only /classic keeps the old menu.
+  for (const path of ['/', '/workspaces', '/login']) assert.equal(isIntegratedWorkspace(path), true)
+  for (const path of ['/classic', '/classic/']) assert.equal(isIntegratedWorkspace(path), false)
 })
 test('production board preserves real statuses including failed and unknown, never invents approval', () => {
   const board = productionBoard({ plans: [{ id: 1, sourceKey: 'c:v', status: 'review_required' }], derivatives: [{ id: 2, sourceKey: 'c:v', status: 'draft_generated' }, { id: 3, sourceKey: 'c:v', status: 'draft_hold' }, { id: 4, sourceKey: 'c:v', status: 'future-state' }] }, 'c')
@@ -58,4 +60,23 @@ test('production cards identify selected planning versions without confusing sim
   assert.match(productionVersionLabel({sourceKey:'c:v1'},campaign,null),/이전 전달 기록/)
   assert.equal(productionVersionLabel({sourceKey:'cc:v1'},campaign,'v1'),'')
   assert.equal(productionVersionLabel({},campaign,'v1'),'')
+})
+
+test('리포트의 자체 제작 탭은 발행 완료 콘텐츠만 집계하고 확인된 값만 더한다', async () => {
+  const { ownedReportRows } = await import('../shared/integratedWorkspace.js')
+  const remote = {
+    plans: [{ id: 'p', itemId: 1, sourceKey: '9:plan', status: 'review_required' }],
+    derivatives: [{ id: 'd', itemId: 1, sourceKey: '9:plan', status: 'draft_generated', contentType: 'shortform' }],
+    posts: [
+      { id: 'a', itemId: 1, sourceKey: '9:plan', status: 'done', title: '발행 A', url: 'https://example.com/a', metrics: { views: 100, likes: 5 } },
+      { id: 'b', itemId: 1, sourceKey: '9:plan', status: 'done', title: '발행 B', metrics: {} },
+      { id: 'c', itemId: 1, sourceKey: '9:plan', status: 'pending', title: '예약 C' },
+      { id: 'x', itemId: 2, sourceKey: '8:other', status: 'done', metrics: { views: 999 } },
+    ],
+  }
+  const report = ownedReportRows(remote, 9)
+  assert.deepEqual(report.rows.map((row) => row.title), ['발행 A', '발행 B'])
+  assert.deepEqual(report.totals.map((item) => [item.value, item.known]), [[100, 1], [5, 1], [null, 0]])
+  assert.equal(report.inProgress, 2)
+  assert.deepEqual(ownedReportRows({}, 9), { rows: [], totals: report.totals.map((item) => ({ label: item.label, value: null, known: 0 })), inProgress: 0 })
 })

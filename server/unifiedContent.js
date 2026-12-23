@@ -36,13 +36,16 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     if (!brandId || String(brandId).length > 150) throw fail(400, '브랜드를 선택해주세요.')
   }
   async function readConnection(req, brandId) {
-    const { data, error } = await store().from('job_runs').select('id,metadata').eq('workspace_id', workspaceId).eq('job_name', JOB).eq('status', 'success').eq('metadata->>actorId', req.workspaceUser.id).eq('metadata->>brandId', String(brandId)).order('id', { ascending: false }).limit(1)
+    const { data, error } = await store().from('job_runs').select('id,metadata').eq('workspace_id', workspaceId).eq('job_name', JOB).eq('status', 'success').eq('metadata->>brandId', String(brandId)).order('id', { ascending: false }).limit(1)
     if (error) throw error
     if (!data?.[0]) return null
-    return { id: data[0].id, ...unseal(data[0].metadata.encryptedConnection, env) }
+    // One connection per brand, shared by everyone allowed to open that brand. ContentFlow bound
+    // the code to the member who connected it, so calls keep presenting that member's scope.
+    return { id: data[0].id, connectedBy: data[0].metadata.actorId || req.workspaceUser.id, ...unseal(data[0].metadata.encryptedConnection, env) }
   }
-  async function remote(req, brandId, code, path, body) {
-    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, req.workspaceUser.id) }, ...(body ? { body: JSON.stringify(body) } : {}) })
+  async function remote(req, brandId, connection, path, body) {
+    const { code, connectedBy = req.workspaceUser.id } = connection
+    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok) { await response.body?.cancel(); throw fail([401, 403, 409, 422].includes(response.status) ? response.status : 502, response.status === 409 ? '기존 전달 버전과 내용이 다릅니다. 새 기획으로 저장한 뒤 전달해주세요.' : 'ContentFlow 연결·브랜드 권한을 확인해주세요. 기존 데이터는 변경하지 않았습니다.') }
     return response.json()
   }
@@ -62,18 +65,20 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     if (campaignId) query.set('campaignId',campaignId)
     if (draftCursor) query.set('draftCursor',draftCursor)
     if (postCursor) query.set('postCursor',postCursor)
-    const [status, data] = await Promise.all([remote(req, brandId, connection.code, 'status'), remote(req, brandId, connection.code, 'workspace?'+query)])
+    const [status, data] = await Promise.all([remote(req, brandId, connection, 'status'), remote(req, brandId, connection, 'workspace?'+query)])
     res.json({ data: { connected: true, ...status, ...data, connectionUrl: CONTENTFLOW_ORIGIN + '/unified/' } })
   }))
   app.post('/unified/connections', route(async (req, res) => {
     const { brandId, code } = req.body || {}
     userScope(req, brandId, true); await authorizeBrand(req, brandId, true)
+    // The connection is shared by the brand's whole team, so only those who manage the brand set it.
+    if (!['Owner', 'Admin', 'Manager'].includes(req.workspaceUser.role)) throw fail(403, '제작 브랜드 연결은 Owner·Admin·Manager만 할 수 있습니다.')
     if (typeof code !== 'string' || !/^cfu_[A-Za-z0-9_-]{40,100}$/.test(code)) throw fail(422, 'ContentFlow에서 발급한 브랜드 연결 코드를 입력해주세요.')
     // Confirm vault configuration before consuming a one-time scope claim.
     seal({}, env)
-    const status = await remote(req, brandId, code, 'status')
+    const status = await remote(req, brandId, { code }, 'status')
     const metadata = { actorId: req.workspaceUser.id, brandId: String(brandId), encryptedConnection: seal({ code, targetBrandId: status.brandId, targetBrandName: status.brandName }, env) }
-    const { error } = await store().from('job_runs').insert({ workspace_id: workspaceId, job_name: JOB, status: 'success', detail: '사용자가 직접 확인한 브랜드 연결', finished_at: new Date().toISOString(), metadata })
+    const { error } = await store().from('job_runs').insert({ workspace_id: workspaceId, job_name: JOB, status: 'success', detail: '브랜드 단위 연결 (연결한 팀원이 직접 확인)', finished_at: new Date().toISOString(), metadata })
     if (error) throw error
     res.json({ data: { connected: true, brandName: status.brandName, expiresAt: status.expiresAt } })
   }))
@@ -87,7 +92,7 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const payload = handoffPayload(campaign, brand)
     const connection = await readConnection(req, brandId)
     if (!connection) throw fail(409, '자체 제작 브랜드를 먼저 연결해주세요.')
-    const data = await remote(req, brandId, connection.code, 'plans', payload)
+    const data = await remote(req, brandId, connection, 'plans', payload)
     res.json(data)
   }))
 }

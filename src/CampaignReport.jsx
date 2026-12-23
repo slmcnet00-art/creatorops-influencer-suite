@@ -4,10 +4,11 @@ import ContentPerformanceReport from './ContentPerformanceReport.jsx'
 import { buildCampaignReportAnalytics, reportObservedTrend } from '../shared/campaignReportAnalytics.js'
 import { CONTENT_METRICS } from '../shared/contentMetricHistory.js'
 import './campaignReport.css'
+import OwnedContentReport from './OwnedContentReport.jsx'
 
 const REPORT_TABS = [
   ['summary', '종합 요약'], ['creators', '인플루언서별'], ['content', '콘텐츠별'],
-  ['traffic', '유입·구매'], ['analysis', '분석·다음 전략'],
+  ['traffic', '유입·구매'], ['owned', '자체 제작'], ['analysis', '분석·다음 전략'],
 ]
 const labels = { views: '조회수', likes: '좋아요', comments: '댓글', shares: '공유', saves: '저장' }
 const number = value => value == null ? '미확인' : Number(value).toLocaleString('ko-KR', { maximumFractionDigits: 2 })
@@ -111,19 +112,21 @@ function NextStrategy({ report, onStrategy, onOperations, onContent }) {
   </section>
 }
 
-export default function CampaignReport({ activeTab, onTabChange, brand, campaign, creators, posts, performance, kpi, fulfillment, operations, links, clicks, orders, conversions, onStrategy, onOperations, onTracking, children }) {
+export default function CampaignReport({ activeTab, onTabChange, brand, campaign, creators, posts, performance, kpi, fulfillment, operations, links, clicks, orders, conversions, onStrategy, onOperations, onTracking, showOwned = false, onConnectOwned, children }) {
+  // The own-content tab needs content access; without it the report keeps its five tabs.
+  const tabs = showOwned ? REPORT_TABS : REPORT_TABS.filter(([key]) => key !== 'owned')
   const report = useMemo(() => buildCampaignReportAnalytics({ campaign, creators, posts, fulfillment, operations, links, clicks, orders, conversions }), [campaign, creators, posts, fulfillment, operations, links, clicks, orders, conversions])
   const navigate = event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
     event.preventDefault()
-    const index = REPORT_TABS.findIndex(([key]) => key === activeTab)
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? REPORT_TABS.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + REPORT_TABS.length) % REPORT_TABS.length
-    onTabChange(REPORT_TABS[next][0])
+    const index = tabs.findIndex(([key]) => key === activeTab)
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length
+    onTabChange(tabs[next][0])
     event.currentTarget.parentElement.querySelectorAll('[role="tab"]')[next].focus()
   }
   const summaryPerformance = { ...performance, total: performance.total ? { ...performance.total, cost: report.cost ?? 0, revenue: report.revenue ?? 0, roas: report.cost > 0 && report.revenue !== null ? report.revenue / report.cost * 100 : 0 } : null }
   return <div className="campaign-report-workspace">
-    <nav className="campaign-report-tabs" role="tablist" aria-label="캠페인 리포트 탭">{REPORT_TABS.map(([key, label]) => <button key={key} id={`report-tab-${key}`} type="button" role="tab" aria-selected={activeTab === key} aria-controls={`report-panel-${key}`} tabIndex={activeTab === key ? 0 : -1} onClick={() => onTabChange(key)} onKeyDown={navigate}>{label}</button>)}</nav>
+    <nav className="campaign-report-tabs" role="tablist" aria-label="캠페인 리포트 탭">{tabs.map(([key, label]) => <button key={key} id={`report-tab-${key}`} type="button" role="tab" aria-selected={activeTab === key} aria-controls={`report-panel-${key}`} tabIndex={activeTab === key ? 0 : -1} onClick={() => onTabChange(key)} onKeyDown={navigate}>{label}</button>)}</nav>
     <section className="campaign-report-tab-panel" role="tabpanel" id={`report-panel-${activeTab}`} aria-labelledby={`report-tab-${activeTab}`} tabIndex={0}>
       <p className="campaign-report-context">{brand.name} · {campaign?.name || '선택된 캠페인 없음'} · 실제 업로드 {report.posts.length}건 · 조회수 {report.totals.views.known}/{report.posts.length}건 확인 · {report.costCoverage.campaignTotal ? '캠페인 비용 총액 기록 있음' : `개별 비용 ${report.costCoverage.known}/${report.costCoverage.total}명 확인 · 합계는 확인분`}</p>
       {report.unallocatedCost != null && <p className="campaign-report-quality">크리에이터와 연결되지 않은 기록 비용 {money(report.unallocatedCost)}이 총액에 포함돼 있습니다. 개인별 비용으로 임의 배분하지 않았습니다.</p>}
@@ -131,6 +134,7 @@ export default function CampaignReport({ activeTab, onTabChange, brand, campaign
       {activeTab === 'creators' && <CreatorComparison report={report} />}
       {activeTab === 'content' && <ContentPerformanceReport posts={report.posts} />}
       {activeTab === 'traffic' && <TrafficReport report={report} onTracking={onTracking} />}
+      {activeTab === 'owned' && <OwnedContentReport brand={brand} campaign={campaign} onConnect={onConnectOwned} />}
       {activeTab === 'analysis' && <><NextStrategy report={report} onStrategy={onStrategy} onOperations={onOperations} onContent={() => onTabChange('content')} />{children}</>}
     </section>
   </div>

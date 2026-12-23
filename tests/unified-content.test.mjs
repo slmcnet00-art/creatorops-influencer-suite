@@ -78,3 +78,26 @@ test('connected handoff reads the saved campaign version and keeps credentials s
     assert.equal(body.planningVersion,'saved-v3');assert.equal(calls[0].url,CONTENTFLOW_ORIGIN+'/unified/bridge/plans')
   }finally{server.closeAllConnections();await new Promise(r=>server.close(r))}
 })
+
+test('제작 브랜드 연결은 브랜드 단위로 공유되고 연결한 팀원의 범위로 호출된다',async()=>{
+  const app=express();app.use(express.json())
+  const env={LLM_OPS_ENCRYPTION_KEY:Buffer.alloc(32,6).toString('base64')}, code='cfu_'+'b'.repeat(43), calls=[], filters=[], inserts=[]
+  let role='Marketer'
+  const q={select(){return this},eq(column,value){filters.push([column,value]);return this},order(){return this},async limit(){return{data:[{id:1,metadata:{actorId:'manager-1',encryptedConnection:seal({code},env)}}],error:null}},async insert(row){inserts.push(row);return{error:null}}}
+  createUnifiedContent({app,env,workspaceId:'workspace',authenticate:(req,_res,next)=>{req.workspaceUser={id:'marketer-2',role};next()},getClient:()=>({from:()=>q}),authorizeBrand:async()=>({brand:{name:'brand'},campaigns:[]}),fetchImpl:async(url,options)=>{calls.push({url,options});return new Response(JSON.stringify({brandId:'cf',brandName:'CF 브랜드',plans:[],posts:[]}))}})
+  app.use((e,_req,res,_next)=>res.status(e.status||500).json({message:e.message}))
+  const server=app.listen(0);await new Promise(r=>server.once('listening',r));const base='http://127.0.0.1:'+server.address().port
+  try{
+    // A teammate who never connected anything reads the brand's connection.
+    const read=await fetch(base+'/unified/workspace?brandId=7')
+    assert.equal(read.status,200);assert.equal((await read.json()).data.connected,true)
+    assert.ok(!filters.some(([column])=>column==='metadata->>actorId'))
+    for(const call of calls) assert.equal(call.options.headers['X-Workspace-Scope'],connectionScope('workspace','7','manager-1'))
+    // Replacing the shared connection is for brand managers only.
+    const denied=await fetch(base+'/unified/connections',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({brandId:7,code})})
+    assert.equal(denied.status,403);assert.equal(inserts.length,0)
+    role='Manager'
+    const allowed=await fetch(base+'/unified/connections',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({brandId:7,code})})
+    assert.equal(allowed.status,200);assert.equal(inserts[0].metadata.actorId,'marketer-2')
+  }finally{server.closeAllConnections();await new Promise(r=>server.close(r))}
+})

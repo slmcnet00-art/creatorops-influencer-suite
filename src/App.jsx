@@ -89,7 +89,6 @@ import {
   Download,
   Eye,
   Film,
-  ExternalLink,
   FileText,
   Filter,
   FolderOpen,
@@ -17671,7 +17670,6 @@ function AppContent() {
           {canAccessSection('messages') && <NavButton active={visibleSection === 'messages'} icon={<MessageSquare size={18}/>} label="메시지" onClick={() => jumpTo('messages')}/>}
           {canAccessSection('report') && <NavButton active={visibleSection === 'report'} icon={<BarChart3 size={18}/>} label="성과 리포트" onClick={() => jumpTo('report')}/>}
           {canAccessSection('groups') && <NavButton active={visibleSection === 'groups'} icon={<FolderOpen size={18}/>} label="저장한 크리에이터" onClick={() => jumpTo('groups')}/>}
-          <a className="iw-original-link" href="/" target="_blank" rel="noreferrer">기존 CreatorOps 열기 <ExternalLink size={13}/></a>
           <button className={`nav-item mobile-settings-nav ${visibleSection === 'settings' ? 'active' : ''}`} type="button" aria-label="설정" onClick={() => jumpTo('settings')}><Settings size={18}/></button>
         </nav> : <>
         <nav className="nav-list" aria-label="주요 메뉴">
@@ -21677,9 +21675,11 @@ function AppContent() {
               onStrategy={() => selectedCampaign && openCampaign(selectedCampaign, 'strategy')}
               onOperations={() => selectedCampaign && openCampaign(selectedCampaign, 'operations')}
               onTracking={() => selectedCampaign && openCampaign(selectedCampaign, 'tracking')}
+              showOwned={canAccessSection('references')}
+              onConnectOwned={() => { setUnifiedTab('connection'); setActiveSection('unified') }}
             >
             <details className="campaign-report-legacy"><summary>성과 학습·재사용 승인 및 원천 상세</summary>
-            <p>아래 기존 운영 상세에는 브랜드 전체 원천 기록이 포함될 수 있습니다. 선택 캠페인의 비교는 위 5개 탭을 기준으로 확인하세요.</p>
+            <p>아래 기존 운영 상세에는 브랜드 전체 원천 기록이 포함될 수 있습니다. 선택 캠페인의 비교는 위 탭을 기준으로 확인하세요.</p>
             {!selectedCampaign?.archiveReport && <>
             <section className="campaign-market-report">
               <div className="campaign-market-report-head">
