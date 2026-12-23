@@ -4,7 +4,7 @@ import { removeCampaignRecords, removePoolOutreach, tsvCell } from './workspaceC
 import { derivedSyncWarning, saveFailureStatus } from './saveStatus.js'
 import { keepConfirmedTerms, OPERATOR_CONFIRMED_SOURCE, outreachIsSent, planOutreachRebuild } from './outreachRebuild.js'
 import { applyRefreshResults, kstDayKey } from './trackingSchedule.js'
-import { dedupeExternalReportRows as dedupeExternalRows, reportRowsForBrand, reportRowsForCampaign, stampReportScope, getPayloadValue, parseMetricNumber, parseRatePercent, rateColumnIsFraction } from './externalReportParsing.js'
+import { dedupeExternalReportRows as dedupeExternalRows, reportRowsForBrand, reportRowsForCampaign, resolveReportUploadTarget, resolveTrackingRowCampaign, stampReportScope, getPayloadValue, parseMetricNumber, parseRatePercent, rateColumnIsFraction } from './externalReportParsing.js'
 import { parseMoney } from '../shared/money.js'
 import { clearGmailAuth, gmailAuthForUser, readGmailAuth, writeGmailAuth } from './gmailAuthStore.js'
 import { briefContextHints } from './briefAutoSetup.js'
@@ -7947,6 +7947,7 @@ function AppContent() {
     return { type: 'raw', id: rawId || 'RAW-INT-CRM-001' }
   })
   const [dataRoomImportStatus, setDataRoomImportStatus] = useState('외부 보고서 업로드 대기')
+  const [dataRoomImportCampaignId, setDataRoomImportCampaignId] = useState('')
   const [dataRoomApiEvents, setDataRoomApiEvents] = useState([])
   const [dataRoomApiStatus, setDataRoomApiStatus] = useState({
     ok: false,
@@ -10328,6 +10329,15 @@ function AppContent() {
     event.target.value = ''
     if (!file) return
 
+    // The file is attached to the campaign chosen next to the upload button, never to whichever
+    // campaign happens to be open elsewhere in the app.
+    const target = resolveReportUploadTarget(campaigns, dataRoomImportCampaignId)
+    if (!target.ok) {
+      setDataRoomImportStatus(target.message)
+      showToast(target.message)
+      return
+    }
+
     const profile = detectExternalReportProfile(file.name)
     setDataRoomImportStatus(`${file.name} 파싱 중...`)
 
@@ -10335,7 +10345,7 @@ function AppContent() {
       const sheets = await readExternalReportWorkbook(file, profile)
       const rowCount = sheets.reduce((total, sheet) => total + sheet.rows.length, 0)
       const importedAt = new Date().toISOString()
-      const localRows = stampReportScope(normalizeImportedExternalRows({ sheets, profile, fileName: file.name, importedAt }), { brandId: activeBrand.id, campaignId: selectedCampaign?.id })
+      const localRows = stampReportScope(normalizeImportedExternalRows({ sheets, profile, fileName: file.name, importedAt }), target.scope)
       updateWorkspace((current) => ({
         ...current,
         externalReportRows: dedupeExternalReportRows([...(current.externalReportRows ?? []), ...localRows]).slice(-12000),
@@ -10357,9 +10367,7 @@ function AppContent() {
 
       if (result.status === 'imported') {
         setDataRoomImportStatus(`${profile.sourceName} 적재 완료 · ${result.sheetCount}개 시트 / ${result.rowCount}행`)
-        showToast(selectedCampaign
-          ? `데이터룸에 ${result.rowCount}개 raw row를 적재했어요. '${selectedCampaign.name}' 캠페인 리포트에만 반영됩니다.`
-          : `데이터룸에 ${result.rowCount}개 raw row를 적재했어요. 선택된 캠페인이 없어 캠페인 리포트에는 반영되지 않습니다.`)
+        showToast(`데이터룸에 ${result.rowCount}개 raw row를 적재했어요. '${target.campaign.name}' 캠페인 리포트에만 반영됩니다.`)
       } else if (result.status === 'auth_required') {
         setDataRoomImportStatus('팀 공유 DB 로그인 후 외부 리포트를 적재할 수 있어요.')
         showToast(result.message)
@@ -10537,10 +10545,7 @@ function AppContent() {
           }
 
           const campaignName = String(getPayloadValue(payload, ['campaign_name', 'campaign', 'campaign name', '캠페인', '캠페인명']) ?? '').trim()
-          const targetCampaign =
-            currentCampaigns.find((campaign) => campaignName && campaign.name === campaignName) ||
-            currentCampaigns.find((campaign) => campaign.id === selectedCampaign?.id) ||
-            currentCampaigns[0]
+          const targetCampaign = resolveTrackingRowCampaign(currentCampaigns, { brandId: activeBrand.id, campaignName, selectedCampaignId: selectedCampaign?.id })
 
           if (!targetCampaign) {
             skippedCount += 1
@@ -10656,7 +10661,7 @@ function AppContent() {
       })
 
       setDataRoomImportStatus('콘텐츠 추적 대량등록 raw ' + rawRows.length + '건 저장 · 추적 등록 ' + importedCount + '건')
-      showToast('콘텐츠 추적 ' + importedCount + '건을 등록했습니다. 중복/누락 ' + skippedCount + '건은 제외했고, 데이터룸 raw에 저장했습니다.')
+      showToast('콘텐츠 추적 ' + importedCount + '건을 등록했습니다. 중복·누락·캠페인명 불일치 ' + skippedCount + '건은 제외했고, 데이터룸 raw에 저장했습니다.')
     } catch (error) {
       showToast(error instanceof Error ? error.message : '콘텐츠 추적 대량등록에 실패했습니다.')
     }
@@ -17518,6 +17523,12 @@ function AppContent() {
             scopes={dataRoomScopes}
             importStatus={dataRoomImportStatus}
             onImportExternalReport={handleExternalReportImport}
+            importCampaignId={dataRoomImportCampaignId}
+            importCampaignOptions={campaigns.map((campaign) => ({
+              id: String(campaign.id),
+              label: `${brands.find((brand) => String(brand.id) === String(campaign.brandId))?.name || '브랜드 미지정'} · ${campaign.name}`,
+            }))}
+            onImportCampaignChange={setDataRoomImportCampaignId}
             onDownloadExternalReportTemplate={downloadExternalReportTemplate}
             apiStatus={dataRoomApiStatus}
             onRefreshApiStatus={refreshDataRoomApiStatus}

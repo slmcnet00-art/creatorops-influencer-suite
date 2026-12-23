@@ -14496,3 +14496,26 @@
 
 .reference-mode-tabs button>svg{grid-row:1 / 3}.reference-mode-tabs button>small{grid-column:2;font-weight:500}.reference-mode-tabs button>span{line-height:1.4}
 @media(max-width:700px){.reference-mode-tabs{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.reference-mode-tabs button{padding:10px;min-height:68px;font-size:11px}.reference-mode-tabs button small{font-size:9px}.reference-mode-tabs button:last-child{grid-column:1 / -1}}
+
+.data-room-import-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.data-room-import-target select {
+  min-width: 220px;
+  max-width: 320px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border, #d7dbe3);
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+}
+
+.data-room-import-actions .primary-button.disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

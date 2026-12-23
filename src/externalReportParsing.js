@@ -103,3 +103,21 @@ const sameId = (left, right) => left != null && right != null && String(left) ==
 // Rows with no recorded owner belong to no report.
 export const reportRowsForCampaign = (rows = [], campaignId) => rows.filter((row) => sameId(row?.campaignId, campaignId))
 export const reportRowsForBrand = (rows = [], brandId) => rows.filter((row) => sameId(row?.brandId, brandId))
+
+// Where an uploaded report file goes is chosen explicitly at upload time. Without a valid target
+// the upload is refused, so a file can never land in "whatever campaign happened to be open".
+export function resolveReportUploadTarget(campaigns = [], campaignId) {
+  const campaign = campaigns.find((item) => sameId(item?.id, campaignId))
+  if (!campaign) return { ok: false, message: '리포트를 반영할 캠페인을 먼저 선택해주세요.' }
+  if (campaign.brandId == null) return { ok: false, message: '선택한 캠페인에 브랜드가 지정되어 있지 않습니다.' }
+  return { ok: true, campaign, scope: { brandId: campaign.brandId, campaignId: campaign.id } }
+}
+
+// A bulk tracking row goes to the campaign it names, or to the open campaign when it names none.
+// A name that matches no campaign of this brand is not guessed.
+export function resolveTrackingRowCampaign(campaigns = [], { brandId, campaignName = '', selectedCampaignId } = {}) {
+  const brandCampaigns = campaigns.filter((campaign) => sameId(campaign?.brandId, brandId))
+  const name = String(campaignName).trim()
+  if (name) return brandCampaigns.find((campaign) => String(campaign.name || '').trim() === name) || null
+  return brandCampaigns.find((campaign) => sameId(campaign.id, selectedCampaignId)) || null
+}

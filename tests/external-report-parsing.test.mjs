@@ -97,3 +97,37 @@ test('NUM-6: 대량 업로드 구간에 깨진 한글 문구가 남아 있지 �
   assert.ok(!/'[^'\n]*\?\?\?[^'\n]*'/.test(region))
   assert.ok(!/'\?\? /.test(region))
 })
+
+test('리포트 업로드는 반영할 캠페인을 고르지 않으면 거부된다', async () => {
+  const { resolveReportUploadTarget } = await import('../src/externalReportParsing.js')
+  const campaigns = [{ id: 10, name: 'A', brandId: 'b1' }, { id: 20, name: 'B', brandId: 'b2' }, { id: 30, name: 'C' }]
+  assert.equal(resolveReportUploadTarget(campaigns, '').ok, false)
+  assert.equal(resolveReportUploadTarget(campaigns, 'missing').ok, false)
+  assert.equal(resolveReportUploadTarget(campaigns, '30').ok, false)
+  // The select hands back a string id; the brand comes from the campaign, not from the open screen.
+  assert.deepEqual(resolveReportUploadTarget(campaigns, '20').scope, { brandId: 'b2', campaignId: 20 })
+})
+
+test('추적 대량등록 행은 지정한 캠페인으로만 가고, 맞는 캠페인이 없으면 추측하지 않는다', async () => {
+  const { resolveTrackingRowCampaign } = await import('../src/externalReportParsing.js')
+  const campaigns = [{ id: 1, name: '봄 런칭', brandId: 'b1' }, { id: 2, name: '여름', brandId: 'b1' }, { id: 3, name: '봄 런칭', brandId: 'b2' }]
+  assert.equal(resolveTrackingRowCampaign(campaigns, { brandId: 'b1', campaignName: '여름', selectedCampaignId: 1 }).id, 2)
+  assert.equal(resolveTrackingRowCampaign(campaigns, { brandId: 'b1', campaignName: '', selectedCampaignId: 1 }).id, 1)
+  // Same name under another brand is not picked up.
+  assert.equal(resolveTrackingRowCampaign(campaigns, { brandId: 'b2', campaignName: '봄 런칭' }).id, 3)
+  // Unknown name, or nothing selected: no campaign, rather than the first one in the list.
+  assert.equal(resolveTrackingRowCampaign(campaigns, { brandId: 'b1', campaignName: '가을', selectedCampaignId: 1 }), null)
+  assert.equal(resolveTrackingRowCampaign(campaigns, { brandId: 'b1' }), null)
+  assert.equal(resolveTrackingRowCampaign(campaigns, { brandId: 'b1', selectedCampaignId: 3 }), null)
+})
+
+test('데이터룸 업로드 버튼은 캠페인 선택 전에는 비활성이고 서버 없이도 선택값으로만 저장한다', async () => {
+  const { readFileSync } = await import('node:fs')
+  const room = readFileSync(new URL('../src/AdminDataRoom.jsx', import.meta.url), 'utf8')
+  assert.match(room, /disabled=\{!importCampaignId\} onChange=\{onImportExternalReport\}/)
+  const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
+  const handler = app.slice(app.indexOf('const handleExternalReportImport ='), app.indexOf('const handleTrackingBulkUpload ='))
+  assert.ok(handler.indexOf('resolveReportUploadTarget(campaigns, dataRoomImportCampaignId)') < handler.indexOf('readExternalReportWorkbook('))
+  assert.match(handler, /stampReportScope\(normalizeImportedExternalRows\([^)]*\), target\.scope\)/)
+  assert.ok(!app.includes('currentCampaigns[0]'))
+})
