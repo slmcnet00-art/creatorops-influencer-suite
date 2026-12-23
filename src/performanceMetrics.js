@@ -1,10 +1,11 @@
+import { moneyOrZero } from '../shared/money.js'
 export const getAverageViews = creator => Number(creator?.averageViews ?? creator?.avgViews ?? 0) || 0
 
 export function getActualSpend(campaign, fulfillment = [], operations = []) {
   const matches = row => String(row.campaignId) === String(campaign.id)
-  const recorded = fulfillment.filter(matches).reduce((sum, row) => sum + Number(row.paymentAmount || 0), 0)
-    + operations.filter(matches).reduce((sum, row) => sum + Number(row.actualCost || 0), 0)
-  return Math.max(0, recorded, Number(campaign.actualSpend || 0))
+  const recorded = fulfillment.filter(matches).reduce((sum, row) => sum + moneyOrZero(row.paymentAmount), 0)
+    + operations.filter(matches).reduce((sum, row) => sum + moneyOrZero(row.actualCost), 0)
+  return Math.max(0, recorded, moneyOrZero(campaign.actualSpend))
 }
 
 export function getActualRevenue(campaign, events = []) {

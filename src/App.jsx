@@ -1,3 +1,4 @@
+import { parseMoney } from '../shared/money.js'
 import { clearGmailAuth, gmailAuthForUser, readGmailAuth, writeGmailAuth } from './gmailAuthStore.js'
 import { briefContextHints } from './briefAutoSetup.js'
 import DocumentReferenceCollector from './DocumentReferenceCollector.jsx'
@@ -8191,9 +8192,14 @@ function AppContent() {
     [activeRecommendations, selectedCampaign],
   )
   const budgetCreators = creators
+  // Budget planning always works from recorded spend, not the campaign's stored placeholder.
+  const budgetCampaign = useMemo(
+    () => selectedCampaign ? { ...selectedCampaign, spend: getActualSpend(selectedCampaign, fulfillmentRecords, creatorOperations) } : selectedCampaign,
+    [selectedCampaign, fulfillmentRecords, creatorOperations],
+  )
   const selectedCampaignRecommendations = useMemo(
-    () => selectedCampaign ? planCampaignBudget(selectedCampaign, campaignRecommendationPool, budgetCreators).items : campaignRecommendationPool,
-    [selectedCampaign, campaignRecommendationPool, budgetCreators],
+    () => budgetCampaign ? planCampaignBudget(budgetCampaign, campaignRecommendationPool, budgetCreators).items : campaignRecommendationPool,
+    [budgetCampaign, campaignRecommendationPool, budgetCreators],
   )
   const aiRecommendationApiState = useMemo(() => {
     const routeResult = apiTestStatus.results.find((item) => item.key === 'openai')
@@ -13188,7 +13194,7 @@ function AppContent() {
         return
       }
       const assessed = enrichmentResult.recommendations
-      const finalRanked = selectedCampaign ? planCampaignBudget(selectedCampaign, assessed, budgetCreators).items : assessed.filter(row => row.aiDecision === 'recommend').slice(0, getCampaignRecommendationTarget(selectedCampaign))
+      const finalRanked = budgetCampaign ? planCampaignBudget(budgetCampaign, assessed, budgetCreators).items : assessed.filter(row => row.aiDecision === 'recommend').slice(0, getCampaignRecommendationTarget(selectedCampaign))
       const enrichmentLabel = ` · AI 평가 ${enrichmentResult.enrichedCount}/${rankedPool.length}명 · 예산 내 ${finalRanked.length}명`
 
       updateWorkspace((current) => {
@@ -15692,7 +15698,8 @@ function AppContent() {
     const campaignId = resolveRecordId(brandCampaigns, fulfillmentDraft.campaignId) || selectedCampaign?.id
     const creatorId = resolveRecordId(creators, fulfillmentDraft.creatorId) || selectedCreator?.id
     const creator = creators.find((item) => item.id === creatorId)
-    const paymentAmount = Number(String(fulfillmentDraft.paymentAmount || '').replace(/[^\d]/g, '')) || 0
+    // Blank means "not recorded", which reports show as 연결 필요 rather than a confirmed 0원.
+    const paymentAmount = parseMoney(fulfillmentDraft.paymentAmount)
     const recipient = fulfillmentDraft.recipient.trim() || creator?.name || ''
 
     if (!campaignId || !recipient) {
@@ -15733,7 +15740,7 @@ function AppContent() {
           fulfillmentRecords: [nextRecord, ...(current.fulfillmentRecords ?? [])],
         },
         'fulfillment',
-        `${recipient} 배송/수동 정산 기록 저장 · ${won(paymentAmount)}`,
+        `${recipient} 배송/수동 정산 기록 저장 · ${paymentAmount == null ? '지급액 미입력' : won(paymentAmount)}`,
       ),
     )
     setFulfillmentDraft(createEmptyFulfillmentDraft())
@@ -15941,7 +15948,7 @@ function AppContent() {
   }
 
   const applyOutreachFixedOfferAmount = (itemId) => {
-    const amount = Number(String(outreachOfferAmountDraft || '').replace(/[^\d]/g, ''))
+    const amount = parseMoney(outreachOfferAmountDraft) ?? 0
     if (!amount) {
       showToast('B급 고정 제안 금액을 원화 기준으로 입력해주세요.')
       return
@@ -18638,7 +18645,7 @@ function AppContent() {
                 원천 raw: 후보 프로필, 채널 수치, 콘텐츠 성과, 외부 리포트, 캠페인 전략/가이드
               </small>
             </details>
-            <CampaignBudgetPanel campaign={selectedCampaign} recommendations={activeRecommendations} creators={budgetCreators} />
+            <CampaignBudgetPanel campaign={budgetCampaign} recommendations={activeRecommendations} creators={budgetCreators} />
             {selectedCampaignRecommendations.length > 0 && (
               <div className="recommendation-selection-bar">
                 <div>
@@ -21137,7 +21144,7 @@ function AppContent() {
                   <p>전략을 생성하면 아래에서 전략 전체 보기와 전략 PPT·전략 엑셀 다운로드를 사용할 수 있습니다.</p>
                   <p>확인 필요 표시가 있는 기능·지원 언어·보상 조건은 확인 전 촬영하거나 확정하지 마세요.</p>
                   <button type="button" className="secondary-button compact-button" onClick={() => reviewAndSaveCampaignGuides(activeCampaignForModal)}>가이드 문구 검수·저장</button>
-                  <CampaignBudgetPanel campaign={activeCampaignForModal} recommendations={activeRecommendations} creators={budgetCreators} />
+                  <CampaignBudgetPanel campaign={activeCampaignForModal ? { ...activeCampaignForModal, spend: getActualSpend(activeCampaignForModal, fulfillmentRecords, creatorOperations) } : activeCampaignForModal} recommendations={activeRecommendations} creators={budgetCreators} />
                   <p>캠페인 생성 때 입력한 브랜드/제품 raw를 기준으로 섭외 방향, 후보 우선순위, 메시지 전략을 생성합니다.</p>
                   <PolicyFreshnessNote
                     activePolicy={activeCampaignStrategyPolicy}
@@ -23664,7 +23671,7 @@ function AppContent() {
                   <p>전략을 생성하면 아래에서 전략 전체 보기와 전략 PPT·전략 엑셀 다운로드를 사용할 수 있습니다.</p>
                   <p>확인 필요 표시가 있는 기능·지원 언어·보상 조건은 확인 전 촬영하거나 확정하지 마세요.</p>
                   <button type="button" className="secondary-button compact-button" onClick={() => reviewAndSaveCampaignGuides(activeCampaignForModal)}>가이드 문구 검수·저장</button>
-                  <CampaignBudgetPanel campaign={activeCampaignForModal} recommendations={activeRecommendations} creators={budgetCreators} />
+                  <CampaignBudgetPanel campaign={activeCampaignForModal ? { ...activeCampaignForModal, spend: getActualSpend(activeCampaignForModal, fulfillmentRecords, creatorOperations) } : activeCampaignForModal} recommendations={activeRecommendations} creators={budgetCreators} />
                 <p>캠페인 생성 때 입력한 브랜드/제품 raw를 기준으로 섭외 방향, 후보 우선순위, 메시지 전략을 생성합니다.</p>
                 <PolicyFreshnessNote
                   activePolicy={activeCampaignStrategyPolicy}
@@ -25012,7 +25019,7 @@ function FulfillmentItem({ item, creator, campaign, onAdvance }) {
         </div>
         <div className="fulfillment-amount">
           <span>결제금액</span>
-          <strong>{won(item.paymentAmount)}</strong>
+          <strong>{item.paymentAmount == null ? '지급액 미입력' : won(item.paymentAmount)}</strong>
         </div>
       </div>
 
