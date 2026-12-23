@@ -20,7 +20,7 @@ function hydrationHarness(load) {
     cloudVersionRef: { current: '' },
     skipNextCloudSaveRef: { current: false },
     loadCloudWorkspace: load,
-    normalizeWorkspace: value => value,
+    normalizeWorkspace: value => value, loadWorkspace: value => value,
     setWorkspace: value => { state.workspace = value },
     setCloudWorkspaceLoaded: value => { state.loaded = value },
     setCloudWorkspaceUserId: value => { state.userId = value },

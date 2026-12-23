@@ -5,6 +5,7 @@ import { derivedSyncWarning, saveFailureStatus } from './saveStatus.js'
 import { keepConfirmedTerms, OPERATOR_CONFIRMED_SOURCE, outreachIsSent, planOutreachRebuild } from './outreachRebuild.js'
 import { applyRefreshResults, kstDayKey } from './trackingSchedule.js'
 import { dedupeExternalReportRows as dedupeExternalRows, reportRowsForBrand, reportRowsForCampaign, resolveReportUploadTarget, resolveTrackingRowCampaign, stampReportScope, getPayloadValue, parseMetricNumber, parseRatePercent, rateColumnIsFraction } from './externalReportParsing.js'
+import { NO_BRAND_ID, stripSeedRecords } from './operationalWorkspace.js'
 import { parseMoney } from '../shared/money.js'
 import { clearGmailAuth, gmailAuthForUser, readGmailAuth, writeGmailAuth } from './gmailAuthStore.js'
 import { briefContextHints } from './briefAutoSetup.js'
@@ -1832,6 +1833,37 @@ function formatActivityType(type = '') {
   return labels[normalized] ?? '기록'
 }
 
+// Connected to the team database (or started empty on purpose), the app holds operator data only.
+const OPERATIONAL_START = getBackendConfig().hasSupabase || import.meta.env.VITE_START_EMPTY === 'true'
+const seedRecordIndex = {
+  brandNames: defaultDemoBrandNames,
+  emptyBrief: emptyBrandBrief(defaultBrandBrief),
+  ids: {
+    campaigns: defaultDemoCampaignIds,
+    creators: defaultDemoCreatorIds,
+    creatorGroups: defaultDemoCreatorGroupIds,
+    outreach: defaultDemoOutreachIds,
+    recruitedPool: defaultDemoRecruitedPoolIds,
+    quotes: defaultDemoQuoteIds,
+    fulfillmentRecords: defaultDemoFulfillmentIds,
+    trackedPosts: defaultDemoTrackedPostIds,
+    recommendations: defaultDemoRecommendationIds,
+    activities: new Set(defaultWorkspace.activities.map((item) => item.id)),
+  },
+}
+const noBrandPlaceholder = {
+  id: NO_BRAND_ID,
+  name: '브랜드 없음',
+  owner: '',
+  color: '#94a3b8',
+  brief: { ...emptyBrandBrief(defaultBrandBrief), brandName: '' },
+}
+
+function loadWorkspace(saved) {
+  const workspace = normalizeWorkspace(saved)
+  return OPERATIONAL_START ? stripSeedRecords(workspace, seedRecordIndex) : workspace
+}
+
 function normalizeWorkspace(saved) {
   const isVerificationCreator = (creator) =>
     creator?.handle === '@open.metric.test' || creator?.name === '오픈메트릭 테스트'
@@ -2013,7 +2045,7 @@ function buildBrandScopedWorkspace(workspace, brandId) {
 }
 
 function mergeBrandCloudWorkspaces(workspace, snapshots = []) {
-  return normalizeWorkspace(mergeBrandWorkspaceSnapshots(workspace, snapshots))
+  return loadWorkspace(mergeBrandWorkspaceSnapshots(workspace, snapshots))
 }
 
 function usePersistentState(key, fallback) {
@@ -2021,9 +2053,9 @@ function usePersistentState(key, fallback) {
     try {
       const cached = initialWorkspaceCache(key)
       const saved = cached ? null : window.localStorage.getItem(key)
-      return normalizeWorkspace(cached || (saved ? JSON.parse(saved) : fallback))
+      return loadWorkspace(cached || (saved ? JSON.parse(saved) : fallback))
     } catch {
-      return normalizeWorkspace(fallback)
+      return loadWorkspace(fallback)
     }
   })
 
@@ -8102,7 +8134,7 @@ function AppContent() {
     accessibleBrands.find((brand) => brand.id === activeBrandId) ??
     accessibleBrands[0] ??
     brands[0] ??
-    defaultBrands[0]
+    (OPERATIONAL_START ? noBrandPlaceholder : defaultBrands[0])
   const brandBrief = activeBrand?.brief ?? defaultBrandBrief
   const brandCampaigns = useMemo(
     () => campaigns.filter((campaign) => campaign.brandId === activeBrand.id),
@@ -8475,7 +8507,8 @@ function AppContent() {
       items: group.items,
     }))
     const existingNames = new Set(monitoredRows.map((row) => row.name.toLowerCase()))
-    const topRows = defaultBrandInsightRows
+    // The shipped ranking is sample content; a connected workspace shows only brands it monitors.
+    const topRows = (OPERATIONAL_START ? [] : defaultBrandInsightRows)
       .filter((row) => !existingNames.has(row.name.toLowerCase()))
       .map((row) => ({ ...row, source: 'top', items: [] }))
 
@@ -10957,7 +10990,7 @@ function AppContent() {
           setCloudWorkspaceUserId(authSession.user.id)
           cloudVersionRef.current = result.updatedAt || ''
           skipNextCloudSaveRef.current = true
-          setWorkspace(normalizeWorkspace(result.workspace))
+          setWorkspace(loadWorkspace(result.workspace))
           setCloudSyncStatus({
             mode: 'cloud',
             label: '팀 공유 DB 연결됨',
@@ -11009,7 +11042,7 @@ function AppContent() {
 
         cloudVersionRef.current = event.updatedAt || ''
         skipNextCloudSaveRef.current = true
-        setWorkspace(normalizeWorkspace(event.workspace))
+        setWorkspace(loadWorkspace(event.workspace))
         setCloudSyncStatus((current) => ({
           ...current,
           mode: 'cloud',
@@ -17969,6 +18002,17 @@ function AppContent() {
                 </div>
               </div>
             </section>
+            {backendConfig.hasSupabase ? (
+              <section className="panel settings-main-panel">
+                <div className="panel-heading">
+                  <div>
+                    <span className="mini-label">팀 권한</span>
+                    <h2>팀 계정 및 권한</h2>
+                  </div>
+                </div>
+                <p className="settings-admin-note">팀원 초대, 역할, 브랜드별 접근 권한은 관리자 화면에서 관리합니다. <a href="/admin">관리자 화면 열기</a></p>
+              </section>
+            ) : (
             <section className="panel settings-main-panel">
               <div className="panel-heading">
                 <div>
@@ -18349,6 +18393,7 @@ function AppContent() {
                 </div>
               </details>
             </section>
+            )}
           </section>
         )}
 
@@ -19005,14 +19050,14 @@ function AppContent() {
                 <input type="number" min="1" max="1000" step="1" disabled={realDiscoverySearching} value={realDiscoveryDraft.maxResults} onChange={event => setRealDiscoveryDraft(current => ({ ...current, maxResults: event.target.value }))} />
               </label>}
               <div className="real-discovery-actions">
-                <button
+                {!OPERATIONAL_START && <button
                   className="secondary-button compact-button"
                   type="button"
                   onClick={() => showDemoDiscoveryCandidates('수동 데모 보기')}
                 >
                   데모 후보 보기
-                </button>
-                <button
+                </button>}
+                {!OPERATIONAL_START && <button
                   className="secondary-button compact-button"
                   type="button"
                   onClick={() => {
@@ -19021,7 +19066,7 @@ function AppContent() {
                   }}
                 >
                   {showExampleCreators ? '예시 숨김' : '예시 보기'}
-                </button>
+                </button>}
               </div>
             </div>
 
