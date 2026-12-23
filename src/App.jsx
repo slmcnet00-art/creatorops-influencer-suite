@@ -1854,10 +1854,10 @@ function normalizeWorkspace(saved) {
           ? normalizeBrand({ ...brand, brief: { ...brand.brief, ...saved.brandBrief } }, index)
           : normalizeBrand(brand, index),
       )
-  const normalizedCampaigns = (saved?.campaigns?.length ? saved.campaigns : defaultWorkspace.campaigns).map((campaign) =>
+  const normalizedCampaigns = (Array.isArray(saved?.campaigns) ? saved.campaigns : defaultWorkspace.campaigns).map((campaign) =>
     normalizeCampaign(campaign, normalizedBrands),
   )
-  const normalizedCreators = (saved?.creators?.length
+  const normalizedCreators = (Array.isArray(saved?.creators)
     ? saved.creators.filter((creator) => !isVerificationCreator(creator) && !isLowQualitySavedCreator(creator))
     : defaultWorkspace.creators
   ).map((creator) => normalizeCreator(creator))
@@ -1915,7 +1915,7 @@ function normalizeWorkspace(saved) {
         rawIds: item.rawIds ?? item.dataContract?.rawIds ?? [],
         metricIds: item.metricIds ?? item.dataContract?.metricIds ?? [],
       })),
-    recommendations: saved?.recommendations?.length ? saved.recommendations : defaultWorkspace.recommendations,
+    recommendations: Array.isArray(saved?.recommendations) ? saved.recommendations : defaultWorkspace.recommendations,
     outreach: normalizedOutreach,
     recruitedPool: saved?.recruitedPool ?? defaultWorkspace.recruitedPool,
     quotes: saved?.quotes ?? defaultWorkspace.quotes,
