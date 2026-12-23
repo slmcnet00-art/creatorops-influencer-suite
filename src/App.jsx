@@ -1,3 +1,4 @@
+import { clearGmailAuth, gmailAuthForUser, readGmailAuth, writeGmailAuth } from './gmailAuthStore.js'
 import { briefContextHints } from './briefAutoSetup.js'
 import DocumentReferenceCollector from './DocumentReferenceCollector.jsx'
 import { selectCampaignReference, attachDocumentReference } from '../shared/contentWorkflow.js'
@@ -202,7 +203,6 @@ async function readSpreadsheet(file, options) {
 
 const STORE_KEY = 'creatorops.workspace.v2'
 const TRACKING_DAILY_REFRESH_KEY = 'creatorops.tracking.lastDailyRefresh'
-const GMAIL_AUTH_STORE_KEY = 'creatorops.gmailAuth.v1'
 const GMAIL_OAUTH_STATE_KEY = 'creatorops.gmailOAuthState.v1'
 const GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send'
 const DEFAULT_OUTREACH_MESSAGE_TYPE = 'gifted_seeding'
@@ -7746,13 +7746,10 @@ function AppContent() {
   const [candidatePoolQuery, setCandidatePoolQuery] = useState('')
   const [candidatePoolPage, setCandidatePoolPage] = useState(1)
   const [selectedOutreachIds, setSelectedOutreachIds] = useState([])
-  const [gmailAuth, setGmailAuth] = useState(() => {
-    try {
-      return JSON.parse(window.localStorage.getItem(GMAIL_AUTH_STORE_KEY) || 'null')
-    } catch {
-      return null
-    }
-  })
+  const [storedGmailAuth, setGmailAuth] = useState(() => readGmailAuth(window.localStorage))
+  // A stored Gmail grant is usable only by the CreatorOps user who connected it.
+  const gmailOwnerId = backendConfig.hasSupabase ? authSession?.user?.id || 'signed-out' : ''
+  const gmailAuth = useMemo(() => gmailAuthForUser(storedGmailAuth, gmailOwnerId), [storedGmailAuth, gmailOwnerId])
   const [gmailClock, setGmailClock] = useState(() => Date.now())
   const [gmailSending, setGmailSending] = useState(false)
   const [outreachJob, setOutreachJob] = useState(null)
@@ -11270,7 +11267,8 @@ function AppContent() {
       return undefined
     }
 
-    let cancelled = false
+    // The one-time code and state are already consumed above, so this exchange runs exactly once
+    // and its result is always applied, even if the session token refreshes while it is in flight.
     async function exchangeGoogleCode() {
       try {
         const response = await fetch(apiBaseUrl + '/oauth/google/token', {
@@ -11286,7 +11284,7 @@ function AppContent() {
         const nextAuth = {
           accessToken: payload.data?.accessToken,
           refreshToken: payload.data?.refreshToken || '',
-          expiresAt: payload.data?.expiresAt || gmailClock + Math.max(Number(payload.data?.expiresIn || 3600) - 60, 60) * 1000,
+          expiresAt: payload.data?.expiresAt || Date.now() + Math.max(Number(payload.data?.expiresIn || 3600) - 60, 60) * 1000,
           connectedAt: new Date().toISOString(),
           scope: payload.data?.scope || '',
         }
@@ -11294,21 +11292,16 @@ function AppContent() {
         if (!String(nextAuth.scope).split(/\s+/).includes(GMAIL_SEND_SCOPE)) {
           throw new Error('Gmail 메일 발송 권한이 승인되지 않았습니다. 다시 연결하고 Gmail 발송 권한을 체크해주세요.')
         }
-        if (cancelled) return
-        window.localStorage.setItem(GMAIL_AUTH_STORE_KEY, JSON.stringify(nextAuth))
-        setGmailAuth(nextAuth)
+        setGmailAuth(writeGmailAuth(window.localStorage, nextAuth, authSession?.user?.id))
         showToast('Gmail 계정이 연결되었습니다. 이제 선택한 이메일 제안을 발송할 수 있어요.')
       } catch (exchangeError) {
-        if (!cancelled) showToast(exchangeError instanceof Error ? exchangeError.message : 'Gmail 연결에 실패했습니다.')
+        showToast(exchangeError instanceof Error ? exchangeError.message : 'Gmail 연결에 실패했습니다.')
       }
     }
 
     exchangeGoogleCode()
-
-    return () => {
-      cancelled = true
-    }
-  }, [authSession?.access_token, backendConfig.apiBaseUrl, backendConfig.hasSupabase, gmailClock])
+    return undefined
+  }, [authSession?.access_token, authSession?.user?.id, backendConfig.apiBaseUrl, backendConfig.hasSupabase])
 
 
   const updateWorkspace = (mutator) => {
@@ -11484,6 +11477,9 @@ function AppContent() {
   const disconnectAuth = async () => {
     try {
       await signOut()
+      // The Gmail send grant must not outlive the CreatorOps session on this browser.
+      clearGmailAuth(window.localStorage)
+      setGmailAuth(null)
       setAuthSession(null)
     } catch (error) {
       showToast(error instanceof Error ? error.message : '로그아웃에 실패했어요.')
@@ -16024,8 +16020,7 @@ function AppContent() {
       expiresAt: payload.data.expiresAt || gmailClock + Math.max(Number(payload.data.expiresIn || 3600) - 60, 60) * 1000,
       scope: payload.data.scope || gmailAuth.scope || '',
     }
-    window.localStorage.setItem(GMAIL_AUTH_STORE_KEY, JSON.stringify(nextAuth))
-    setGmailAuth(nextAuth)
+    setGmailAuth(writeGmailAuth(window.localStorage, nextAuth, authSession?.user?.id))
     return nextAuth.accessToken
   }
 
@@ -16055,7 +16050,7 @@ function AppContent() {
   }
 
   const disconnectGmail = () => {
-    window.localStorage.removeItem(GMAIL_AUTH_STORE_KEY)
+    clearGmailAuth(window.localStorage)
     setGmailAuth(null)
     showToast('Gmail 연결을 해제했습니다.')
   }
@@ -16274,7 +16269,7 @@ function AppContent() {
     }
 
     if (failures.some((failure) => Number(failure.httpStatus) === 401)) {
-      window.localStorage.removeItem(GMAIL_AUTH_STORE_KEY)
+      clearGmailAuth(window.localStorage)
       setGmailAuth(null)
     }
 
