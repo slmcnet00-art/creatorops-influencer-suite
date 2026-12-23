@@ -61,3 +61,20 @@ export function publicErrorBody(error) {
   }
   return { status: explicit, internal: false, body: { error: explicit >= 500 ? 'internal_error' : 'request_error', message: error?.message || 'The request could not be processed.' } }
 }
+
+// A Map that forgets its oldest entries beyond `limit`. Re-setting a key keeps it fresh.
+export function createBoundedMap(limit = 5000) {
+  const map = new Map()
+  return {
+    get: (key) => map.get(key),
+    has: (key) => map.has(key),
+    delete: (key) => map.delete(key),
+    get size() { return map.size },
+    set(key, value) {
+      map.delete(key)
+      map.set(key, value)
+      while (map.size > limit) map.delete(map.keys().next().value)
+      return this
+    },
+  }
+}

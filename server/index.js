@@ -42,7 +42,8 @@ import { createCompanyOs } from './companyOs.js'
 import { createLlmOps } from './llmOps.js'
 import { createOsWebhooks } from './osWebhooks.js'
 import { matchesSecret, updateSettings } from './integrationStore.js'
-import { assertApiRole, createRateLimiter, publicErrorBody, secretsEqual } from './apiGuards.js'
+import { fetchPinned } from './pinnedFetch.js'
+import { assertApiRole, createBoundedMap, createRateLimiter, publicErrorBody, secretsEqual } from './apiGuards.js'
 import cors from 'cors'
 import express from 'express'
 import JSZip from 'jszip'
@@ -107,7 +108,8 @@ const OUTREACH_MAX_ATTEMPTS = OUTREACH_POLICY.maxAttempts
 const READINESS_CACHE_TTL_MS = Math.max(60_000, Number(process.env.READINESS_CACHE_TTL_MS || 300_000))
 const WORKSPACE_ID = process.env.WORKSPACE_ID || process.env.VITE_WORKSPACE_ID || 'miping-main'
 const searchCache = new Map()
-const outreachDeliveryMemory = new Map()
+// A duplicate-send shortcut in front of the database record; bounded so it cannot grow forever.
+const outreachDeliveryMemory = createBoundedMap(5000)
 const activeOutreachSendWorkspaces = new Set()
 const aiFeatureConfigMemory = new Map()
 const activeOperationJobs = new Map()
@@ -753,7 +755,8 @@ async function assertPublicKnowledgeUrl(value) {
   if (!addresses.length || addresses.some((item) => isPrivateNetworkAddress(item.address))) {
     throw httpError(400, 'Private or local URLs are not supported.')
   }
-  return safeUrl
+  // The caller connects to exactly this address, so a second DNS answer cannot redirect the request.
+  return { url: safeUrl, address: addresses[0] }
 }
 
 function normalizeKnowledgeDownloadUrl(value) {
@@ -899,11 +902,12 @@ async function downloadKnowledgeResponse(downloadUrls) {
   for (const initialUrl of downloadUrls) {
     let currentUrl = initialUrl
     for (let redirectCount = 0; redirectCount <= 5; redirectCount += 1) {
-      currentUrl = await assertPublicKnowledgeUrl(currentUrl)
-      lastResponse = await fetch(currentUrl, {
+      const target = await assertPublicKnowledgeUrl(currentUrl)
+      currentUrl = target.url
+      lastResponse = await fetchPinned(target.url, target.address, {
         headers: { Accept: 'text/plain,text/markdown,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,*/*;q=0.5', 'User-Agent': 'CreatorOpsKnowledgeImporter/1.0' },
-        redirect: 'manual',
-        signal: AbortSignal.timeout(15_000),
+        timeoutMs: 15_000,
+        maxBytes: AI_KNOWLEDGE_URL_MAX_BYTES,
       })
       if (![301, 302, 303, 307, 308].includes(lastResponse.status)) break
       const location = lastResponse.headers.get('location')
