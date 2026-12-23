@@ -7,6 +7,7 @@ import { applyRefreshResults, kstDayKey } from './trackingSchedule.js'
 import { dedupeExternalReportRows as dedupeExternalRows, reportRowsForBrand, reportRowsForCampaign, resolveReportUploadTarget, resolveTrackingRowCampaign, stampReportScope, getPayloadValue, parseMetricNumber, parseRatePercent, rateColumnIsFraction } from './externalReportParsing.js'
 import { NO_BRAND_ID, stripSeedRecords } from './operationalWorkspace.js'
 import { operatorMessage } from './apiErrorCopy.js'
+import { NavGroup, SectionTabs, WorkspaceTopBar } from './WorkspaceChrome.jsx'
 import { parseMoney } from '../shared/money.js'
 import { clearGmailAuth, gmailAuthForUser, readGmailAuth, writeGmailAuth } from './gmailAuthStore.js'
 import { briefContextHints } from './briefAutoSetup.js'
@@ -17480,6 +17481,28 @@ function AppContent() {
   const activeContentGuidePolicy = getActiveAiPolicyStatus(aiPolicyStatus, 'content-guide')
   const activeCreatorRecommendationPolicy = getActiveAiPolicyStatus(aiPolicyStatus, 'creator-recommendation')
 
+  const saveCreatorEmail = (creatorId, email) => {
+    updateWorkspace((current) => ({
+      ...current,
+      creators: current.creators.map((creator) => (String(creator.id) === String(creatorId) ? { ...creator, contactEmail: email, contactEmailSource: '운영자 입력' } : creator)),
+    }))
+    showToast('이메일을 저장했어요.')
+  }
+  const collaborationTab = visibleSection === 'discovery' ? 'discovery' : visibleSection === 'messages' ? 'messages' : 'collaboration'
+  const collaborationTabs = (
+    <SectionTabs label="인플루언서 협업 화면" active={collaborationTab} tabs={[
+      { id: 'discovery', label: '발굴' },
+      { id: 'collaboration', label: '후보·섭외', count: selectedCampaign?.creatorIds?.length ?? null },
+      { id: 'messages', label: '메시지', count: selectedCampaign ? selectedCampaignOutreach.length : null },
+      { id: 'guides', label: '가이드', disabled: !selectedCampaign, title: '캠페인의 가이드 화면으로 이동합니다' },
+      { id: 'tracking', label: '업로드 추적', count: selectedCampaign ? selectedCampaignTrackedPosts.length : null, disabled: !selectedCampaign, title: '캠페인의 업로드 추적 화면으로 이동합니다' },
+    ]} onSelect={(id) => {
+      if (id === 'collaboration') { setUnifiedTab('collaboration'); setActiveSection('unified') }
+      else if (id === 'guides') openCampaign(selectedCampaign, 'strategy')
+      else if (id === 'tracking') openCampaign(selectedCampaign, 'tracking')
+      else jumpTo(id)
+    }}/>
+  )
   const currentPath = window.location.pathname
   const isAdminPath = currentPath.startsWith('/admin')
   const isYouTubeApiReviewPath = currentPath === '/youtube-api-review'
@@ -17661,15 +17684,18 @@ function AppContent() {
         </div>
 
         {integratedEntry ? <nav className="nav-list iw-main-nav" aria-label="주요 메뉴">
-          {canAccessSection('dashboard') && <NavButton active={visibleSection === 'unified' && ['home','brand','connection'].includes(unifiedTab)} icon={<LayoutDashboard size={18}/>} label="통합 홈" onClick={() => {setUnifiedTab('home');setActiveSection('unified')}}/>}
+          {canAccessSection('dashboard') && <NavButton active={visibleSection === 'unified' && ['home','brand','connection'].includes(unifiedTab)} icon={<LayoutDashboard size={18}/>} label="홈" onClick={() => {setUnifiedTab('home');setActiveSection('unified')}}/>}
+          <NavGroup>준비</NavGroup>
           {canAccessSection('campaigns') && <NavButton active={visibleSection === 'campaigns'} icon={<Target size={18}/>} label="캠페인" onClick={() => jumpTo('campaigns')}/>}
           {canAccessSection('references') && <NavButton active={visibleSection === 'references' && referenceMode !== 'studio'} icon={<ImageIcon size={18}/>} label="레퍼런스" onClick={() => {setReferenceMode('content');jumpTo('references')}}/>}
-          {canAccessSection('references') && <NavButton active={(visibleSection === 'unified' && unifiedTab === 'plan') || (visibleSection === 'references' && referenceMode === 'studio')} icon={<ClipboardList size={18}/>} label="콘텐츠 기획·전략" onClick={() => {setUnifiedTab('plan');setActiveSection('unified')}}/>}
-          {canAccessSection('discovery') && <NavButton active={(visibleSection === 'unified' && unifiedTab === 'collaboration') || visibleSection === 'discovery'} icon={<UsersRound size={18}/>} label="인플루언서 협업" onClick={() => {setUnifiedTab('collaboration');setActiveSection('unified')}}/>}
-          {canAccessSection('references') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'owned'} icon={<Film size={18}/>} label="자체 콘텐츠 제작" onClick={() => {setUnifiedTab('owned');setActiveSection('unified')}}/>}
-          {canAccessSection('messages') && <NavButton active={visibleSection === 'messages'} icon={<MessageSquare size={18}/>} label="메시지" onClick={() => jumpTo('messages')}/>}
-          {canAccessSection('report') && <NavButton active={visibleSection === 'report'} icon={<BarChart3 size={18}/>} label="성과 리포트" onClick={() => jumpTo('report')}/>}
-          {canAccessSection('groups') && <NavButton active={visibleSection === 'groups'} icon={<FolderOpen size={18}/>} label="저장한 크리에이터" onClick={() => jumpTo('groups')}/>}
+          {canAccessSection('references') && <NavButton active={(visibleSection === 'unified' && unifiedTab === 'plan') || (visibleSection === 'references' && referenceMode === 'studio')} icon={<ClipboardList size={18}/>} label="기획·전략" onClick={() => {setUnifiedTab('plan');setActiveSection('unified')}}/>}
+          <NavGroup>실행</NavGroup>
+          {canAccessSection('discovery') && <NavButton active={(visibleSection === 'unified' && unifiedTab === 'collaboration') || ['discovery','messages'].includes(visibleSection)} icon={<UsersRound size={18}/>} label="인플루언서 협업" onClick={() => {setUnifiedTab('collaboration');setActiveSection('unified')}}/>}
+          {canAccessSection('references') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'owned'} icon={<Film size={18}/>} label="자체 제작" onClick={() => {setUnifiedTab('owned');setActiveSection('unified')}}/>}
+          <NavGroup>성과</NavGroup>
+          {canAccessSection('report') && <NavButton active={visibleSection === 'report'} icon={<BarChart3 size={18}/>} label="리포트" onClick={() => jumpTo('report')}/>}
+          <NavGroup>자산</NavGroup>
+          {canAccessSection('groups') && <NavButton active={visibleSection === 'groups'} icon={<FolderOpen size={18}/>} label="크리에이터 풀" onClick={() => jumpTo('groups')}/>}
           <button className={`nav-item mobile-settings-nav ${visibleSection === 'settings' ? 'active' : ''}`} type="button" aria-label="설정" onClick={() => jumpTo('settings')}><Settings size={18}/></button>
         </nav> : <>
         <nav className="nav-list" aria-label="주요 메뉴">
@@ -17765,6 +17791,8 @@ function AppContent() {
       </aside>
 
       <main className="workspace">
+        {integratedEntry && <WorkspaceTopBar brands={accessibleBrands} brand={activeBrand} onBrand={switchBrand} onAddBrand={canManagePermissions ? () => setModal({ type: 'brand' }) : undefined}
+          campaigns={brandCampaigns} campaign={selectedCampaign} onCampaign={value => setSelectedCampaignId(resolveRecordId(brandCampaigns, value))} syncStatus={cloudSyncStatus}/>}
         {workspaceCacheError && <p role="alert" className="workspace-help">{workspaceCacheError}</p>}
         {!(integratedEntry && visibleSection === 'unified') && <header className="topbar" id="dashboard">
           <div>
@@ -17779,7 +17807,8 @@ function AppContent() {
           </div>
         </header>}
 
-        {['discovery', 'messages'].includes(visibleSection) && (
+        {integratedEntry && ['discovery', 'messages'].includes(visibleSection) && collaborationTabs}
+        {!integratedEntry && ['discovery', 'messages'].includes(visibleSection) && (
           <section className="campaign-context-bar" aria-label="현재 작업 캠페인">
             <div className="campaign-context-main">
               <span className="mini-label">현재 캠페인</span>
@@ -17827,6 +17856,8 @@ function AppContent() {
           canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} canReadContent={canAccessSection('references')} canReport={canAccessSection('report')}
           strategyBusy={campaignGenerationProgress}
           onViewChange={integratedEntry ? setUnifiedTab : undefined}
+          hasGlobalContext={integratedEntry} collaborationTabs={collaborationTabs} outreach={selectedCampaignOutreach} onSaveContact={saveCreatorEmail}
+          onTracking={() => selectedCampaign && openCampaign(selectedCampaign, 'tracking')}
           collaborators={getCreatorsByIds(creators, selectedCampaign?.creatorIds || [])}
           recruited={selectedCampaignRecruitedPool} trackedPosts={selectedCampaignTrackedPosts}
           onDiscovery={canAccessSection('discovery') ? () => jumpTo('discovery') : undefined}
@@ -21618,45 +21649,36 @@ function AppContent() {
                   hidden
                   onChange={handleTrackingBulkUpload}
                 />
-                <button className="primary-button compact-button" type="button" title="콘텐츠 추적 단일 추가" onClick={() => setModal({ type: 'tracking' })}>
+                <button className="secondary-button compact-button" type="button" title="콘텐츠 추적 단일 추가" onClick={() => setModal({ type: 'tracking' })}>
                   <Plus size={15} />
                   콘텐츠 추가
-                </button>
-                <span className="report-action-divider" aria-hidden="true" />
-                <button className="secondary-button compact-button" type="button" title="콘텐츠 추적 대량 등록 양식 다운로드" onClick={downloadTrackingBulkTemplate}>
-                  <Download size={15} />
-                  대량 양식
-                </button>
-                <button className="secondary-button compact-button" type="button" title="콘텐츠 추적 내역 일괄 업로드" onClick={() => trackingBulkInputRef.current?.click()}>
-                  <Plus size={15} />
-                  대량 업로드
                 </button>
                 <button className="secondary-button compact-button" type="button" title="성과 데이터 즉시 갱신" onClick={refreshTracking}>
                   <RefreshCw size={15} /> 성과 갱신
                 </button>
-                <button className="secondary-button compact-button" type="button" title="성과 보고서 다운로드" onClick={exportPerformanceReport}>
+                <details className="wc-more">
+                  <summary className="secondary-button compact-button" title="대량 등록과 검토 기록">더보기</summary>
+                  <div className="wc-more-menu">
+                    <button type="button" onClick={downloadTrackingBulkTemplate}><Download size={15} /> 대량 등록 양식 받기</button>
+                    <button type="button" onClick={() => trackingBulkInputRef.current?.click()}><Plus size={15} /> 대량 업로드</button>
+                    <button type="button" onClick={() => {
+                      updateWorkspace((current) => appendActivity(current, 'report', '리포트 검토 완료'))
+                      showToast('리포트 검토 완료 상태로 저장했어요.')
+                    }}><CheckCircle2 size={15} /> 검토 완료로 기록</button>
+                  </div>
+                </details>
+                <button className="primary-button compact-button" type="button" title="성과 보고서 다운로드" onClick={exportPerformanceReport}>
                   <Download size={15} /> 보고서 다운로드
-                </button>
-                <button
-                  className="secondary-button compact-button"
-                  type="button"
-                  title="리포트 검토"
-                  onClick={() => {
-                    updateWorkspace((current) => appendActivity(current, 'report', '리포트 검토 완료'))
-                    showToast('리포트 검토 완료 상태로 저장했어요.')
-                  }}
-                >
-                  <CheckCircle2 size={15} /> 검토 완료
                 </button>
               </div>
             </div>
 
-            <label className="report-campaign-picker">리포트 캠페인
+            {!integratedEntry && <label className="report-campaign-picker">리포트 캠페인
               <select aria-label="리포트 캠페인" value={selectedCampaign?.id ?? ''} onChange={event => setSelectedCampaignId(brandCampaigns.find(campaign => String(campaign.id) === event.target.value)?.id)}>
                 {!brandCampaigns.length && <option value="">캠페인 없음</option>}
                 {brandCampaigns.map(campaign => <option key={campaign.id} value={campaign.id}>{campaign.name}</option>)}
               </select>
-            </label>
+            </label>}
             <CampaignReport
               activeTab={reportTab}
               onTabChange={setReportTab}
