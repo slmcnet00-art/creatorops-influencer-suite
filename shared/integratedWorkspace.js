@@ -132,3 +132,13 @@ export function productionDetails(row, sourcePlan) {
   const createdAt = typeof row.createdAt === 'string' && Number.isFinite(Date.parse(row.createdAt)) ? new Date(row.createdAt).toISOString() : null
   return { recordLabel, sourceLabel, conditionsLabel: conditions.join(' · '), createdAt }
 }
+
+export function productionVersionLabel(row, campaign, selectedId) {
+  if (!campaign?.id || typeof row.sourceKey !== 'string') return ''
+  const prefix = `${campaign.id}:`
+  if (!row.sourceKey.startsWith(prefix)) return ''
+  if (!selectedId) return '현재 선택 기획 없음 · 이전 전달 기록'
+  const current = `${prefix}${selectedId}`
+  if (row.sourceKey === current || row.sourceKey.startsWith(`${current}:wf2:`)) return '현재 선택한 기획 버전'
+  return '이전 기획 버전'
+}

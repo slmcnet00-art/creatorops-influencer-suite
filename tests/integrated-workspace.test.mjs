@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isIntegratedWorkspace, contentflowLink, productionBoard, productionDetails } from '../shared/integratedWorkspace.js'
+import { isIntegratedWorkspace, contentflowLink, productionBoard, productionDetails, productionVersionLabel } from '../shared/integratedWorkspace.js'
 
 test('integrated entry is isolated from existing CreatorOps paths', () => {
   assert.equal(isIntegratedWorkspace('/workspace'), true)
@@ -49,4 +49,13 @@ test('legacy or invalid metadata does not invent a timestamp, version or platfor
   const detail=productionDetails({recordKind:'draft',createdAt:'unknown',execution:{objective:'constructor',platforms:['constructor','invented']}})
   assert.deepEqual(detail,{recordLabel:'',sourceLabel:'',conditionsLabel:'',createdAt:null})
   assert.equal(productionDetails({recordKind:'draft',itemId:5,sourcePlanItemId:6}).sourceLabel,'원본 기획 #6')
+})
+
+test('production cards identify selected planning versions without confusing similar identifiers or unlinked records',()=>{
+  const campaign={id:'c'}
+  assert.equal(productionVersionLabel({sourceKey:'c:v1:wf2:abc'},campaign,'v1'),'현재 선택한 기획 버전')
+  assert.equal(productionVersionLabel({sourceKey:'c:v10:wf2:abc'},campaign,'v1'),'이전 기획 버전')
+  assert.match(productionVersionLabel({sourceKey:'c:v1'},campaign,null),/이전 전달 기록/)
+  assert.equal(productionVersionLabel({sourceKey:'cc:v1'},campaign,'v1'),'')
+  assert.equal(productionVersionLabel({},campaign,'v1'),'')
 })

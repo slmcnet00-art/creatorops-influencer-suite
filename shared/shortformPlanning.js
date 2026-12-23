@@ -83,7 +83,11 @@ export function saveShortformPlan(campaign, record) {
   record = { ...record, plan: { ...record.plan, referenceApplications: provenReferenceApplications(record.plan, record.input) } }
   const references = [...new Map([...(campaign.guideReferences || []), ...record.input.references.map(r => ({ ...r, analysis: r.observation || '장면 확인 전 기획 참고', source: r.source || '사용자 선택 자료' }))].map(r => [referenceKey(r.url) || r.url, r])).values()]
   if (references.length > 6) fail('캠페인 참고자료가 6개를 초과합니다. 기존 연결을 정리한 뒤 기획을 저장해주세요.')
-  return { ...campaign, shortformPlans: [record, ...(campaign.shortformPlans || []).filter(p => p.id !== record.id)].slice(0, 30), shortformSelectedPlanId: record.id, guideReferences: references }
+  return { ...campaign, workflowStatus:'planned', shortformPlans: [record, ...(campaign.shortformPlans || []).filter(p => p.id !== record.id)].slice(0, 30), shortformSelectedPlanId: record.id, guideReferences: references }
+}
+export function updateShortformPlanFeedback(campaign, record) {
+  if (!campaign?.shortformPlans?.some(plan => plan.id === record?.id)) fail('저장된 기획을 다시 열어 피드백을 기록해주세요.')
+  return campaign.shortformPlans.map(plan => plan.id === record.id ? { ...plan, checklist:record.checklist, feedback:record.feedback } : plan)
 }
 export function shortformPlanText(record, { includeEvidence = true } = {}) {
   const p = record.plan, input = record.input
