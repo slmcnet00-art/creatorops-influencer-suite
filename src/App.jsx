@@ -10327,10 +10327,10 @@ function AppContent() {
   }, [backendConfig.hasSupabase])
 
   const refreshDataRoomApiStatus = useCallback(async () => {
-    const result = await loadDataRoomApiStatus()
+    const result = await loadDataRoomApiStatus(authSession?.access_token)
     setDataRoomApiStatus(result)
     return result
-  }, [])
+  }, [authSession?.access_token])
 
   useEffect(() => {
     const isDataRoomRoute = window.location.pathname.toLowerCase().startsWith('/admin')
@@ -10338,7 +10338,7 @@ function AppContent() {
     let cancelled = false
 
     async function loadRecentApiEvents() {
-      const statusResult = await loadDataRoomApiStatus()
+      const statusResult = await loadDataRoomApiStatus(authSession?.access_token)
       if (!cancelled) setDataRoomApiStatus(statusResult)
       if (!backendConfig.hasSupabase) return
       try {
@@ -10363,7 +10363,7 @@ function AppContent() {
     return () => {
       cancelled = true
     }
-  }, [backendConfig.hasSupabase, visibleSection])
+  }, [authSession?.access_token, backendConfig.hasSupabase, visibleSection])
 
   const handleExternalReportImport = async (event) => {
     const file = event.target.files?.[0]
@@ -11330,7 +11330,8 @@ function AppContent() {
 
     const syncAiPolicyStatus = async () => {
       try {
-        const response = await fetch(`${apiBaseUrl}/ai/policy-status`, { cache: 'no-store' })
+        if (!authSession?.access_token) return
+        const response = await fetch(`${apiBaseUrl}/ai/policy-status`, { cache: 'no-store', headers: { Authorization: `Bearer ${authSession.access_token}` } })
         if (!response.ok) throw new Error('AI policy status sync failed')
         const result = await response.json()
         if (cancelled) return

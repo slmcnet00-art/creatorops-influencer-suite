@@ -13,7 +13,9 @@ const apiBaseUrl = (
 const statusUrl = `${apiBaseUrl}/data-room/status`
 
 try {
-  const response = await fetch(statusUrl)
+  // The endpoint is restricted; the deployment job secret authorizes this check.
+  const response = await fetch(statusUrl, { headers: process.env.CRON_SECRET ? { 'x-cron-secret': process.env.CRON_SECRET } : {} })
+  if (response.status === 401 || response.status === 403) throw new Error('Set CRON_SECRET (same value as the API service) to run this check.')
   const payload = await response.json()
   const logging = payload.dataRoomLogging || {}
   const checks = payload.checks || {}

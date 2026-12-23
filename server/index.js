@@ -42,6 +42,7 @@ import { createCompanyOs } from './companyOs.js'
 import { createLlmOps } from './llmOps.js'
 import { createOsWebhooks } from './osWebhooks.js'
 import { matchesSecret, updateSettings } from './integrationStore.js'
+import { assertApiRole, createRateLimiter, publicErrorBody, secretsEqual } from './apiGuards.js'
 import cors from 'cors'
 import express from 'express'
 import JSZip from 'jszip'
@@ -486,7 +487,7 @@ async function checkDataRoomTables(status = getDataRoomLogStatus()) {
   }
 }
 
-app.get('/data-room/status', async (request, response) => {
+app.get('/data-room/status', requireAdminOrCronAccess, async (request, response) => {
   const status = getDataRoomLogStatus()
   if (!status.configured) {
     response.json({
@@ -1054,6 +1055,8 @@ async function requireAdminWorkspaceAccess(request, _response, next) {
   }
 }
 
+const consumeApiRateLimit = createRateLimiter()
+
 async function requireWorkspaceAccess(request, _response, next) {
   try {
     const authorization = String(request.headers.authorization || '')
@@ -1082,6 +1085,9 @@ async function requireWorkspaceAccess(request, _response, next) {
     if (membershipError) throw membershipError
     if (!membership) throw httpError(403, 'Active workspace access is required.')
     request.workspaceUser = { id: user.id, role: membership.role, email: user.email }
+    const guardedPath = request.originalUrl.split('?')[0]
+    assertApiRole(guardedPath, request.workspaceUser)
+    consumeApiRateLimit(user.id, guardedPath)
     next()
   } catch (error) {
     next(error)
@@ -1141,6 +1147,13 @@ function isUuid(value) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ''))
 }
 
+// Diagnostics expose table names and row counts: administrators or the deployment job secret only.
+function requireAdminOrCronAccess(request, response, next) {
+  const expected = String(process.env.CRON_SECRET || '').trim()
+  if (expected && secretsEqual(String(request.headers['x-cron-secret'] || '').trim(), expected)) { next(); return }
+  requireAdminWorkspaceAccess(request, response, next)
+}
+
 function requireCronAccess(request, _response, next) {
   const expected = String(process.env.CRON_SECRET || '').trim()
   const authorization = String(request.headers.authorization || '')
@@ -1149,7 +1162,7 @@ function requireCronAccess(request, _response, next) {
     next(httpError(503, 'Scheduled job authentication is not configured.'))
     return
   }
-  if (!supplied || supplied.length !== expected.length || supplied !== expected) {
+  if (!secretsEqual(supplied, expected)) {
     next(httpError(401, 'Scheduled job authentication failed.'))
     return
   }
@@ -1915,7 +1928,7 @@ app.post('/ai/recommendations/enrich', async (request, response, next) => {
   }
 })
 
-app.get('/ai/policy-status', async (_request, response, next) => {
+app.get('/ai/policy-status', requireWorkspaceAccess, async (_request, response, next) => {
   try {
     const policies = (await getAiFeatureConfigs())
       .filter((config) => config.status === 'active')
@@ -2815,11 +2828,9 @@ app.use((error, request, response, next) => {
     next(error)
     return
   }
-  const status = error.status || 500
-  response.status(status).json({
-    error: status >= 500 ? 'internal_error' : 'request_error',
-    message: error.message || 'Unexpected server error.',
-  })
+  const failure = publicErrorBody(error)
+  if (failure.internal) console.error(`Unhandled API error on ${request.method} ${request.path}:`, error)
+  response.status(failure.status).json(failure.body)
 })
 
 app.listen(port, () => {

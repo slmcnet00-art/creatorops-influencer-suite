@@ -78,9 +78,10 @@ export async function runAdminOperationJob(accessToken, jobName) {
   return fetchAdminApi(`/admin/jobs/${encodeURIComponent(jobName)}/run`, accessToken, { method: 'POST' })
 }
 
-export async function loadDataRoomApiStatus() {
+export async function loadDataRoomApiStatus(accessToken = '') {
   try {
-    const response = await fetch(getCreatorOpsApiUrl('/data-room/status'))
+    if (!accessToken) return { ok: false, message: '관리자 로그인 후 API 상태를 확인할 수 있습니다.', payload: {} }
+    const response = await fetch(getCreatorOpsApiUrl('/data-room/status'), { headers: { Authorization: `Bearer ${accessToken}` } })
     const payload = await response.json().catch(() => ({}))
     if (!response.ok) {
       return {
