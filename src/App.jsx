@@ -1,3 +1,4 @@
+import { buildFollowUpItem, followUpEligibility, followUpNumber, hasDuplicateSentOutreach, outreachIdempotencyKey } from './outreachFollowUp.js'
 import { adminConfigForWorkspace, policiesForWorkspace } from './adminConfigStorage.js'
 import { removeCampaignRecords, removePoolOutreach, tsvCell } from './workspaceCleanup.js'
 import { derivedSyncWarning, saveFailureStatus } from './saveStatus.js'
@@ -1699,16 +1700,6 @@ function buildContactPlan(creator, channelId, message = '', campaignName = '') {
     ...channel,
     url: getContactUrl(creator, id, message, campaignName),
   }
-}
-
-function hasDuplicateSentOutreach(item, outreach = []) {
-  if (!item?.creatorId || !item?.campaignId) return false
-  return outreach.some((candidate) =>
-    candidate.id !== item.id &&
-    candidate.creatorId === item.creatorId &&
-    candidate.campaignId === item.campaignId &&
-    (candidate.sentAt || candidate.status === '발송 완료'),
-  )
 }
 
 function buildOutreachTimeline(item = {}) {
@@ -9136,7 +9127,8 @@ function AppContent() {
         ...recommendationRows.map((record) => record.creatorId),
         ...assignedCreatorIds,
       ].filter(Boolean))
-      const outreachRows = selectedCampaignOutreach.filter((record) => recordMarket(record) === market.country)
+      // Reminders are extra mail to an already contacted creator, not another contact.
+      const outreachRows = selectedCampaignOutreach.filter((record) => recordMarket(record) === market.country && !followUpNumber(record))
       const responseRows = outreachRows.filter((record) => (
         record.responseAt || String(record.status || '').includes('응답') || String(record.status || '').includes('섭외')
       ))
@@ -16152,7 +16144,7 @@ function AppContent() {
     if (!deliverableItems.length) {
       showToast(locallyCampaignExcluded || locallyGloballySuppressed
         ? '선택한 이메일이 캠페인 제외 또는 전체 수신 거부 상태여서 발송을 차단했습니다.'
-        : '이미 발송된 동일 캠페인·크리에이터 조합입니다. 중복 발송을 차단했습니다.')
+        : '이미 발송된 메일입니다. 다시 연락하려면 메시지 상세에서 \'후속 메일 작성\'을 사용하세요.')
       return
     }
 
@@ -16204,7 +16196,7 @@ function AppContent() {
               to: getCreatorContactEmail(creator),
               subject: item.subject || buildOutreachSubject(item.messageType, campaign, item.marketCountry),
               message: item.message,
-              idempotencyKey: `${item.campaignId}:${item.creatorId}:email`,
+              idempotencyKey: outreachIdempotencyKey(item),
             }
           }),
         },
@@ -16494,6 +16486,32 @@ function AppContent() {
       ),
     )
     showToast('응답 메모와 로그를 저장했어요.')
+  }
+
+  const createOutreachFollowUp = (itemId) => {
+    const original = outreach.find((item) => item.id === itemId)
+    const eligibility = followUpEligibility(original, outreach)
+    if (!eligibility.allowed) {
+      showToast(eligibility.reason)
+      return
+    }
+    const creator = creators.find((candidate) => candidate.id === original.creatorId)
+    const campaign = campaigns.find((candidate) => candidate.id === original.campaignId)
+    const followUp = buildFollowUpItem(original, {
+      id: createId(),
+      number: eligibility.number,
+      creatorName: creator?.name || '',
+      language: campaign ? getCampaignMarketForCountry(campaign, original.marketCountry).language : 'ko',
+      createdAt: nowLabel(),
+    })
+    updateWorkspace((current) =>
+      appendActivity({ ...current, outreach: current.outreach.flatMap((item) => item.id === original.id ? [item, followUp] : [item]) }, 'outreach', `${creator?.name || '크리에이터'} 후속 메일 ${eligibility.number}차 초안 생성`),
+    )
+    setOutreachSubjectDraft(followUp.subject)
+    setOutreachMessageDraft(followUp.message)
+    setOutreachOfferAmountDraft('')
+    setModal({ type: 'outreachDetail', itemId: followUp.id })
+    showToast(`후속 메일 ${eligibility.number}차 초안을 만들었어요. 내용을 확인한 뒤 발송하세요.`)
   }
 
   const openOutreachDetail = (itemId) => {
@@ -23858,7 +23876,7 @@ function AppContent() {
                     {activeOutreachDetailPlan?.shortLabel ?? '수동'}
                   </span>
                 </div>
-                <strong>💌 {activeOutreachDetailCreator?.name ?? '크리에이터'}에게 보낼 제안 메시지</strong>
+                <strong>💌 {activeOutreachDetailCreator?.name ?? '크리에이터'}에게 보낼 {followUpNumber(activeOutreachDetail) ? `후속 메일 ${followUpNumber(activeOutreachDetail)}차` : '제안 메시지'}</strong>
                 <p>{activeOutreachDetailCampaign?.name ?? '캠페인 없음'} · {activeOutreachDetail.createdAt} · {activeOutreachDetailPlan?.label ?? '연락 채널 확인'}</p>
                 <div className="outreach-contact-summary">
                   <span>연락 이메일</span>
@@ -23971,6 +23989,11 @@ function AppContent() {
                       <ArrowUpRight size={14} />
                       채널 열기
                     </a>
+                  )}
+                  {activeOutreachDetailEmail && followUpEligibility(activeOutreachDetail, outreach).allowed && (
+                    <button className="secondary-button compact-button" type="button" onClick={() => createOutreachFollowUp(activeOutreachDetail.id)}>
+                      후속 메일 작성
+                    </button>
                   )}
                   {activeOutreachDetailEmail && (
                     <>
