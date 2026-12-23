@@ -1,3 +1,4 @@
+import { briefContextHints } from './briefAutoSetup.js'
 import DocumentReferenceCollector from './DocumentReferenceCollector.jsx'
 import { selectCampaignReference, attachDocumentReference } from '../shared/contentWorkflow.js'
 import ReferencePlanningActions from './ReferencePlanningActions.jsx'
@@ -5032,40 +5033,15 @@ function buildAutoBriefSetup(rawText) {
   const product = productSection.split(/\r?\n/).find(Boolean) || '캠페인 제품'
   const targets = parseInfluencerTargets(targetSection || text)
   const platforms = uniqueList(targets.map((target) => target.platform)).filter((item) => platformOptions.includes(item))
-  const categoryHints = [
-    text.includes('펫') || text.includes('강아지') || text.includes('반려견') || text.includes('켄넬') ? '펫' : '',
-    text.includes('공동구매') ? '공동구매' : '',
-    text.includes('리뷰') || text.includes('비교') ? '리뷰' : '',
-    text.includes('여행') || text.includes('차량') ? '아웃도어' : '',
-  ]
+  const hints = briefContextHints(text, product === '캠페인 제품' ? '' : product)
+  const categoryHints = hints.categories
   const categories = uniqueList(categoryHints).filter((item) => categoryOptions.includes(item))
   const minFollowers = Math.min(...targets.map((target) => target.minFollowers).filter(Boolean))
   const maxFollowers = Math.max(...targets.map((target) => target.maxFollowers).filter(Boolean))
   const hasFollowerRange = Number.isFinite(minFollowers) && Number.isFinite(maxFollowers)
   const priceMatch = text.match(/[₩￦]\s*[\d,]+/)
-  const hasTravelUseCase = /IATA|항공|비행기|좌석|차량|안전벨트/i.test(text)
-  const hasAnxietyUseCase = /분리불안|자발적으로|거부|환불|강아지가/i.test(text)
-  const hasProofUseCase = /검증|그래프|측정|규격|비포애프터|Day\s*\d+/i.test(text)
-  const keywordHints = [
-    product,
-    '반려견 이동장',
-    text.includes('켄넬') ? '켄넬' : '',
-    hasTravelUseCase ? 'IATA 항공 규격' : '',
-    hasTravelUseCase ? '차량 안전벨트 고정' : '',
-    hasTravelUseCase ? '비행기 좌석 아래 수납' : '',
-    hasAnxietyUseCase ? '분리불안' : '',
-    hasAnxietyUseCase ? '펫 퍼스펙티브' : '',
-    hasProofUseCase ? '행동 검증' : '',
-    text.includes('사이즈') ? '견체중별 사이즈' : '',
-    priceMatch ? `${priceMatch[0].replace(/\s/g, '')} 가격 우위` : '',
-    text.includes('환불') ? '30일 환불 약속' : '',
-  ]
-  const exclusions = [
-    text.includes('거명') ? '경쟁사 실명 거명' : '',
-    /IATA|항공/i.test(text) ? '항공사 승인 과장' : '',
-    text.includes('분리불안') ? '의학적 치료 효능 과장' : '',
-    '안전 보장 단정',
-  ]
+  const keywordHints = hints.keywords
+  const exclusions = hints.exclusions
   const targetSummary = targets
     .map((target) => {
       const range = target.minFollowers && target.maxFollowers
@@ -5096,7 +5072,7 @@ function buildAutoBriefSetup(rawText) {
       maxPrice: defaultBrandBrief.maxPrice,
     },
     discovery: {
-      query: joinKeywords(['펫', '강아지', '반려견', '켄넬', product, '펫스타그램', '펫 채널']),
+      query: joinKeywords(hints.discoveryTerms),
       platform: '전체',
       category: categories[0] ?? '전체',
       filters: {
@@ -5152,8 +5128,8 @@ function clampNumber(value, min, max) {
 
 function buildBriefDiscoveryCreators(setup, existingCreators = []) {
   const targetFallbacks = [
-    { platform: 'YouTube', label: 'YouTube', count: 3, minFollowers: 50000, maxFollowers: 500000, persona: '펫 채널', raw: 'YouTube 펫 채널' },
-    { platform: 'Instagram', label: 'Instagram', count: 5, minFollowers: 5000, maxFollowers: 30000, persona: '펫스타그램', raw: 'Instagram 펫스타그램' },
+    { platform: 'YouTube', label: 'YouTube', count: 3, minFollowers: 50000, maxFollowers: 500000, persona: '리뷰 채널', raw: 'YouTube 리뷰 채널' },
+    { platform: 'Instagram', label: 'Instagram', count: 5, minFollowers: 5000, maxFollowers: 30000, persona: '리뷰 계정', raw: 'Instagram 리뷰 계정' },
   ]
   const targets = setup.targets.length ? setup.targets : targetFallbacks
   const existingByKey = new Map(existingCreators.filter((creator) => creator.discoveryKey).map((creator) => [creator.discoveryKey, creator]))
@@ -5170,11 +5146,7 @@ function buildBriefDiscoveryCreators(setup, existingCreators = []) {
     'https://images.unsplash.com/photo-1548199973-03cce0bbc87b?auto=format&fit=crop&w=160&q=80',
     'https://images.unsplash.com/photo-1537151608828-ea2b11777ee8?auto=format&fit=crop&w=160&q=80',
   ]
-  const nameTemplates = {
-    YouTube: ['펫 이동장 리뷰 채널', '강아지 여행 브이로그', '반려견 안전 이동 채널', '소형견 케어 채널'],
-    Instagram: ['펫스타그램 이동생활', '소형견 데일리그램', '반려견 여행그램', '강아지 켄넬핏', '펫용품 실사용그램'],
-    TikTok: ['펫 숏폼 셀러', '강아지 생활템 리뷰어', '반려견 공동구매 셀러'],
-  }
+  const nameTemplates = {}
   let serial = 0
 
   return targets.flatMap((target) => {
@@ -5217,7 +5189,7 @@ function buildBriefDiscoveryCreators(setup, existingCreators = []) {
         ...(existing ?? {}),
         id: existing?.id ?? createId(),
         name: existing?.name ?? `${templates[index % templates.length]} ${String(index + 1).padStart(2, '0')}`,
-        handle: existing?.handle ?? `@${target.platform.toLowerCase()}.pet.discovery${String(index + 1).padStart(2, '0')}`,
+        handle: existing?.handle ?? `@${target.platform.toLowerCase()}.brief.discovery${String(index + 1).padStart(2, '0')}`,
         avatar: existing?.avatar ?? avatarPool[(serial - 1) % avatarPool.length],
         platform: target.platform,
         profileUrl: existing?.profileUrl ?? '',
