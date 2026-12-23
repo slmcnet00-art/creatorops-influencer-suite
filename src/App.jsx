@@ -1,3 +1,4 @@
+import { removeCampaignRecords, removePoolOutreach, tsvCell } from './workspaceCleanup.js'
 import { derivedSyncWarning, saveFailureStatus } from './saveStatus.js'
 import { keepConfirmedTerms, OPERATOR_CONFIRMED_SOURCE, outreachIsSent, planOutreachRebuild } from './outreachRebuild.js'
 import { applyRefreshResults, kstDayKey } from './trackingSchedule.js'
@@ -1756,6 +1757,7 @@ function normalizeCreator(creator) {
     profileUrl: creator.profileUrl ?? fallback?.profileUrl ?? '',
     preferredContactChannel: creator.preferredContactChannel ?? fallback?.preferredContactChannel,
     isDemo: creator.isDemo ?? fallback?.isDemo ?? false,
+    topics: Array.isArray(creator.topics) ? creator.topics : Array.isArray(fallback?.topics) ? fallback.topics : [],
   }
   return { ...nextCreator, preferredContactChannel: getRecommendedContactChannelId(nextCreator) }
 }
@@ -3761,6 +3763,8 @@ function normalizeContentReference(item) {
 }
 
 function isLowQualitySavedReference(item) {
+  // A monitored brand is saved with its homepage, not a post URL; content rules do not apply to it.
+  if ((item.referenceKind || item.trackingType) === 'brand') return false
   const platform = item.platform || inferPlatformFromUrl(item.url)
   if (['Instagram', 'TikTok'].includes(platform) && !isValidReferenceContentUrl(item.url, platform)) return true
 
@@ -4798,10 +4802,7 @@ function rowsToTsv(rows) {
     .map((row) =>
       row
         .map((cell) =>
-          String(cell ?? '')
-            .replaceAll('\t', ' ')
-            .replaceAll('\r', ' ')
-            .replaceAll('\n', ' '),
+          tsvCell(cell),
         )
         .join('\t'),
     )
@@ -8465,7 +8466,8 @@ function AppContent() {
       category: group.latestItem?.category || '저장 브랜드',
       country: group.countries[0] || activeBrand.country || 'KR',
       platform: group.platforms[0] || 'All',
-      creators: Math.max(group.items.length * 37, Number(group.latestItem?.accountFollowers || 0)),
+      // Only a stored figure is shown; there is no way to derive a creator count from saved items.
+      creators: Number(group.latestItem?.accountFollowers || 0) || null,
       contents: group.items.length,
       views: group.views,
       engagement: group.views ? ((group.likes + group.comments + group.shares) / group.views) * 100 : 0,
@@ -12236,7 +12238,7 @@ function AppContent() {
 
     const removeIdSet = new Set(ids)
     const removedOutreachIds = activeOutreach
-      .filter((item) => removeIdSet.has(item.creatorId))
+      .filter((item) => removeIdSet.has(item.creatorId) && !outreachIsSent(item))
       .map((item) => item.id)
     const removedOutreachIdSet = new Set(removedOutreachIds)
 
@@ -12246,9 +12248,7 @@ function AppContent() {
           ...current,
           shortlist: current.shortlist.filter((id) => !removeIdSet.has(id)),
           candidatePoolEvidence: (current.candidatePoolEvidence ?? []).filter((item) => !removeIdSet.has(item.creatorId)),
-          outreach: current.outreach.filter(
-            (item) => !(removeIdSet.has(item.creatorId) && activeCampaignIdSet.has(item.campaignId)),
-          ),
+          outreach: removePoolOutreach(current.outreach, removeIdSet, activeCampaignIdSet),
         },
         'shortlist',
         `Removed ${ids.length} creators from pre-outreach pool and message list`,
@@ -14030,17 +14030,7 @@ function AppContent() {
     updateWorkspace((current) =>
       appendActivity(
         {
-          ...current,
-          campaigns: current.campaigns.filter((campaign) => campaign.id !== campaignId),
-          recommendations: current.recommendations.filter((item) => item.campaignId !== campaignId),
-          outreach: current.outreach.filter((item) => item.campaignId !== campaignId),
-          recruitedPool: current.recruitedPool.filter((item) => item.campaignId !== campaignId),
-          fulfillmentRecords: current.fulfillmentRecords.filter((item) => item.campaignId !== campaignId),
-          trackedPosts: current.trackedPosts.filter((item) => item.campaignId !== campaignId),
-          utmTrackingLogs: (current.utmTrackingLogs ?? []).filter((item) => item.campaignId !== campaignId),
-          shortLinkClickLogs: (current.shortLinkClickLogs ?? []).filter((item) => item.campaignId !== campaignId),
-          orderAttributionLogs: (current.orderAttributionLogs ?? []).filter((item) => item.campaignId !== campaignId),
-          couponRedemptionLogs: (current.couponRedemptionLogs ?? []).filter((item) => item.campaignId !== campaignId),
+          ...removeCampaignRecords(current, campaignId),
         },
         'campaign',
         `${target.name} 캠페인 삭제`,
@@ -19917,7 +19907,7 @@ function AppContent() {
                             <strong>{row.name}</strong>
                             <small>{row.url}</small>
                           </span>
-                          <span>{compactNumber(row.creators)}</span>
+                          <span>{row.creators == null ? '미확인' : compactNumber(row.creators)}</span>
                           <span>{compactNumber(row.contents)}</span>
                           <span>{compactNumber(row.views)}</span>
                           <span>{row.budget}</span>
@@ -19965,7 +19955,7 @@ function AppContent() {
                     </div>
                   </div>
                   <div className="brand-insight-kpis">
-                    <Stat label="관련 인플루언서 수" value={compactNumber(selectedBrandInsight.creators)} />
+                    <Stat label="관련 인플루언서 수" value={selectedBrandInsight.creators == null ? '미확인' : compactNumber(selectedBrandInsight.creators)} />
                     <Stat label="언급된 영상 수" value={compactNumber(selectedBrandInsight.contents)} />
                     <Stat label="총 노출량" value={compactNumber(selectedBrandInsight.views)} />
                     <Stat label="평균 참여율" value={percent(selectedBrandInsight.engagement)} />
@@ -19997,7 +19987,7 @@ function AppContent() {
                         </article>
                         <article>
                           <span>현재 적재량</span>
-                          <p>관련 콘텐츠 {compactNumber(selectedBrandInsight.contents)}개, 추정 관련 크리에이터 {compactNumber(selectedBrandInsight.creators)}명, 총 조회 {compactNumber(selectedBrandInsight.views)}를 집계했습니다.</p>
+                          <p>관련 콘텐츠 {compactNumber(selectedBrandInsight.contents)}개, 관련 크리에이터 {selectedBrandInsight.creators == null ? '미확인' : `${compactNumber(selectedBrandInsight.creators)}명`}, 총 조회 {compactNumber(selectedBrandInsight.views)}를 집계했습니다.</p>
                         </article>
                         <article>
                           <span>데이터룸 연결</span>
