@@ -1,3 +1,4 @@
+import { adminConfigForWorkspace, policiesForWorkspace } from './adminConfigStorage.js'
 import { removeCampaignRecords, removePoolOutreach, tsvCell } from './workspaceCleanup.js'
 import { derivedSyncWarning, saveFailureStatus } from './saveStatus.js'
 import { keepConfirmedTerms, OPERATOR_CONFIRMED_SOURCE, outreachIsSent, planOutreachRebuild } from './outreachRebuild.js'
@@ -1946,7 +1947,7 @@ function normalizeWorkspace(saved) {
     contentTemplates: Array.isArray(saved?.contentTemplates) ? saved.contentTemplates : defaultWorkspace.contentTemplates,
     operationalAlerts: Array.isArray(saved?.operationalAlerts) ? saved.operationalAlerts : defaultWorkspace.operationalAlerts,
     adminConfig: {
-      policies: Array.isArray(saved?.adminConfig?.policies) ? saved.adminConfig.policies : [],
+      policies: policiesForWorkspace(Array.isArray(saved?.adminConfig?.policies) ? saved.adminConfig.policies : []),
       automations: Array.isArray(saved?.adminConfig?.automations) ? saved.adminConfig.automations : [],
       updatedAt: saved?.adminConfig?.updatedAt ?? null,
       source: saved?.adminConfig?.source ?? 'local',
@@ -17519,7 +17520,7 @@ function AppContent() {
         onUpdateAdminConfig={(nextAdminConfig) =>
           updateWorkspace((current) => ({
             ...current,
-            adminConfig: nextAdminConfig,
+            adminConfig: adminConfigForWorkspace(nextAdminConfig),
           }))
         }
         onUpdateAccountRole={updateAdminAccountRole}
