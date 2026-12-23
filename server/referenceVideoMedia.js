@@ -32,10 +32,10 @@ export async function validateVideoFetchUrl(value, { media = false, resolveDns =
   if (!addresses.length || addresses.some(x => !publicAddress(x.address))) throw badSource()
   return u.href
 }
-async function boundedFetch(url, { media = false, fetchImpl = fetch, resolveDns = lookup } = {}) {
+async function boundedFetch(url, { media = false, fetchImpl = fetch, resolveDns = lookup, signal } = {}) {
   for (let i = 0; i < 4; i++) {
     url = await validateVideoFetchUrl(url, { media, resolveDns })
-    const r = await fetchImpl(url, { redirect: 'manual', signal: AbortSignal.timeout(30000), headers: { Accept: media ? 'video/mp4' : 'text/html', 'User-Agent': 'CreatorOpsReferenceAnalysis/1.0' } })
+    const r = await fetchImpl(url, { redirect: 'manual', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000), headers: { Accept: media ? 'video/mp4' : 'text/html', 'User-Agent': 'CreatorOpsReferenceAnalysis/1.0' } })
     if ([301, 302, 303, 307, 308].includes(r.status)) { await r.body?.cancel(); const next = r.headers.get('location'); if (!next) throw badSource(); url = new URL(next, url).href; continue }
     if (!r.ok) { await r.body?.cancel(); throw badSource() }
     const max = media ? VIDEO_MAX_BYTES : 4 * 1024 * 1024
@@ -86,9 +86,16 @@ export async function resolveReferenceVideo(reference, upload, { fetchImpl = fet
     if (!Number.isFinite(duration) || duration <= 0 || duration > 180) throw issue(422, '공개된 180초 이하 YouTube 영상을 선택해주세요.')
     return { kind: 'youtube-url', url, referenceKey: key, duration, hasAudio: null, sha256: createHash('sha256').update(url).digest('hex') }
   }
-  const pageUrl = key.startsWith('instagram:') ? url + 'embed/captioned/' : url
-  const { bytes } = await boundedFetch(pageUrl, { fetchImpl, resolveDns })
-  const html = bytes.toString('utf8'); let mediaUrl
+  const { mediaUrl } = await fetchPublicVideoMetadata(url, { fetchImpl, resolveDns })
+  const media = await boundedFetch(mediaUrl, { media: true, fetchImpl, resolveDns })
+  if (!/video\/mp4|application\/octet-stream/i.test(media.contentType)) throw badSource()
+  return { ...inspectMp4(media.bytes), bytes: media.bytes, kind: 'public-mp4', url, referenceKey: key }
+}
+
+// Metadata is read from the exact public post, never from a profile or a nearby video.
+export function parsePublicVideoMetadata(html, key) {
+  const count = value => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
+  const duration = value => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
   try {
     if (key.startsWith('instagram:')) {
       const marker = '"contextJSON":', i = html.indexOf(marker)
@@ -96,15 +103,22 @@ export async function resolveReferenceVideo(reference, upload, { fetchImpl = fet
       const encoded = html.slice(i + marker.length).match(/^\s*("(?:\\.|[^"\\])*")/s)?.[1]
       const v = JSON.parse(JSON.parse(encoded)).gql_data?.shortcode_media
       if (v?.shortcode !== key.slice(10) || v?.is_video !== true) throw badSource()
-      mediaUrl = v.video_url
+      const country = typeof v.location?.country_code === 'string' && /^[A-Z]{2}$/.test(v.location.country_code) ? v.location.country_code : ''
+      return { mediaUrl:v.video_url, duration:duration(v.video_duration), views:count(v.video_view_count ?? v.video_play_count), likes:count(v.edge_media_preview_like?.count), comments:count(v.edge_media_to_comment?.count ?? v.edge_media_to_parent_comment?.count), shares:null, country, countryBasis:country ? 'Instagram 원본 게시물에 표시된 장소 국가' : '', description:v.edge_media_to_caption?.edges?.[0]?.node?.text || '', thumbnail:v.display_url, followers:count(v.owner?.edge_followed_by?.count) }
     } else {
       const match = html.match(/<script[^>]*id=["']__UNIVERSAL_DATA_FOR_REHYDRATION__["'][^>]*>([\s\S]*?)<\/script>/i)
       const v = JSON.parse(match?.[1]).__DEFAULT_SCOPE__?.['webapp.video-detail']?.itemInfo?.itemStruct
       if (v?.id !== key.slice(7)) throw badSource()
-      mediaUrl = v.video?.playAddr
+      const region = typeof v.region === 'string' && /^[A-Z]{2}$/.test(v.region) ? v.region : ''
+      return { mediaUrl:v.video?.playAddr, duration:duration(v.video?.duration), views:count(v.stats?.playCount), likes:count(v.stats?.diggCount), comments:count(v.stats?.commentCount), shares:count(v.stats?.shareCount), country:region, countryBasis:region ? 'TikTok 원본 게시물의 region 필드' : '', description:typeof v.desc === 'string' ? v.desc : '', thumbnail:v.video?.cover, followers:count(v.authorStats?.followerCount) }
     }
   } catch { throw badSource() }
-  const media = await boundedFetch(mediaUrl, { media: true, fetchImpl, resolveDns })
-  if (!/video\/mp4|application\/octet-stream/i.test(media.contentType)) throw badSource()
-  return { ...inspectMp4(media.bytes), bytes: media.bytes, kind: 'public-mp4', url, referenceKey: key }
+}
+
+export async function fetchPublicVideoMetadata(value, { fetchImpl = fetch, resolveDns = lookup, signal } = {}) {
+  const url = canonicalVideoUrl(value), key = referenceKey(url)
+  if (!key.startsWith('instagram:') && !key.startsWith('tiktok:')) throw badSource()
+  const pageUrl = key.startsWith('instagram:') ? url + 'embed/captioned/' : url
+  const { bytes } = await boundedFetch(pageUrl, { fetchImpl, resolveDns, signal })
+  return parsePublicVideoMetadata(bytes.toString('utf8'), key)
 }

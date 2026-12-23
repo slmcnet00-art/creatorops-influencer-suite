@@ -83,7 +83,14 @@ export default function ShortformStudio({ campaigns = [], brand, picked = {}, re
       normalizePlanningInput({ ...input, requireVideoAnalysis: false, allowUnverified: true })
       setBusy(true)
       await onBeforeExecute?.()
-      const nextReferences = input.requireVideoAnalysis ? Object.fromEntries(await Promise.all(['A', 'B'].map(async role => [role, analyzedReference(references[role]) ? references[role] : await analyzeReference(role, references[role], null, false)]))) : references
+      let nextReferences = references
+      if (input.requireVideoAnalysis) {
+        const roles = ['A', 'B']
+        const results = await Promise.allSettled(roles.map(async role => [role, analyzedReference(references[role]) ? references[role] : await analyzeReference(role, references[role], null, false)]))
+        const failures = results.flatMap((result,index) => result.status === 'rejected' ? [`${roles[index]}: ${result.reason?.message || '영상 분석 실패'}`] : [])
+        if (failures.length) throw Error(failures.join(' / '))
+        nextReferences = Object.fromEntries(results.map(result => result.value))
+      }
       const validated = normalizePlanningInput({ ...input, references: nextReferences })
       const response = await fetch(`${base}/ai/shortform-plan`, { method: 'POST', headers: await getAuthenticatedApiHeaders(), body: JSON.stringify({ campaignId, input: validatedToForm(validated) }) })
       const payload = await response.json(); if (!response.ok) throw Error(payload.message || '생성에 실패했습니다. 입력값과 연결을 확인해주세요.')

@@ -63,6 +63,17 @@ test('inline MP4 uses actual bytes and Gemini errors do not leak credentials or 
   await assert.rejects(callGeminiVideo({ ...source, kind: 'uploaded-mp4', bytes: mp4() }, 'source', { env, fetchImpl: async (_url, options) => { calls++; const body = JSON.parse(options.body); assert.equal(body.input[0].data, mp4().toString('base64')); assert.equal(body.input[0].uri, undefined); return new Response('private provider response', { status: 429 }) } }), e => e.status === 429 && !e.message.includes('test-provider-key') && !e.message.includes('private provider'))
   assert.equal(calls, 1)
 })
+test('confirmed Gemini 503 retries once within the same timeout, without retrying ambiguous transport failures', async () => {
+  let calls=0, waits=0, signal
+  const result=await callGeminiVideo(source,'inspect',{env,wait:async ms=>{assert.ok(ms>=1000 && ms<1500);waits++},fetchImpl:async(_url,options)=>{
+    calls++; if (!signal) signal=options.signal; else assert.equal(options.signal,signal)
+    return calls===1?new Response('unavailable',{status:503}):new Response(JSON.stringify({status:'completed',output_text:JSON.stringify(footage())}))
+  }})
+  assert.equal(calls,2);assert.equal(waits,1);assert.equal(parseVideoAnalysis(result.text,source).duration,30)
+  calls=0;await assert.rejects(callGeminiVideo(source,'inspect',{env,wait:async()=>{},fetchImpl:async()=>{calls++;return new Response('unavailable',{status:503})}}),e=>e.status===503);assert.equal(calls,2)
+  calls=0;await assert.rejects(callGeminiVideo(source,'inspect',{env,fetchImpl:async()=>{calls++;throw Error('network failure')}}),e=>e.status===502);assert.equal(calls,1)
+  const missing=footage();delete missing.duration;assert.throws(()=>parseVideoAnalysis(JSON.stringify(missing),source),/길이/)
+})
 test('an unperceived, incomplete or hallucinated audio result can never be stored as an actual analysis', () => {
   assert.throws(() => parseVideoAnalysis('I cannot see this video', source))
   const wrong = footage(); wrong.segments[1].start = 3; assert.throws(() => parseVideoAnalysis(JSON.stringify(wrong), source), /時間|시간대/)

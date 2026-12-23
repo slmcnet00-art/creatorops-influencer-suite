@@ -4,13 +4,13 @@ const fail = message => { throw Object.assign(new Error(message), { status: 400 
 export function referenceKey(value) {
   try {
     const u = new URL(value)
-    if (u.protocol !== 'https:') return ''
+    if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443')) return ''
     if (['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(u.hostname)) {
       const id = u.searchParams.get('v') || u.pathname.match(/^\/shorts\/([\w-]+)\/?$/)?.[1]
       return /^[\w-]{11}$/.test(id || '') ? `youtube:${id}` : ''
     }
     if (u.hostname === 'youtu.be' && /^[\w-]{11}$/.test(u.pathname.slice(1))) return `youtube:${u.pathname.slice(1)}`
-    if (['www.instagram.com', 'instagram.com'].includes(u.hostname)) return u.pathname.match(/^\/(?:reel|p)\/([\w-]+)\/?$/)?.[1] ? `instagram:${u.pathname.split('/')[2]}` : ''
+    if (['www.instagram.com', 'instagram.com', 'm.instagram.com'].includes(u.hostname)) return u.pathname.match(/^\/(?:reel|reels|p)\/([\w-]+)\/?$/)?.[1] ? `instagram:${u.pathname.split('/')[2]}` : ''
     if (['www.tiktok.com', 'tiktok.com'].includes(u.hostname)) return u.pathname.match(/^\/@[\w.]+\/video\/(\d+)\/?$/)?.[1] ? `tiktok:${u.pathname.split('/').at(-1) || u.pathname.split('/').at(-2)}` : ''
   } catch { /* Invalid URLs never become stored evidence. */ }
   return ''
@@ -33,7 +33,7 @@ export function qualifyReference(raw, criteria, now = Date.now()) {
   const key = referenceKey(raw.url), inferred = key.split(':')[0], platform = { youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok' }[inferred]
   const views = Number(raw.views), duration = Number(raw.duration), stamp = raw.collectedAt || raw.checked || raw.sourceCollectedAtIso
   if (!key || !criteria.platforms.includes(platform) || !criteria.countries.includes(raw.country) || !raw.title || raw.views == null || raw.views === '' || /^(?:login|log in|sign in)\b/i.test(raw.title)) return null
-  if (!Number.isFinite(views) || views < criteria.minViews || !Number.isFinite(duration) || duration <= 0 || duration > criteria.maxDuration || !stamp || !Number.isFinite(Date.parse(stamp))) return null
+  if (typeof raw.views === 'boolean' || !Number.isFinite(views) || views < criteria.minViews || !Number.isFinite(duration) || duration <= 0 || duration > criteria.maxDuration || !stamp || !Number.isFinite(Date.parse(stamp)) || Date.parse(stamp) > now + 300000) return null
   if (inferred === 'youtube' && now - Date.parse(stamp) >= 30 * 86400000) return null
   // Country and source labels must survive into prompts. A market filter alone is not country evidence.
   if (!raw.countryBasis || !raw.source) return null
