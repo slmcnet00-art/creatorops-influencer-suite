@@ -131,6 +131,16 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const connection = await connected(req, brandId, true)
     res.json({ data: await remote(req, brandId, connection, 'inbox/sync', {}) })
   }))
+  // Opens a ContentFlow screen without a second login: ContentFlow hands back a one-time,
+  // one-minute entry address for a session limited to the connected brand.
+  app.post('/unified/open', route(async (req, res) => {
+    const { brandId, path } = req.body || {}
+    if (typeof path !== 'string' || path.length > 300 || !/^\/[A-Za-z0-9/_\-.?=&%]*$/.test(path) || path.startsWith('//') || path.includes('..')) throw fail(422, '열 화면 경로를 확인해주세요.')
+    const connection = await connected(req, brandId, true)
+    const data = await remote(req, brandId, connection, 'session-ticket', { path })
+    if (typeof data?.url !== 'string' || !/^\/unified\/enter\?ticket=cft_[A-Za-z0-9_-]{20,100}$/.test(data.url)) throw fail(502, '제작 서버 응답을 확인하지 못했습니다.')
+    res.json({ data: { url: CONTENTFLOW_ORIGIN + data.url } })
+  }))
   app.get('/unified/flows', route(async (req, res) => {
     const connection = await connected(req, req.query.brandId, false)
     res.json({ data: await remote(req, req.query.brandId, connection, 'flows') })

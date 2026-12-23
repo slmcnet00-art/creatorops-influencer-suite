@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ExternalLink } from 'lucide-react'
 import { getAuthenticatedApiHeaders } from './backendSync.js'
+import { contentflowClickHandler } from './contentflowOpen.js'
 import { contentflowLink, ownedReportRows } from '../shared/integratedWorkspace.js'
 
 const api = import.meta.env.VITE_CREATOROPS_API_BASE_URL || ''
@@ -39,7 +40,7 @@ export default function OwnedContentReport({ brand, campaign, onConnect }) {
     </section>
   }
   const report = ownedReportRows(state.remote, campaignId)
-  return <section className="campaign-report-section"><h4>자체 제작 성과 · {state.remote.brandName}</h4>
+  return <section className="campaign-report-section" onClickCapture={contentflowClickHandler(brandId)}><h4>자체 제작 성과 · {state.remote.brandName}</h4>
     <p className="client-report-note">이 캠페인 기획에서 만들어 발행한 자체 콘텐츠입니다. 인플루언서 성과와 수집 원천이 달라 합산하지 않습니다. 최근 조회분 기준이며 수집되지 않은 값은 미확인으로 표시합니다.</p>
     <dl className="campaign-report-facts">
       <div><dt>발행 콘텐츠</dt><dd>{report.rows.length}건</dd></div>
