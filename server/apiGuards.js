@@ -14,7 +14,9 @@ const ROUTE_ROLES = [
   ['/public/profile-snapshot', RESEARCH_ROLES],
   ['/tracking/refresh', RESEARCH_ROLES],
 ]
-const RATE_LIMITS = [['/ai/policy-status', 240], ['/ai/', 30], ['', 240]]
+// Avatars are fetched one per creator row, so they get their own allowance and cannot use up the
+// one that sending, tracking and discovery share.
+const RATE_LIMITS = [['/ai/policy-status', 240], ['/ai/', 30], ['/creators/profile-image', 600], ['', 240]]
 
 const guardError = (status, message) => Object.assign(new Error(message), { status })
 

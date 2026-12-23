@@ -637,7 +637,14 @@ export async function refreshContentMetrics(posts) {
   const requested = (posts || []).map((post) => ({ id: post.id, platform: post.platform, url: post.url }))
   const refreshed = []
   for (let start = 0; start < Math.max(requested.length, 1); start += 50) {
-    const result = await callCreatorOpsApi('/tracking/refresh', { posts: requested.slice(start, start + 50) })
+    // A failed later request keeps what earlier requests already measured.
+    let result
+    try {
+      result = await callCreatorOpsApi('/tracking/refresh', { posts: requested.slice(start, start + 50) })
+    } catch (error) {
+      if (!refreshed.length) throw error
+      break
+    }
     refreshed.push(...(result?.posts || []))
   }
   return { posts: refreshed }

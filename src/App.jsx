@@ -4674,16 +4674,18 @@ function exportExcelWorkbook(filename, sheets) {
 }
 
 
+// Content links first: a sheet with both a channel link and a video link must yield the video.
 const REPORT_URL_ALIASES = [
-  'url',
-  'link',
   'content url',
   'video url',
   'post url',
-  'profile url',
-  'channel url',
   'content_link',
   'video_link',
+  'permalink',
+  'url',
+  'link',
+  'profile url',
+  'channel url',
   'profile_link',
   '\ub9c1\ud06c',
   '\uc601\uc0c1\ub9c1\ud06c',
@@ -4725,7 +4727,7 @@ function externalRowUrl(payload = {}) {
   return String(getPayloadValue(payload, REPORT_URL_ALIASES) ?? '').trim()
 }
 
-const RATE_ALIASES = ['engagement rate', 'engagement_rate', 'engagement', '\ucc38\uc5ec\uc728', '\uc778\uac8c\uc774\uc9c0\uba3c\ud2b8']
+const RATE_ALIASES = ['er', 'engagement rate', 'engagement_rate', 'engagement', '\ucc38\uc5ec\uc728', '\uc778\uac8c\uc774\uc9c0\uba3c\ud2b8']
 
 function dedupeExternalReportRows(rows = []) {
   return dedupeExternalRows(rows, {
@@ -4771,7 +4773,7 @@ function normalizeExternalVideoRow(row) {
   const comments = parseMetricNumber(getPayloadValue(payload, ['comments', 'comment count', '\ub313\uae00']))
   const shares = parseMetricNumber(getPayloadValue(payload, ['shares', 'share count', '\uacf5\uc720']))
   const saves = parseMetricNumber(getPayloadValue(payload, ['saves', 'collects', 'bookmarks', '\uc800\uc7a5']))
-  const explicitRate = parseRatePercent(getPayloadValue(payload, ['er', ...RATE_ALIASES]), row?.rateIsFraction)
+  const explicitRate = parseRatePercent(getPayloadValue(payload, RATE_ALIASES), row?.rateIsFraction)
   return {
     id: row?.id,
     rawSourceId: row?.rawSourceId || 'RAW-EXT-MON-VIDEO-001',
@@ -4815,7 +4817,7 @@ function normalizeExternalBrandInfluencerRow(row) {
     language: String(getPayloadValue(payload, ['language', '\uc5b8\uc5b4']) ?? ''),
     averageViews,
     totalViews,
-    engagementRate: parseRatePercent(getPayloadValue(payload, ['er', 'engagement rate', '\ucc38\uc5ec\uc728', '\uc778\uac8c\uc774\uc9c0\uba3c\ud2b8']), row?.rateIsFraction),
+    engagementRate: parseRatePercent(getPayloadValue(payload, RATE_ALIASES), row?.rateIsFraction),
     videos: parseMetricNumber(getPayloadValue(payload, ['videos', 'content count', 'mentions', 'video count', '\uc601\uc0c1\uc218', '\ucf58\ud150\uce20\uc218', '\uc5b8\uae09\ub7c9'])),
     lastVideo: String(getPayloadValue(payload, ['last video', 'latest upload', 'last upload', '\ucd5c\uc2e0\uc601\uc0c1', '\ucd5c\uc2e0\uc5c5\ub85c\ub4dc']) ?? ''),
     price: String(getPayloadValue(payload, ['price', 'cost', 'estimated budget', '\ub2e8\uac00', '\ube44\uc6a9', '\uc608\uc0c1\uc608\uc0b0']) ?? ''),
@@ -7684,6 +7686,8 @@ function AppContent() {
   const [authEmail, setAuthEmail] = useState('')
   const [cloudWorkspaceLoaded, setCloudWorkspaceLoaded] = useState(!backendConfig.hasSupabase)
   const syncPendingRef = useRef({ full: false, brand: false })
+  const saveRetryCountRef = useRef(0)
+  const [saveRetryTick, setSaveRetryTick] = useState(0)
   const latestWorkspaceRef = useRef(workspace)
   useEffect(() => { latestWorkspaceRef.current = workspace }, [workspace])
   const [cloudWorkspaceUserId, setCloudWorkspaceUserId] = useState('')
@@ -10379,8 +10383,11 @@ function AppContent() {
       const rowCount = sheets.reduce((total, sheet) => total + sheet.rows.length, 0)
       const importedAt = new Date().toISOString()
       const localRows = stampReportScope(normalizeImportedExternalRows({ sheets, profile, fileName: file.name, importedAt }), target.scope)
+      // Saving is per brand, so the target campaign's brand becomes the open one; otherwise rows
+      // uploaded for another brand would never reach that brand's saved data.
       updateWorkspace((current) => ({
         ...current,
+        activeBrandId: target.scope.brandId,
         externalReportRows: dedupeExternalReportRows([...(current.externalReportRows ?? []), ...localRows]).slice(-12000),
       }))
       if (!rowCount) {
@@ -11064,6 +11071,7 @@ function AppContent() {
     }
 
     syncPendingRef.current.full = true
+    let retryTimer = 0
     const timeout = window.setTimeout(async () => {
       if (cloudConflictRef.current || cloudHydratedUserRef.current !== authUserId) return
       try {
@@ -11092,6 +11100,7 @@ function AppContent() {
         }
         cloudVersionRef.current = result.updatedAt || cloudVersionRef.current
         if (result.status === 'saved' && latestWorkspaceRef.current === workspace) syncPendingRef.current.full = false
+        saveRetryCountRef.current = 0
         setCloudSyncStatus((current) => ({
           ...current,
           mode: 'cloud',
@@ -11108,11 +11117,18 @@ function AppContent() {
           detail: error instanceof Error ? error.message : '팀 공유 DB 저장 권한과 테이블 정책을 확인해주세요.',
           updatedAt: '',
         })
+        // A failed save (network drop, server restart) is tried again without waiting for the next
+        // edit: after 15s, 30s, 60s, then every 2 minutes, up to 8 times.
+        if (saveRetryCountRef.current < 8) {
+          const delay = Math.min(15_000 * 2 ** saveRetryCountRef.current, 120_000)
+          saveRetryCountRef.current += 1
+          retryTimer = window.setTimeout(() => setSaveRetryTick((tick) => tick + 1), delay)
+        }
       }
     }, 900)
 
-    return () => window.clearTimeout(timeout)
-  }, [authUserId, backendConfig.hasSupabase, backendConfig.workspaceId, canManagePermissions, cloudWorkspaceLoaded, setWorkspace, workspace])
+    return () => { window.clearTimeout(timeout); window.clearTimeout(retryTimer) }
+  }, [authUserId, backendConfig.hasSupabase, backendConfig.workspaceId, canManagePermissions, cloudWorkspaceLoaded, saveRetryTick, setWorkspace, workspace])
 
   useEffect(() => {
     if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authUserId || !workspaceAccess) return undefined

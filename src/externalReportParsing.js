@@ -6,7 +6,8 @@ export function normalizeRawKey(value) {
 }
 
 const HANGUL = /[\u3131-\u318e\uac00-\ud7a3]/
-const headerWords = (key) => String(key ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+// Words are compared without a plural "s", so "View" names "views" and "Likes" names "like".
+const headerWords = (key) => String(key ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((word) => (word.length > 3 ? word.replace(/s$/, '') : word))
 
 // Whether a header that is not an exact match still names the alias. Latin aliases must be at
 // least 3 letters and appear as whole words ("er" must not match "Followers"); Korean headers are
@@ -23,9 +24,11 @@ function headerNamesAlias(key, alias) {
 
 export function getPayloadValue(payload = {}, aliases = []) {
   const entries = Object.entries(payload)
-  const normalizedAliases = aliases.map(normalizeRawKey).filter(Boolean)
-  const exact = entries.find(([key]) => normalizedAliases.includes(normalizeRawKey(key)))
-  if (exact) return exact[1]
+  // Aliases are listed most-specific first; that order decides, not the column order in the sheet.
+  for (const alias of aliases.map(normalizeRawKey).filter(Boolean)) {
+    const exact = entries.find(([key]) => normalizeRawKey(key) === alias)
+    if (exact) return exact[1]
+  }
   // Aliases are listed most-specific first, so the first alias that any header names wins.
   for (const alias of aliases) {
     const match = entries.find(([key]) => headerNamesAlias(key, alias))
@@ -34,14 +37,14 @@ export function getPayloadValue(payload = {}, aliases = []) {
   return undefined
 }
 
-const UNIT_MULTIPLIERS = { 억: 1e8, 만: 1e4, 천: 1e3, million: 1e6, thousand: 1e3, m: 1e6, k: 1e3 }
+const UNIT_MULTIPLIERS = { 억: 1e8, 만: 1e4, 천: 1e3, billion: 1e9, million: 1e6, thousand: 1e3, b: 1e9, m: 1e6, k: 1e3 }
 
 // A unit counts only when attached to the number ("1.2M", "12만", "5 million"), never because the
 // letter appears later in the text ("5 comments", "300 KRW").
 export function parseMetricNumber(value) {
   if (value === null || value === undefined || value === '') return 0
   if (typeof value === 'number') return Number.isFinite(value) ? value : 0
-  const match = String(value).toLowerCase().match(/(-?\d[\d,]*(?:\.\d+)?)\s*(억|만|천|million|thousand|m|k)?(?![a-z])/)
+  const match = String(value).toLowerCase().match(/(-?\d[\d,]*(?:\.\d+)?)\s*(억|만|천|billion|million|thousand|b|m|k)?(?![a-z])/)
   if (!match) return 0
   const number = Number(match[1].replace(/,/g, ''))
   return Number.isFinite(number) ? number * (UNIT_MULTIPLIERS[match[2]] || 1) : 0
@@ -74,15 +77,17 @@ export function parseRatePercent(value, isFraction) {
 }
 
 // The same content uploaded again replaces the earlier row: latest import wins, one row per
-// content. Identity is the URL when there is one, otherwise creator + title.
+// content. Identity is URL + title when there is a URL, otherwise creator + title. The title is
+// part of it because the only link in a sheet may be the creator's channel, shared by all their
+// videos; a row that has neither a URL nor a title is never merged with another.
 export function dedupeExternalReportRows(rows = [], { urlOf, creatorOf, titleOf }) {
   const latest = new Map()
   const passthrough = []
   rows.forEach((row, index) => {
     const payload = row?.payload ?? {}
     const url = String(urlOf(payload) ?? '').trim().toLowerCase().replace(/\/+$/, '')
-    const fallback = [creatorOf(payload), titleOf(payload)].map((part) => String(part ?? '').trim().toLowerCase()).filter(Boolean).join('|')
-    const identity = url || fallback
+    const [creator, title] = [creatorOf(payload), titleOf(payload)].map((part) => String(part ?? '').trim().toLowerCase())
+    const identity = url ? `${url}|${title}` : title ? `${creator}|${title}` : ''
     if (!identity) { passthrough.push({ row, index }); return }
     const key = [row?.rawSourceId, row?.normalizedType, row?.brandId, row?.campaignId, identity].map((part) => String(part ?? '')).join('||')
     const previous = latest.get(key)

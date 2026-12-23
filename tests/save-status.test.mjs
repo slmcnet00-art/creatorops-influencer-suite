@@ -39,5 +39,12 @@ test('SYNC-2: 저장·감시 effect는 세션 객체가 아니라 사용자 ID�
   const region = source.slice(source.indexOf('const result = await saveCloudWorkspace(workspace'), source.indexOf('const result = await saveBrandCloudWorkspace(brandId'))
   assert.ok(region.length > 0)
   assert.ok(!/\}, \[authSession,/.test(source))
-  assert.match(source, /\}, \[authUserId, backendConfig\.hasSupabase, backendConfig\.workspaceId, canManagePermissions, cloudWorkspaceLoaded, setWorkspace, workspace\]\)/)
+  assert.match(source, /\}, \[authUserId, backendConfig\.hasSupabase, backendConfig\.workspaceId, canManagePermissions, cloudWorkspaceLoaded, saveRetryTick, setWorkspace, workspace\]\)/)
+})
+
+test('저장 실패는 다음 편집을 기다리지 않고 간격을 늘려가며 다시 시도한다', async () => {
+  const { readFileSync } = await import('node:fs')
+  const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
+  assert.match(source, /if \(saveRetryCountRef\.current < 8\) \{\s*const delay = Math\.min\(15_000 \* 2 \*\* saveRetryCountRef\.current, 120_000\)/)
+  assert.match(source, /syncPendingRef\.current\.full = false\n\s*saveRetryCountRef\.current = 0/)
 })

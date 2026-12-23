@@ -43,12 +43,13 @@ export function aggregateOperationalMetrics(contentRows = [], collectionRows = [
   ]
 }
 
-// Oldest-refreshed first, so a daily limit rotates through every tracked post instead of
-// re-reading the same leading posts forever.
+// Least recently tried first, so a daily limit rotates through every tracked post. The last
+// attempt counts even when it failed: posts that can no longer be read (deleted, login-only)
+// must not hold the front of the queue and starve the healthy ones.
 export function selectPostsForRefresh(posts = [], limit = 100) {
   const lastTouched = (post) => {
-    const at = Date.parse(post?.sourceCollectedAtIso || post?.lastRefreshAttemptAt || '')
-    return Number.isFinite(at) ? at : 0
+    const times = [post?.sourceCollectedAtIso, post?.lastRefreshAttemptAt].map((value) => Date.parse(value || '')).filter(Number.isFinite)
+    return times.length ? Math.max(...times) : 0
   }
   return posts
     .map((post, index) => ({ post, index, at: lastTouched(post) }))

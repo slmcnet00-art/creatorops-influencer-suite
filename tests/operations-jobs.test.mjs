@@ -56,3 +56,12 @@ test('추적 갱신 API는 50건 초과 요청을 잘라내지 않고 거부한�
   assert.match(source, /posts\.length > TRACKING_REFRESH_REQUEST_LIMIT\) throw httpError\(400/)
   assert.ok(!/async function refreshTrackedPosts\(posts\) \{\s*const safePosts = posts\.slice\(0, 50\)/.test(source))
 })
+
+test('읽을 수 없게 된 게시물이 갱신 순번 앞자리를 계속 차지하지 않는다', async () => {
+  const { selectPostsForRefresh } = await import('../server/operationsJobs.js')
+  const posts = [
+    { id: 'dead', sourceCollectedAtIso: '2026-01-01T00:00:00Z', lastRefreshAttemptAt: '2026-03-10T00:00:00Z' },
+    { id: 'healthy', sourceCollectedAtIso: '2026-03-01T00:00:00Z' },
+  ]
+  assert.deepEqual(selectPostsForRefresh(posts, 1).map((post) => post.id), ['healthy'])
+})

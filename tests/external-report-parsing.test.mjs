@@ -131,3 +131,32 @@ test('데이터룸 업로드 버튼은 캠페인 선택 전에는 비활성이�
   assert.match(handler, /stampReportScope\(normalizeImportedExternalRows\([^)]*\), target\.scope\)/)
   assert.ok(!app.includes('currentCampaigns[0]'))
 })
+
+test('채널 링크만 있는 시트에서 같은 크리에이터의 여러 영상이 한 줄로 합쳐지지 않는다', async () => {
+  const { dedupeExternalReportRows, getPayloadValue } = await import('../src/externalReportParsing.js')
+  const pick = { urlOf: (p) => getPayloadValue(p, ['video url', 'url', 'channel url']), creatorOf: (p) => p.Creator, titleOf: (p) => p.Title }
+  const channel = 'https://youtube.com/@a'
+  const rows = [
+    { payload: { 'Channel URL': channel, Creator: 'A', Title: '1편' }, importedAt: '2026-01-01' },
+    { payload: { 'Channel URL': channel, Creator: 'A', Title: '2편' }, importedAt: '2026-01-01' },
+    { payload: { 'Channel URL': channel, Creator: 'A', Title: '1편' }, importedAt: '2026-01-02' },
+    { payload: { Creator: 'B' } }, { payload: { Creator: 'B' } },
+  ]
+  // Two videos stay two rows, the re-upload of the first replaces it, and title-less rows are never merged.
+  assert.equal(dedupeExternalReportRows(rows, pick).length, 4)
+  // With both links present the video link is the one used.
+  assert.equal(getPayloadValue({ 'Channel URL': channel, 'Video URL': 'https://youtu.be/x' }, ['video url', 'url', 'channel url']), 'https://youtu.be/x')
+})
+
+test('단수형 헤더와 Permalink, B 단위를 읽는다', async () => {
+  const { getPayloadValue, parseMetricNumber } = await import('../src/externalReportParsing.js')
+  assert.equal(getPayloadValue({ 'Total View': 10 }, ['views']), 10)
+  assert.equal(getPayloadValue({ 'Like count': 3 }, ['likes']), 3)
+  assert.equal(getPayloadValue({ Followers: 9 }, ['er']), undefined)
+  assert.equal(parseMetricNumber('2.3B'), 2.3e9)
+  const { readFileSync } = await import('node:fs')
+  const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
+  assert.match(app, /'permalink',/)
+  // The ER header is judged as a column, so Excel percent cells (0.045) become 4.5.
+  assert.match(app, /const RATE_ALIASES = \['er', /)
+})

@@ -49,3 +49,10 @@ test('진단 엔드포인트와 정책 상태는 인증을 거친다', () => {
   assert.match(server, /assertApiRole\(guardedPath, request\.workspaceUser\)/)
   assert.match(server, /publicErrorBody\(error\)/)
 })
+
+test('프로필 이미지 요청이 발송·추적의 요청 한도를 소진하지 않는다', async () => {
+  const { createRateLimiter } = await import('../server/apiGuards.js')
+  const consume = createRateLimiter({ now: () => 1000 })
+  for (let index = 0; index < 500; index += 1) consume('u', '/creators/profile-image')
+  assert.doesNotThrow(() => consume('u', '/outreach/send'))
+})

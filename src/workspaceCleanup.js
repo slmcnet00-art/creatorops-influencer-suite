@@ -1,16 +1,17 @@
 import { outreachIsSent } from './outreachRebuild.js'
 
-// Every collection whose rows belong to one campaign.
+// Every collection whose rows belong to one campaign. Influencer groups, references and templates
+// are brand assets that merely remember which campaign was open, so they outlive the campaign.
 export const CAMPAIGN_OWNED_KEYS = [
   'recommendations', 'outreach', 'recruitedPool', 'fulfillmentRecords', 'trackedPosts', 'utmTrackingLogs',
   'shortLinkClickLogs', 'orderAttributionLogs', 'couponRedemptionLogs', 'quotes', 'creatorOperations',
-  'conversionEvents', 'candidatePoolEvidence', 'contentReferences', 'creatorGroups', 'contentTemplates',
+  'conversionEvents', 'candidatePoolEvidence',
 ]
 
 const campaignOf = (item) => item?.campaignId ?? item?.campaign_id
 
 // Removes a campaign together with every row that points at it. Rows that carry no campaign id
-// (brand-wide groups, templates, references) are left alone.
+// are left alone.
 export function removeCampaignRecords(workspace = {}, campaignId) {
   const target = String(campaignId)
   const next = { ...workspace, campaigns: (workspace.campaigns ?? []).filter((campaign) => String(campaign.id) !== target) }
