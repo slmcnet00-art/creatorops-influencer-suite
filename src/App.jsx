@@ -7646,6 +7646,10 @@ function AppContent() {
   })
   const [aiPolicyStatus, setAiPolicyStatus] = useState([])
   const [authSession, setAuthSession] = useState(null)
+  // Save and watch effects follow who is signed in, not the session object, which is replaced on
+  // every token refresh and would otherwise trigger a save with no change.
+  const authUserId = authSession?.user?.id || ''
+  const authUserEmail = authSession?.user?.email || ''
   const [authReady, setAuthReady] = useState(!backendConfig.hasSupabase)
   const [workspaceAccess, setWorkspaceAccess] = useState(null)
   const [workspaceAccessError, setWorkspaceAccessError] = useState('')
@@ -10992,8 +10996,8 @@ function AppContent() {
   }, [authSession?.user?.id, backendConfig.hasSupabase, backendConfig.workspaceId, setWorkspace])
 
   useEffect(() => {
-    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authSession || !canManagePermissions) return undefined
-    if (cloudHydratedUserRef.current !== authSession.user?.id) return undefined
+    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authUserId || !canManagePermissions) return undefined
+    if (cloudHydratedUserRef.current !== authUserId) return undefined
 
     return watchCloudWorkspace(
       (event) => {
@@ -11016,11 +11020,11 @@ function AppContent() {
       },
       { after: cloudVersionRef.current, getAcknowledgedVersion: () => cloudVersionRef.current, isSaving: () => syncPendingRef.current.full || syncPendingRef.current.brand, intervalMs: 10000 },
     )
-  }, [authSession, backendConfig.hasSupabase, canManagePermissions, cloudWorkspaceLoaded, setWorkspace])
+  }, [authUserId, backendConfig.hasSupabase, canManagePermissions, cloudWorkspaceLoaded, setWorkspace])
 
   useEffect(() => {
-    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authSession || !canManagePermissions) return undefined
-    if (cloudHydratedUserRef.current !== authSession.user?.id) return undefined
+    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authUserId || !canManagePermissions) return undefined
+    if (cloudHydratedUserRef.current !== authUserId) return undefined
     if (skipNextCloudSaveRef.current) {
       skipNextCloudSaveRef.current = false
       return undefined
@@ -11028,7 +11032,7 @@ function AppContent() {
 
     syncPendingRef.current.full = true
     const timeout = window.setTimeout(async () => {
-      if (cloudConflictRef.current || cloudHydratedUserRef.current !== authSession?.user?.id) return
+      if (cloudConflictRef.current || cloudHydratedUserRef.current !== authUserId) return
       try {
         const result = await saveCloudWorkspace(workspace, { expectedUpdatedAt: cloudVersionRef.current })
         if (['auth_required', 'forbidden', 'invalid'].includes(result.status)) {
@@ -11075,13 +11079,13 @@ function AppContent() {
     }, 900)
 
     return () => window.clearTimeout(timeout)
-  }, [authSession, backendConfig.hasSupabase, backendConfig.workspaceId, canManagePermissions, cloudWorkspaceLoaded, setWorkspace, workspace])
+  }, [authUserId, backendConfig.hasSupabase, backendConfig.workspaceId, canManagePermissions, cloudWorkspaceLoaded, setWorkspace, workspace])
 
   useEffect(() => {
-    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authSession || !workspaceAccess) return undefined
-    if (cloudHydratedUserRef.current !== authSession.user?.id) return undefined
+    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authUserId || !workspaceAccess) return undefined
+    if (cloudHydratedUserRef.current !== authUserId) return undefined
     let cancelled = false
-    const hydrationScope = `${authSession.user?.id || authSession.user?.email || 'member'}:${backendConfig.workspaceId}`
+    const hydrationScope = `${authUserId || authUserEmail || 'member'}:${backendConfig.workspaceId}`
 
     async function hydrateBrandCloudWorkspaces() {
       const result = await loadBrandCloudWorkspaces()
@@ -11141,12 +11145,12 @@ function AppContent() {
       cancelled = true
       stopWatching()
     }
-  }, [authSession, backendConfig.hasSupabase, backendConfig.workspaceId, cloudWorkspaceLoaded, setWorkspace, workspaceAccess])
+  }, [authUserEmail, authUserId, backendConfig.hasSupabase, backendConfig.workspaceId, cloudWorkspaceLoaded, setWorkspace, workspaceAccess])
 
   useEffect(() => {
-    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authSession || !workspaceAccess) return undefined
-    if (cloudHydratedUserRef.current !== authSession.user?.id) return undefined
-    const hydrationScope = `${authSession.user?.id || authSession.user?.email || 'member'}:${backendConfig.workspaceId}`
+    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authUserId || !workspaceAccess) return undefined
+    if (cloudHydratedUserRef.current !== authUserId) return undefined
+    const hydrationScope = `${authUserId || authUserEmail || 'member'}:${backendConfig.workspaceId}`
     if (brandCloudHydratedScope !== hydrationScope) return undefined
     const brandId = workspace.activeBrandId
     if (!brandId) return undefined
@@ -11159,7 +11163,7 @@ function AppContent() {
 
     syncPendingRef.current.brand = true
     const timeout = window.setTimeout(async () => {
-      if (cloudConflictRef.current || cloudHydratedUserRef.current !== authSession?.user?.id) return
+      if (cloudConflictRef.current || cloudHydratedUserRef.current !== authUserId) return
       try {
       const payload = buildBrandScopedWorkspace(workspace, brandId)
       const result = await saveBrandCloudWorkspace(brandId, payload, {
@@ -11201,7 +11205,7 @@ function AppContent() {
     }, 1000)
 
     return () => window.clearTimeout(timeout)
-  }, [authSession, backendConfig.hasSupabase, backendConfig.workspaceId, brandCloudHydratedScope, cloudWorkspaceLoaded, setWorkspace, workspace, workspaceAccess])
+  }, [authUserEmail, authUserId, backendConfig.hasSupabase, backendConfig.workspaceId, brandCloudHydratedScope, cloudWorkspaceLoaded, setWorkspace, workspace, workspaceAccess])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)

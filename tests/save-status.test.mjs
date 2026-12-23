@@ -32,3 +32,12 @@ test('RLS에 막힌 저장은 충돌이 아니라 권한 없음으로 보고된�
   const raced = await compareAndSwapSnapshot(client({ payload: { a: 3 }, updated_at: '2026-11-25T00:00:05.000Z' }, null), 't', { workspace_id: 'w' }, { a: 2 }, version)
   assert.equal(raced.status, 'conflict')
 })
+
+test('SYNC-2: 저장·감시 effect는 세션 객체가 아니라 사용자 ID에 의존한다', async () => {
+  const { readFileSync } = await import('node:fs')
+  const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
+  const region = source.slice(source.indexOf('const result = await saveCloudWorkspace(workspace'), source.indexOf('const result = await saveBrandCloudWorkspace(brandId'))
+  assert.ok(region.length > 0)
+  assert.ok(!/\}, \[authSession,/.test(source))
+  assert.match(source, /\}, \[authUserId, backendConfig\.hasSupabase, backendConfig\.workspaceId, canManagePermissions, cloudWorkspaceLoaded, setWorkspace, workspace\]\)/)
+})
