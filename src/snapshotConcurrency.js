@@ -15,5 +15,10 @@ export async function compareAndSwapSnapshot(client, table, keys, payload, expec
   for (const [key, value] of Object.entries(keys)) latest = latest.eq(key, value)
   const { data: current, error: readError } = await latest.maybeSingle()
   if (readError) throw readError
+  // The row still carries the version we expected, so nobody else changed it: the write itself was
+  // refused (row-level security returns zero rows rather than an error).
+  if (expectedUpdatedAt && current?.updated_at === expectedUpdatedAt) {
+    return { status: 'forbidden', payload: current.payload, updatedAt: current.updated_at }
+  }
   return { status: 'conflict', payload: current?.payload ?? null, updatedAt: current?.updated_at ?? null }
 }

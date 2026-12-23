@@ -1,3 +1,4 @@
+import { derivedSyncWarning, saveFailureStatus } from './saveStatus.js'
 import { keepConfirmedTerms, OPERATOR_CONFIRMED_SOURCE, outreachIsSent, planOutreachRebuild } from './outreachRebuild.js'
 import { applyRefreshResults, kstDayKey } from './trackingSchedule.js'
 import { dedupeExternalReportRows as dedupeExternalRows, getPayloadValue, parseMetricNumber, parseRatePercent, rateColumnIsFraction } from './externalReportParsing.js'
@@ -11027,13 +11028,8 @@ function AppContent() {
       if (cloudConflictRef.current || cloudHydratedUserRef.current !== authSession?.user?.id) return
       try {
         const result = await saveCloudWorkspace(workspace, { expectedUpdatedAt: cloudVersionRef.current })
-        if (result.status === 'auth_required' || result.status === 'forbidden') {
-          setCloudSyncStatus({
-            mode: result.status === 'forbidden' ? 'error' : 'auth',
-            label: '팀 공유 DB 로그인 필요',
-            detail: result.message || '공유 워크스페이스에 저장하려면 먼저 로그인하세요.',
-            updatedAt: '',
-          })
+        if (['auth_required', 'forbidden', 'invalid'].includes(result.status)) {
+          setCloudSyncStatus(saveFailureStatus(result))
           return
         }
         if (result.status === 'conflict') {
@@ -11063,6 +11059,8 @@ function AppContent() {
           detail: `워크스페이스 ${backendConfig.workspaceId}에 최신 운영 데이터를 저장했습니다.`,
           updatedAt: new Date().toISOString(),
         }))
+        const derivedWarning = derivedSyncWarning(result)
+        if (derivedWarning) setCloudSyncStatus((current) => ({ ...current, mode: 'error', label: '일부 테이블 동기화 실패', detail: derivedWarning }))
       } catch (error) {
         setCloudSyncStatus({
           mode: 'error',
@@ -11170,7 +11168,10 @@ function AppContent() {
         return
       }
       if (cloudConflictRef.current) return
-      if (result.status !== 'saved') throw new Error(result.message || '브랜드 공유 저장을 확인하지 못했습니다.')
+      if (result.status !== 'saved') {
+        setCloudSyncStatus(saveFailureStatus(result, '브랜드'))
+        return
+      }
       if (result.status === 'saved') {
         const localPayload = buildBrandScopedWorkspace(latestWorkspaceRef.current, brandId)
         const merged = mergeSnapshotChanges(payload, localPayload, result.payload || payload)
