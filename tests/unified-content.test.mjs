@@ -101,3 +101,42 @@ test('제작 브랜드 연결은 브랜드 단위로 공유되고 연결한 팀�
     assert.equal(allowed.status,200);assert.equal(inserts[0].metadata.actorId,'marketer-2')
   }finally{server.closeAllConnections();await new Promise(r=>server.close(r))}
 })
+
+test('자체 채널 댓글·DM은 연결된 브랜드로만 조회하고, 답장은 작성 권한이 있는 팀원만 요청한다',async()=>{
+  const app=express();app.use(express.json())
+  const env={LLM_OPS_ENCRYPTION_KEY:Buffer.alloc(32,7).toString('base64')}, code='cfu_'+'c'.repeat(43), calls=[]
+  let role='Analyst', connected=true, remoteStatus=200
+  const q={select(){return this},eq(){return this},order(){return this},async limit(){return{data:connected?[{id:1,metadata:{actorId:'manager-1',encryptedConnection:seal({code},env)}}]:[],error:null}}}
+  createUnifiedContent({app,env,workspaceId:'workspace',authenticate:(req,_res,next)=>{req.workspaceUser={id:'member',role};next()},getClient:()=>({from:()=>q}),authorizeBrand:async()=>({brand:{name:'brand'},campaigns:[]}),fetchImpl:async(url,options)=>{calls.push({url,options});return new Response(JSON.stringify({sent:true,threads:[],replyEnabled:true}),{status:remoteStatus,headers:{'Content-Type':'application/json'}})}})
+  app.use((e,_req,res,_next)=>res.status(e.status||500).json({message:e.message}))
+  const server=app.listen(0);await new Promise(r=>server.once('listening',r));const base='http://127.0.0.1:'+server.address().port
+  const post=(path,body)=>fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  try{
+    const read=await fetch(base+'/unified/inbox?brandId=7&channel=dm&threadId=12')
+    assert.equal(read.status,200);assert.equal((await read.json()).data.replyEnabled,true)
+    assert.equal(calls[0].url,CONTENTFLOW_ORIGIN+'/unified/bridge/inbox?channel=dm&status=unresolved&threadId=12')
+    assert.equal(calls[0].options.method,'GET')
+    assert.equal(calls[0].options.headers['X-Workspace-Scope'],connectionScope('workspace','7','manager-1'))
+    assert.equal((await fetch(base+'/unified/inbox?brandId=7&channel=email')).status,422)
+    assert.equal((await fetch(base+'/unified/inbox?brandId=7&threadId=../flows')).status,422)
+    // A read-only teammate cannot make the brand account speak.
+    assert.equal((await post('/unified/inbox/reply',{brandId:7,threadId:12,message:'안녕하세요'})).status,403)
+    assert.equal(calls.length,1)
+    role='Marketer'
+    assert.equal((await post('/unified/inbox/reply',{brandId:7,threadId:12,message:'  '})).status,422)
+    assert.equal((await post('/unified/inbox/reply',{brandId:7,threadId:'12/reply',message:'안녕하세요'})).status,422)
+    const sent=await post('/unified/inbox/reply',{brandId:7,threadId:12,message:' 안녕하세요 '})
+    assert.equal(sent.status,200);assert.equal((await sent.json()).data.sent,true)
+    assert.equal(calls[1].url,CONTENTFLOW_ORIGIN+'/unified/bridge/inbox/12/reply')
+    assert.deepEqual(JSON.parse(calls[1].options.body),{message:'안녕하세요'})
+    assert.equal((await post('/unified/inbox/status',{brandId:7,threadId:12,status:'deleted'})).status,422)
+    assert.equal((await post('/unified/inbox/status',{brandId:7,threadId:12,status:'resolved'})).status,200)
+    assert.equal((await fetch(base+'/unified/flows?brandId=7')).status,200)
+    assert.equal(calls.at(-1).url,CONTENTFLOW_ORIGIN+'/unified/bridge/flows')
+    remoteStatus=404
+    const gone=await post('/unified/inbox/reply',{brandId:7,threadId:99,message:'안녕하세요'})
+    assert.equal(gone.status,404);assert.match((await gone.json()).message,/대화를 찾을 수 없습니다/)
+    connected=false
+    assert.equal((await fetch(base+'/unified/inbox?brandId=7')).status,409)
+  }finally{server.closeAllConnections();await new Promise(r=>server.close(r))}
+})

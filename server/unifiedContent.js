@@ -43,9 +43,10 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     // the code to the member who connected it, so calls keep presenting that member's scope.
     return { id: data[0].id, connectedBy: data[0].metadata.actorId || req.workspaceUser.id, ...unseal(data[0].metadata.encryptedConnection, env) }
   }
-  async function remote(req, brandId, connection, path, body) {
+  async function remote(req, brandId, connection, path, body, notFound) {
     const { code, connectedBy = req.workspaceUser.id } = connection
     const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
+    if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
     if (!response.ok) { await response.body?.cancel(); throw fail([401, 403, 409, 422].includes(response.status) ? response.status : 502, response.status === 409 ? '기존 전달 버전과 내용이 다릅니다. 새 기획으로 저장한 뒤 전달해주세요.' : 'ContentFlow 연결·브랜드 권한을 확인해주세요. 기존 데이터는 변경하지 않았습니다.') }
     return response.json()
   }
@@ -94,5 +95,44 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     if (!connection) throw fail(409, '자체 제작 브랜드를 먼저 연결해주세요.')
     const data = await remote(req, brandId, connection, 'plans', payload)
     res.json(data)
+  }))
+  // Comments and DMs of the brand's own channels. ContentFlow owns the platform tokens and decides
+  // whether this connection may send; this side decides which teammates may ask it to.
+  const connected = async (req, brandId, writing) => {
+    userScope(req, brandId, writing); await authorizeBrand(req, brandId, writing)
+    const connection = await readConnection(req, brandId)
+    if (!connection) throw fail(409, '자체 제작 브랜드를 먼저 연결해주세요.')
+    return connection
+  }
+  const threadId = value => { if (!/^[1-9]\d{0,14}$/.test(String(value ?? ''))) throw fail(422, '대화를 선택해주세요.'); return String(value) }
+  const GONE = '대화를 찾을 수 없습니다. 목록을 새로고침해주세요.'
+  app.get('/unified/inbox', route(async (req, res) => {
+    const { brandId, channel = 'all', status = 'unresolved', threadId: selected } = req.query
+    if (!['comment', 'dm', 'all'].includes(channel) || !['unresolved', 'resolved', 'unread', 'all'].includes(status)) throw fail(422, '조회 조건을 확인해주세요.')
+    const connection = await connected(req, brandId, false)
+    const query = new URLSearchParams({ channel, status })
+    if (selected !== undefined) query.set('threadId', threadId(selected))
+    res.json({ data: await remote(req, brandId, connection, 'inbox?' + query, undefined, GONE) })
+  }))
+  app.post('/unified/inbox/reply', route(async (req, res) => {
+    const { brandId, threadId: id, message } = req.body || {}
+    if (typeof message !== 'string' || !message.trim() || message.length > 2000) throw fail(422, '답변은 1~2,000자로 입력해주세요.')
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `inbox/${threadId(id)}/reply`, { message: message.trim() }, GONE) })
+  }))
+  app.post('/unified/inbox/status', route(async (req, res) => {
+    const { brandId, threadId: id, status } = req.body || {}
+    if (!['resolved', 'unresolved'].includes(status)) throw fail(422, '상태를 확인해주세요.')
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `inbox/${threadId(id)}/status`, { status }, GONE) })
+  }))
+  app.post('/unified/inbox/sync', route(async (req, res) => {
+    const { brandId } = req.body || {}
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, 'inbox/sync', {}) })
+  }))
+  app.get('/unified/flows', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'flows') })
   }))
 }
