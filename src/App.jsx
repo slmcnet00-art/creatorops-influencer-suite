@@ -1,3 +1,4 @@
+import { keepConfirmedTerms, OPERATOR_CONFIRMED_SOURCE, outreachIsSent, planOutreachRebuild } from './outreachRebuild.js'
 import { applyRefreshResults, kstDayKey } from './trackingSchedule.js'
 import { dedupeExternalReportRows as dedupeExternalRows, getPayloadValue, parseMetricNumber, parseRatePercent, rateColumnIsFraction } from './externalReportParsing.js'
 import { parseMoney } from '../shared/money.js'
@@ -15796,17 +15797,17 @@ function AppContent() {
   const rebuildOutreachForMessageType = (item, messageType, templatePreset) => {
     const creator = creators.find((candidate) => candidate.id === item.creatorId)
     const sourceCampaign = campaigns.find((candidate) => candidate.id === item.campaignId)
-    if (!creator || !sourceCampaign) return item
+    if (!creator || !sourceCampaign || outreachIsSent(item)) return item
     const campaign = withContactPreset(sourceCampaign, templatePreset || item.templatePreset || sourceCampaign.contactTemplatePreset)
     const campaignBrief = buildCampaignDiscoveryBrief(brandBrief, campaign)
-    const commercialTerms = buildOutreachCommercialTerms(messageType, creator, campaign)
+    const commercialTerms = keepConfirmedTerms(item.commercialTerms, buildOutreachCommercialTerms(messageType, creator, campaign))
     return {
       ...item,
       messageType,
       commercialTerms,
       templatePreset: contactPresetId(campaign.contactTemplatePreset),
       subject: buildOutreachSubject(messageType, campaign, item.marketCountry, creator),
-      message: buildTypedProposalMessage(creator, campaignBrief, campaign, messageType, item.marketCountry, '', null, item.channel === 'email' ? 'email' : 'dm'),
+      message: buildTypedProposalMessage(creator, campaignBrief, campaign, messageType, item.marketCountry, '', commercialTerms, item.channel === 'email' ? 'email' : 'dm'),
       manualEdited: false,
       messageUpdatedAt: nowLabel(),
     }
@@ -15817,7 +15818,13 @@ function AppContent() {
       showToast('메시지 유형을 적용할 후보를 먼저 선택해주세요.')
       return
     }
-    const selectedIds = new Set(selectedOutreachIds)
+    const plan = planOutreachRebuild(outreach, selectedOutreachIds)
+    if (!plan.rebuildIds.length) {
+      showToast('선택한 건은 모두 이미 발송되어 메시지를 바꿀 수 없어요.')
+      return
+    }
+    if (plan.manualEdited && !window.confirm(`직접 수정한 메시지 ${plan.manualEdited}건이 템플릿 내용으로 바뀝니다. 계속할까요?`)) return
+    const selectedIds = new Set(plan.rebuildIds)
     const type = getOutreachMessageType(bulkOutreachMessageType)
     updateWorkspace((current) =>
       appendActivity(
@@ -15831,12 +15838,17 @@ function AppContent() {
         `선택 메시지 ${selectedIds.size}건에 ${type.label} 템플릿 적용`,
       ),
     )
-    showToast(`선택한 ${selectedIds.size}건을 '${type.label}' 메시지로 업데이트했어요.`)
+    showToast(`선택한 ${selectedIds.size}건을 '${type.label}' 메시지로 업데이트했어요.${plan.skippedSent ? ` 이미 발송된 ${plan.skippedSent}건은 그대로 두었어요.` : ''}`)
   }
 
   const updateOutreachMessageType = (itemId, messageType, templatePreset) => {
     const type = getOutreachMessageType(messageType)
     const currentItem = activeOutreach.find((item) => item.id === itemId)
+    if (currentItem && outreachIsSent(currentItem)) {
+      showToast('이미 발송된 메시지는 바꿀 수 없어요.')
+      return
+    }
+    if (currentItem?.manualEdited && !window.confirm('직접 수정한 메시지가 템플릿 내용으로 바뀝니다. 계속할까요?')) return
     const rebuiltItem = currentItem ? rebuildOutreachForMessageType(currentItem, type.id, templatePreset) : null
     updateWorkspace((current) =>
       appendActivity(
@@ -15895,17 +15907,23 @@ function AppContent() {
     }
     const item = activeOutreach.find((candidate) => candidate.id === itemId)
     const creator = creators.find((candidate) => candidate.id === item?.creatorId)
-    const campaign = campaigns.find((candidate) => candidate.id === item?.campaignId)
-    if (!item || !creator || !campaign || item.messageType !== 'paid_seeding_b') return
+    const sourceCampaign = campaigns.find((candidate) => candidate.id === item?.campaignId)
+    if (!item || !creator || !sourceCampaign || item.messageType !== 'paid_seeding_b') return
+    if (outreachIsSent(item)) {
+      showToast('이미 발송된 메시지의 금액은 바꿀 수 없어요.')
+      return
+    }
+    // Keep the template preset and channel this message was written for.
+    const campaign = withContactPreset(sourceCampaign, item.templatePreset || sourceCampaign.contactTemplatePreset)
 
     const commercialTerms = {
       ...buildOutreachCommercialTerms(item.messageType, creator, campaign),
       pricingMode: 'fixed_guide',
       fixedOfferAmountKrw: amount,
-      guideSource: '운영자 수동 확정 금액',
+      guideSource: OPERATOR_CONFIRMED_SOURCE,
     }
     const campaignBrief = buildCampaignDiscoveryBrief(brandBrief, campaign)
-    const subject = buildOutreachSubject(item.messageType, campaign, item.marketCountry)
+    const subject = buildOutreachSubject(item.messageType, campaign, item.marketCountry, creator)
     const message = buildTypedProposalMessage(
       creator,
       campaignBrief,
@@ -15914,6 +15932,7 @@ function AppContent() {
       item.marketCountry,
       '',
       commercialTerms,
+      item.channel === 'email' ? 'email' : 'dm',
     )
     const eventTime = nowLabel()
     updateWorkspace((current) =>
