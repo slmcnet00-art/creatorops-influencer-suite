@@ -4,6 +4,7 @@ import { campaignProgress, creatorOutreachState, validContactEmail } from '../sh
 import { SectionTabs } from './WorkspaceChrome.jsx'
 import { OwnedAccounts, OwnedAutomations, OwnedInbox } from './OwnedInbox.jsx'
 import { OwnedPosts, OwnedReview } from './OwnedPosts.jsx'
+import { OwnedDraftPanel } from './OwnedDraft.jsx'
 import { ArrowRight, Film, Users, Link2, ExternalLink, BookOpen, Check, TriangleAlert } from 'lucide-react'
 import { getAuthenticatedApiHeaders } from './backendSync.js'
 import { selectedShortformPlan, guidePlanStatus, strategyPlanStatus } from '../shared/shortformGuideLink.js'
@@ -26,7 +27,7 @@ function NativeLink({ path, children }) {
 function Source({ role, reference, onBrowse }) {
   return <section className="iw-source"><div className="iw-source-role">{role} · {role === 'A' ? '영상 형식' : '내용·전개'}</div><h3>{reference?.title || '선택한 영상이 없습니다'}</h3><p>{reference?.platform || '라이브러리에서 근거가 될 영상을 선택하세요.'}</p>{reference?.url && <a href={reference.url} target="_blank" rel="noreferrer">원본 확인 <ExternalLink size={13}/></a>}<button type="button" onClick={onBrowse}>{reference ? '선택·분석 확인' : '레퍼런스 선택'}<ArrowRight size={14}/></button></section>
 }
-export function ProductionCard({ row, versionLabel }) {
+export function ProductionCard({ row, versionLabel, onGenerate, onView }) {
   const original = publicContentLink(row.url), observed = performanceObservedAt(row)
   return <article className="iw-job"><div className="iw-job-meta"><span>{row.format}</span><span>{row.statusLabel}</span></div><h4>{row.title || '제목 미입력'}</h4>
     <p className="iw-record-label">{[row.recordLabel,row.sourceLabel].filter(Boolean).join(' · ') || '기록 번호 미확인'}</p>
@@ -37,7 +38,7 @@ export function ProductionCard({ row, versionLabel }) {
     {row.recordKind === 'post' && <p>{productionPostMetrics(row).map(metric => `${metric.label} ${metric.value === null ? '미확인' : metric.value.toLocaleString('ko-KR')}`).join(' · ')}</p>}
     {row.recordKind === 'post' && <small>{observed ? <>수치 확인 <time dateTime={observed}>{new Date(observed).toLocaleString('ko-KR')}</time></> : '수치 확인 시점·시간대 미확인'}</small>}
     {row.recordKind === 'post' && original && <a href={original} target="_blank" rel="noreferrer">게시 원본 열기 <ExternalLink size={13}/></a>}
-    <div className="iw-job-footer">{row.detailUrl ? <a href={row.detailUrl} target="_blank" rel="noreferrer">{row.recordKind === 'plan' ? '이 기획으로 제작' : row.recordKind === 'post' ? '발행 관리' : '저장 결과 열기'}<ArrowRight size={14}/></a> : <span>상세 경로 확인 필요</span>}</div></article>
+    <div className="iw-job-footer">{row.recordKind === 'plan' && onGenerate && <button type="button" onClick={() => onGenerate(row)}>숏폼 대본 만들기<ArrowRight size={14}/></button>}{row.recordKind === 'draft' && row.contentType === 'shortform' && onView && <button type="button" onClick={() => onView(row)}>대본 보기<ArrowRight size={14}/></button>}{row.detailUrl ? <a href={row.detailUrl} target="_blank" rel="noreferrer">{row.recordKind === 'plan' ? 'ContentFlow에서 제작' : row.recordKind === 'post' ? '발행 관리' : '저장 결과 열기'}<ArrowRight size={14}/></a> : <span>상세 경로 확인 필요</span>}</div></article>
 }
 export function PerformanceSummary({ lanes, ownedState, page }) {
   const labels = {views:'조회수',likes:'좋아요',comments:'댓글',shares:'공유',saves:'저장'}
@@ -61,7 +62,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
   const view = onViewChange ? initialView : localView
   const campaignScope = campaign?.id == null ? '' : String(campaign.id)
   const [remoteResult, setRemote] = useState(null), [requestLoading, setLoading] = useState(true), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
-  const [code, setCode] = useState(''), [pagination, setPagination] = useState({scope:campaignScope,page:1}), [refresh, setRefresh] = useState(0), [boardView, setBoardView] = useState('board')
+  const [code, setCode] = useState(''), [pagination, setPagination] = useState({scope:campaignScope,page:1}), [refresh, setRefresh] = useState(0), [boardView, setBoardView] = useState('board'), [draftTarget, setDraftTarget] = useState(null)
   const [continuation, setContinuation] = useState(null)
   const {remote,page,continuation:activeContinuation} = productionQueryState(campaignScope,remoteResult,pagination,continuation)
   const loading = requestLoading || (!remote && !error)
@@ -147,11 +148,12 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
       {remote?.connected && boardView === 'flows' && <OwnedAutomations brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'accounts' && <OwnedAccounts brandId={brand.id} request={request}/>}
       {(boardView === 'board' || (boardView === 'posts' && !remote?.connected)) && <>
+      {draftTarget && remote?.connected && <OwnedDraftPanel key={draftTarget.mode + ':' + draftTarget.row.key} target={draftTarget} brandId={brand.id} request={request} canGenerate={canWrite && Boolean(remote.generateEnabled)} blockedReason={!canWrite ? '제작 권한이 없는 계정입니다.' : '이 제작 브랜드 연결은 대본 생성을 허용하지 않았습니다. ContentFlow에서 "숏폼 대본 초안 생성 허용"을 켠 연결 코드로 다시 연결하면 여기서 만들 수 있습니다.'} onClose={() => setDraftTarget(null)} onCreated={refreshData}/>}
       <div className="iw-section-heading"><div><h2>{campaign ? campaign.name : '연결 브랜드 전체'} · 제작 현황</h2><p>현재 불러온 기획·제작물·발행 기록입니다. 같은 콘텐츠의 단계별 기록은 각각 표시됩니다.</p></div><div className="iw-actions">{button('새 기획', () => changeView('plan'))}{remote?.connected && <NativeLink path="/studio/batch/">여러 건 한 번에 만들기</NativeLink>}{button(loading ? '확인 중…' : '새로고침', refreshData, false, loading)}{canWrite && campaign && chosen && button('선택 기획 전달', send, true, !remote?.connected)}</div></div>
       {performance}
       <div className="iw-board-toolbar"><span>{loading ? '데이터 확인 중' : `조회 범위 · ${rowCount}건`}</span></div>
       {!loading && !error && !remote?.connected && <div className="iw-setup"><Link2 size={21}/><div><h3>제작 브랜드를 연결해주세요</h3><p>연결 후 실제 작업을 표시합니다. 아래 보드에는 예시 작업을 채우지 않습니다.</p></div>{button('브랜드 연결', () => changeView('connection'), true)}</div>}
-      <div className="iw-board" aria-label="제작 진행 보드">{stages.filter(s => (!['published','attention'].includes(s.id) || s.rows.length > 0 || boardView === 'posts') && (boardView !== 'posts' || ['scheduled','published','attention'].includes(s.id))).map(group => <section className={`iw-board-column iw-stage-${group.id}`} key={group.id}><h3>{group.title}<span>{loading ? '—' : group.rows.length}</span></h3>{group.rows.map(row => <ProductionCard key={row.key} row={row} versionLabel={productionVersionLabel(row,campaign,chosen?.id)}/>)}{!group.rows.length && <p className="iw-column-empty">{loading ? '확인 중…' : error ? '데이터를 확인하지 못했습니다' : !remote?.connected ? '연결 후 표시' : '이 단계의 기록 없음'}</p>}</section>)}</div>
+      <div className="iw-board" aria-label="제작 진행 보드">{stages.filter(s => (!['published','attention'].includes(s.id) || s.rows.length > 0 || boardView === 'posts') && (boardView !== 'posts' || ['scheduled','published','attention'].includes(s.id))).map(group => <section className={`iw-board-column iw-stage-${group.id}`} key={group.id}><h3>{group.title}<span>{loading ? '—' : group.rows.length}</span></h3>{group.rows.map(row => <ProductionCard key={row.key} row={row} versionLabel={productionVersionLabel(row,campaign,chosen?.id)} onGenerate={row => setDraftTarget({mode:'generate',row})} onView={row => setDraftTarget({mode:'view',row})}/>)}{!group.rows.length && <p className="iw-column-empty">{loading ? '확인 중…' : error ? '데이터를 확인하지 못했습니다' : !remote?.connected ? '연결 후 표시' : '이 단계의 기록 없음'}</p>}</section>)}</div>
       {remote?.nextDraftCursor && <div className="iw-actions">{button(loading ? '추가 제작물 확인 중…' : '이전 제작물 계속 불러오기', () => { setLoading(true); setContinuation({scope:campaignScope,kind:'drafts',cursor:remote.nextDraftCursor,baseline:remote}) }, false, loading)}<span>이전 기록을 더 확인할 수 있습니다.</span></div>}
       {remote?.nextPostCursor && <div className="iw-actions">{button(loading ? '추가 발행 기록 확인 중…' : '이전 발행 기록 계속 불러오기', () => { setLoading(true); setContinuation({scope:campaignScope,kind:'posts',cursor:remote.nextPostCursor,baseline:remote}) }, false, loading)}</div>}
       {remote?.connected && <div className="iw-pagination">{button('이전', () => changePage(page-1), false, loading || page <= 1)}<span>{campaign ? '캠페인' : '브랜드'} 기록 {page}페이지 · 기획 최대 20개와 연결 제작물</span>{button('다음', () => changePage(page+1), false, loading || !hasMoreProductionPages(remote))}</div>}

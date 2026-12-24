@@ -94,3 +94,9 @@
 .op-guardian li small{display:block;color:var(--wc-ink-2)}
 .op-check .op-editor{padding:16px 18px}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.od-body{display:grid;gap:14px;padding:16px 18px}
+.od-script{display:grid;gap:10px}
+.od-script h4{margin:0;font-size:13px}
+.od-script p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--wc-ink);max-width:none}
+.od-script p small{display:block;font-weight:600;color:var(--wc-ink-3)}
+.iw-job-footer button{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--wc-primary-ink);cursor:pointer;display:inline-flex;align-items:center;gap:4px}

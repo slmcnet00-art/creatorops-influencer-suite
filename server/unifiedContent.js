@@ -43,9 +43,9 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     // the code to the member who connected it, so calls keep presenting that member's scope.
     return { id: data[0].id, connectedBy: data[0].metadata.actorId || req.workspaceUser.id, ...unseal(data[0].metadata.encryptedConnection, env) }
   }
-  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/)/.test(path)) {
+  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/)/.test(path)) {
     const { code, connectedBy = req.workspaceUser.id } = connection
-    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
+    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(path === 'drafts/shortform' ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
     if (!response.ok && detail && [409, 422].includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
     if (!response.ok) { await response.body?.cancel(); throw fail([401, 403, 409, 422].includes(response.status) ? response.status : 502, response.status === 409 ? '기존 전달 버전과 내용이 다릅니다. 새 기획으로 저장한 뒤 전달해주세요.' : 'ContentFlow 연결·브랜드 권한을 확인해주세요. 기존 데이터는 변경하지 않았습니다.') }
@@ -160,6 +160,18 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     if (typeof active !== 'boolean') throw fail(422, '켜기·끄기를 확인해주세요.')
     const connection = await connected(req, brandId, true)
     res.json({ data: await remote(req, brandId, connection, `flows/${threadId(flowId)}/toggle`, { active }, RULE_GONE) })
+  }))
+  // Script drafts made from a handed-off plan. Generation is billed on the ContentFlow side.
+  app.get('/unified/drafts', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'drafts/' + threadId(req.query.itemId), undefined, '제작 결과를 찾을 수 없습니다.') })
+  }))
+  app.post('/unified/drafts/shortform', route(async (req, res) => {
+    const { brandId, planItemId, platform, tone = '친근한' } = req.body || {}
+    if (!['youtube', 'instagram', 'tiktok', 'facebook', 'threads'].includes(platform)) throw fail(422, '제작 플랫폼을 선택해주세요.')
+    if (!['친근한', '전문적인', '유머러스한', '감성적인', '직설적인'].includes(tone)) throw fail(422, '톤을 확인해주세요.')
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, 'drafts/shortform', { planItemId: Number(threadId(planItemId)), platform, tone }, '전달된 기획을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
   }))
   // Scheduled posts of the brand's own channels and the pre-publish text check.
   app.get('/unified/posts', route(async (req, res) => {

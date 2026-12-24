@@ -94,3 +94,31 @@ test('자동 응답 규칙: 저장·켜기는 작성 권한 팀원만, 입력을
     assert.equal(calls.at(-1).url, CONTENTFLOW_ORIGIN + '/unified/bridge/flows/5/toggle')
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('숏폼 대본 생성: 작성 권한 팀원만 요청하고, 유료 호출 전에 입력을 검증한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 11).toString('base64') }, code = 'cfu_' + 'h'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { draft: { itemId: 9, scripts: [] } } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const make = body => fetch(base + '/unified/drafts/shortform', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, planItemId: 4, platform: 'instagram', ...body }) })
+  try {
+    assert.equal((await fetch(base + '/unified/drafts?brandId=7&itemId=9')).status, 200)
+    assert.equal(calls[0].url, CONTENTFLOW_ORIGIN + '/unified/bridge/drafts/9')
+    assert.equal((await fetch(base + '/unified/drafts?brandId=7&itemId=shortform')).status, 422)
+    assert.equal((await make()).status, 403)
+    role = 'Marketer'
+    for (const bad of [{ platform: 'naver' }, { tone: '공격적인' }, { planItemId: 'x' }]) assert.equal((await make(bad)).status, 422)
+    assert.equal(calls.length, 1)
+    assert.equal((await make()).status, 200)
+    assert.equal(calls[1].url, CONTENTFLOW_ORIGIN + '/unified/bridge/drafts/shortform')
+    assert.deepEqual(JSON.parse(calls[1].options.body), { planItemId: 4, platform: 'instagram', tone: '친근한' })
+    reply = { status: 409, body: { detail: '같은 기획의 대본을 방금 만들었습니다. 목록을 새로고침해 확인해주세요.' } }
+    assert.match((await (await make()).json()).message, /방금 만들었습니다/)
+    reply = { status: 422, body: { detail: '연결 기획의 확정 훅·필수 장면·CTA가 누락돼 저장하지 않았습니다. 원본 기획으로 다시 생성해주세요.' } }
+    assert.match((await (await make()).json()).message, /누락돼 저장하지 않았습니다/)
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})
