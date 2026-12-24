@@ -167,6 +167,19 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const connection = await connected(req, req.query.brandId, false)
     res.json({ data: await remote(req, req.query.brandId, connection, 'drafts/' + threadId(req.query.itemId), undefined, '제작 결과를 찾을 수 없습니다.') })
   }))
+  // Wording edits of a stored draft. ContentFlow keeps the first version and refuses an edit that drops the plan's confirmed phrases.
+  app.post('/unified/drafts/edit', route(async (req, res) => {
+    const { brandId, itemId, variant, fields } = req.body || {}
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields) || !Object.keys(fields).length || Object.keys(fields).length > 12) throw fail(422, '고칠 내용을 입력해주세요.')
+    for (const [key, value] of Object.entries(fields)) {
+      if (key === 'sections') { if (!Array.isArray(value) || value.length > 30 || value.some(row => !row || typeof row.subtitle !== 'string' || typeof row.content !== 'string' || row.subtitle.length > 300 || row.content.length > 8000)) throw fail(422, '본문 구획의 수와 길이를 확인해주세요.') }
+      else if (!/^[A-Za-z]{2,20}$/.test(key) || typeof value !== 'string' || value.length > 8000) throw fail(422, '고칠 수 없는 항목이거나 입력이 너무 깁니다.')
+    }
+    if (variant !== undefined && (!Number.isInteger(variant) || variant < 0 || variant > 4)) throw fail(422, '고칠 대본을 확인해주세요.')
+    const clean = Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, key === 'sections' ? value.map(row => ({ subtitle: row.subtitle, content: row.content })) : value]))
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `drafts/${threadId(itemId)}/edit`, { fields: clean, ...(variant === undefined ? {} : { variant }) }, '제작 결과를 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+  }))
   app.post('/unified/drafts/:kind', route(async (req, res) => {
     const { brandId, planItemId, platform, tone = '친근한', articleType = '블로그 포스트', wordCount = '800자', format = 'problem', visualMode = 'mixed' } = req.body || {}, kind = req.params.kind
     if (!['shortform', 'image', 'article'].includes(kind)) throw fail(404, '지원하지 않는 제작 형식입니다.')

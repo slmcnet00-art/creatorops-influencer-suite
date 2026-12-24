@@ -363,3 +363,25 @@ test('파일 생성: 내역 조회는 누구나, 생성·재시도는 작성 권
     assert.equal(calls.at(-1).url, CONTENTFLOW_ORIGIN + '/unified/bridge/generation/jobs/3/retry')
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('초안 문구 수정: 작성 권한 팀원만 요청하고, 형식을 검증한 뒤 누락 사유를 그대로 전한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 43).toString('base64') }, code = 'cfu_' + 'e'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { draft: { itemId: 12 } } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const edit = body => fetch(base + '/unified/drafts/edit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, itemId: 12, ...body }) })
+  try {
+    assert.equal((await edit({ fields: { uploadText: 'x' } })).status, 403)
+    role = 'Marketer'
+    for (const bad of [{}, { fields: {} }, { fields: [] }, { fields: { uploadText: 3 } }, { fields: { 'a.b': 'x' } }, { fields: { uploadText: 'x' }, variant: 9 }, { fields: { sections: [{ subtitle: 1, content: 'x' }] } }, { fields: { uploadText: 'x' }, itemId: '1/2' }]) assert.equal((await edit(bad)).status, 422, JSON.stringify(bad))
+    assert.equal(calls.length, 0)
+    assert.equal((await edit({ variant: 0, fields: { uploadText: '고친 문구', sections: [{ subtitle: 's', content: 'c', extra: 1 }] } })).status, 200)
+    assert.deepEqual([calls[0].url, JSON.parse(calls[0].options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/drafts/12/edit', { fields: { uploadText: '고친 문구', sections: [{ subtitle: 's', content: 'c' }] }, variant: 0 }])
+    reply = { status: 422, body: { detail: '연결 기획의 확정 훅·필수 장면·CTA가 누락돼 저장하지 않았습니다.' } }
+    assert.match((await (await edit({ fields: { uploadText: 'x' } })).json()).message, /누락돼 저장하지 않았습니다/)
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

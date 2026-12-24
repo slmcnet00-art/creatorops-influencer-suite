@@ -157,3 +157,5 @@
 @media (max-width:900px){.ob-row{grid-template-columns:1fr}.ob-row .ob-wide{grid-column:auto}}
 .og{border-top:1px solid var(--wc-line);margin-top:12px;padding-top:12px}
 .og h4{margin:0 0 8px}
+.od-edit{border:1px solid var(--wc-line);border-radius:10px;padding:14px;margin-bottom:14px}
+.op-editor .od-section{grid-column:1/-1;border:1px solid var(--wc-line);border-radius:8px;padding:10px;margin:0;display:grid;gap:8px}

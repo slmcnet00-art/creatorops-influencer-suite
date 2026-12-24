@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { GenerationJobs } from './OwnedGeneration.jsx'
+import { DraftEditor } from './OwnedDraftEdit.jsx'
 import { ExternalLink, X } from 'lucide-react'
 import { contentflowLink } from '../shared/integratedWorkspace.js'
 
@@ -88,7 +89,7 @@ export function OwnedDraftPanel({ target, brandId, canGenerate, canWrite = false
   const [kind, setKind] = useState('shortform'), [platform, setPlatform] = useState(choices[0]), [tone, setTone] = useState(TONES[0])
   const [articleType, setArticleType] = useState(ARTICLE_TYPES[0]), [wordCount, setWordCount] = useState('800자')
   const [withPackage, setWithPackage] = useState(true), [format, setFormat] = useState('problem'), [visualMode, setVisualMode] = useState('mixed')
-  const [state, setState] = useState({ draft: null, busy: false, error: '' })
+  const [state, setState] = useState({ draft: null, busy: false, error: '' }), [editing, setEditing] = useState(false), [edited, setEdited] = useState(false)
   const viewId = target.mode === 'view' ? target.row.itemId : null
   useEffect(() => {
     if (viewId == null) return undefined
@@ -130,6 +131,9 @@ export function OwnedDraftPanel({ target, brandId, canGenerate, canWrite = false
       {target.mode === 'view' && !draft && (state.error ? <p role="alert" className="iw-alert">{state.error}</p> : <p className="iw-context">불러오는 중…</p>)}
       {draft && <>
         {target.mode === 'generate' && <p role="status" className="iw-notice">{shown.label}을 만들어 제작 보드에 저장했습니다.</p>}
+        {edited && !editing && <p role="status" className="iw-notice">수정한 문구를 저장했습니다.</p>}
+        {canWrite && draft.itemId != null && !editing && <div className="iw-actions"><button type="button" className="iw-button" onClick={() => { setEditing(true); setEdited(false) }}>문구 수정</button></div>}
+        {editing && <DraftEditor draft={draft} brandId={brandId} request={request} onClose={() => setEditing(false)} onSaved={next => { setState({ draft: next, busy: false, error: '' }); setEditing(false); setEdited(true) }}/>}
         {draft.scripts.map((script, index) => <Script key={index} script={script} index={index} total={draft.scripts.length}/>)}
         {draft.image && <ImageBrief image={draft.image}/>}
         {draft.article && <Article article={draft.article}/>}
