@@ -130,20 +130,22 @@ export function OwnedAutomations({ brandId, canWrite, request }) {
   </section>
 }
 
-export function OwnedAccounts({ brandId, request }) {
-  const [data, setData] = useState(null), [error, setError] = useState('')
+export function OwnedAccounts({ brandId, canWrite, request }) {
+  const [data, setData] = useState(null), [error, setError] = useState(''), [tick, setTick] = useState(0), [busy, setBusy] = useState(0), [confirmId, setConfirmId] = useState(null)
+  // Pausing stops publishing and scanning for the account, so it asks once more; resuming does not.
+  const setActive = async (item, active) => { if (busy) return; setBusy(item.id); setError(''); try { await request('accounts/' + (active ? 'resume' : 'pause'), { brandId, accountId: item.id }); setConfirmId(null); setTick(value => value + 1) } catch (e) { setError(e.message) } finally { setBusy(0) } }
   useEffect(() => {
     const controller = new AbortController()
     request(`inbox?brandId=${encodeURIComponent(brandId)}&channel=all&status=unresolved`, undefined, controller.signal).then(result => { if (!controller.signal.aborted) setData(result) }).catch(e => { if (e.name !== 'AbortError') setError(e.message) })
     return () => controller.abort()
-  }, [brandId, request])
+  }, [brandId, request, tick])
   const manage = contentflowLink('/accounts/')
   const state = blocked => blocked ? <span className="wc-chip wc-chip-warn" title={blocked}>확인 필요</span> : <span className="wc-chip wc-chip-ok">사용 가능</span>
   return <section aria-label="채널 계정">
     <div className="iw-section-heading"><div><h2>채널 계정</h2><p>이 브랜드로 발행하고 댓글·DM을 주고받는 SNS 계정입니다. 계정 로그인과 권한 동의는 각 플랫폼 인증이 필요해 ContentFlow에서 진행합니다.</p></div>{manage && <a className="iw-button" href={manage} target="_blank" rel="noreferrer">계정 연결·재동의<ExternalLink size={13}/></a>}</div>
     {error && <p role="alert" className="iw-alert">{error}</p>}
-    <div className="iw-table-wrap"><table><thead><tr><th>계정</th><th>플랫폼</th><th>연결</th><th>댓글</th><th>DM</th><th>토큰 만료</th></tr></thead><tbody>
-      {(data?.accounts || []).map(item => <tr key={item.id}><td><strong>{item.name}</strong></td><td>{PLATFORM[item.platform] || item.platform}</td><td><span className={`wc-chip wc-chip-${item.active ? 'ok' : 'danger'}`}>{item.active ? '연결됨' : '중지됨'}</span></td><td>{state(item.commentsBlocked)}</td><td>{item.platform === 'instagram' ? state(item.messagesBlocked) : '지원 안 함'}</td><td>{item.tokenExpiresAt ? new Date(item.tokenExpiresAt).toLocaleDateString('ko-KR') : '미확인'}</td></tr>)}
+    <div className="iw-table-wrap"><table><thead><tr><th>계정</th><th>플랫폼</th><th>연결</th><th>댓글</th><th>DM</th><th>토큰 만료</th>{canWrite && <th><span className="visually-hidden">켜고 끄기</span></th>}</tr></thead><tbody>
+      {(data?.accounts || []).map(item => <tr key={item.id}><td><strong>{item.name}</strong></td><td>{PLATFORM[item.platform] || item.platform}</td><td><span className={`wc-chip wc-chip-${item.active ? 'ok' : 'danger'}`}>{item.active ? '연결됨' : '중지됨'}</span></td><td>{state(item.commentsBlocked)}</td><td>{item.platform === 'instagram' ? state(item.messagesBlocked) : '지원 안 함'}</td><td>{item.tokenExpiresAt ? new Date(item.tokenExpiresAt).toLocaleDateString('ko-KR') : '미확인'}</td>{canWrite && <td>{!item.active ? <button type="button" className="iw-button" disabled={Boolean(busy)} onClick={() => setActive(item, true)}>{busy === item.id ? '켜는 중…' : '다시 켜기'}</button> : confirmId !== item.id ? <button type="button" className="iw-button" disabled={Boolean(busy)} onClick={() => setConfirmId(item.id)}>일시 중지</button> : <span className="op-confirm" role="group" aria-label="일시 중지 확인">이 계정의 발행·자동 스캔이 멈춥니다.<button type="button" className="iw-button op-danger" disabled={Boolean(busy)} onClick={() => setActive(item, false)}>{busy === item.id ? '멈추는 중…' : '중지'}</button><button type="button" className="iw-button" disabled={Boolean(busy)} onClick={() => setConfirmId(null)}>그만두기</button></span>}</td>}</tr>)}
     </tbody></table>{!data && !error && <div className="iw-empty"><p>불러오는 중…</p></div>}{data && !data.accounts.length && <div className="iw-empty"><h3>연결된 계정이 없습니다</h3><p>계정을 연결해야 예약·발행과 댓글·DM을 쓸 수 있습니다.</p></div>}</div>
   </section>
 }

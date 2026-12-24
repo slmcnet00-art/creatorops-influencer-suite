@@ -276,3 +276,27 @@ test('폴더 자동 스캔: 설정 조회는 누구나, 폴더 목록과 저장�
     assert.match((await (await save({ ...good, mode: 'immediate' })).json()).message, /즉시 발행을 허용하지 않았습니다/)
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('채널 계정 일시 중지·다시 켜기: 작성 권한 팀원만 요청하고 거절 사유를 전한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 31).toString('base64') }, code = 'cfu_' + 'c'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { id: 10, active: false } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = (action, accountId) => fetch(base + '/unified/accounts/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, accountId }) })
+  try {
+    assert.equal((await post('pause', 10)).status, 403)
+    role = 'Marketer'
+    assert.equal((await post('pause', '10/x')).status, 422)
+    assert.equal(calls.length, 0)
+    assert.equal((await post('pause', 10)).status, 200)
+    assert.equal(calls[0].url, CONTENTFLOW_ORIGIN + '/unified/bridge/accounts/10/pause')
+    reply = { status: 409, body: { detail: '연결이 해제된 계정입니다. 공식 로그인으로 다시 연결한 뒤 켜주세요.' } }
+    const refused = await post('resume', 10)
+    assert.equal(refused.status, 409); assert.match((await refused.json()).message, /다시 연결한 뒤/)
+    assert.equal((await post('delete', 10)).status, 404)
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

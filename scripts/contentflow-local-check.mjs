@@ -67,6 +67,8 @@ try {
   ;[s, b] = await call('autoscan/save', { ...scan, mode: 'immediate' }); step('자동 스캔: 감지 즉시 발행은 따로 허용한 연결만', s === 403 && /즉시 발행/.test(b.message), s + ' ' + b.message)
   ;[s, b] = await call('autoscan/save', scan); step('자동 스캔 설정 저장', s === 200 && b.data.config?.active === true && b.data.config.mode === 'queue', JSON.stringify(b).slice(0, 160))
   ;[s, b] = await call('autoscan/save', { brandId: 7, accountId: scanAccount.id, active: false }); step('자동 스캔 끄기', s === 200 && b.data.config?.active === false, JSON.stringify(b).slice(0, 120))
+  ;[s, b] = await call('accounts/pause', { brandId: 7, accountId: scanAccount.id }); step('채널 계정 일시 중지', s === 200 && b.data.active === false, JSON.stringify(b))
+  ;[s, b] = await call('accounts/resume', { brandId: 7, accountId: scanAccount.id }); step('채널 계정 다시 켜기', s === 200 && b.data.active === true, JSON.stringify(b))
   ;[s, b] = await call('seo/sites?brandId=7'); step('검색 순위: Google 미연결 브랜드는 안내만', s === 200 && b.data.googleConnected === false && b.data.sites.length === 0, JSON.stringify(b.data || b))
   ;[s, b] = await call('seo/rank', { brandId: 7, siteUrl: 'https://example.invalid/', days: 28, keywords: [] }); step('검색 순위: Google 미연결이면 조회 거절', s === 409 && /Google/.test(b.message), s + ' ' + b.message)
   ;[s, b] = await call('seo/naver-rank', { brandId: 7, blogUrl: 'localcheck', keywords: ['점검'] }); step('네이버 순위: 검색 키가 없으면 사유 안내', s === 409 && /네이버/.test(b.message) && !/NAVER_CLIENT/.test(b.message), s + ' ' + b.message)
