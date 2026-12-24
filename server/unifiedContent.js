@@ -43,7 +43,7 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     // the code to the member who connected it, so calls keep presenting that member's scope.
     return { id: data[0].id, connectedBy: data[0].metadata.actorId || req.workspaceUser.id, ...unseal(data[0].metadata.encryptedConnection, env) }
   }
-  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/)/.test(path)) {
+  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/)/.test(path)) {
     const { code, connectedBy = req.workspaceUser.id } = connection
     const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^drafts\/(shortform|image|article)$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
@@ -198,6 +198,27 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     if (!['open', 'pending', 'failed', 'done', 'all'].includes(status)) throw fail(422, '조회 조건을 확인해주세요.')
     const connection = await connected(req, brandId, false)
     res.json({ data: await remote(req, brandId, connection, 'posts?status=' + status) })
+  }))
+  // Search ranks: Search Console through the brand's Google link, Naver blog search through the server's key.
+  const keywords = (value, limit) => { if (!Array.isArray(value) || value.length > limit || value.some(item => typeof item !== 'string' || !item.trim() || item.length > 100)) throw fail(422, `키워드는 ${limit}개까지, 각 100자 이내로 입력해주세요.`); return value.map(item => item.trim()) }
+  app.get('/unified/seo/sites', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'seo/sites') })
+  }))
+  app.post('/unified/seo/rank', route(async (req, res) => {
+    const { brandId, siteUrl, days = 28 } = req.body || {}
+    if (typeof siteUrl !== 'string' || !siteUrl.trim() || siteUrl.length > 300 || ![7, 28, 90].includes(days)) throw fail(422, '사이트와 조회 기간을 확인해주세요.')
+    const body = { siteUrl: siteUrl.trim(), days, keywords: keywords(req.body.keywords ?? [], 20) }
+    const connection = await connected(req, brandId, false)
+    res.json({ data: await remote(req, brandId, connection, 'seo/rank', body) })
+  }))
+  app.post('/unified/seo/naver-rank', route(async (req, res) => {
+    const { brandId, blogUrl } = req.body || {}
+    if (typeof blogUrl !== 'string' || !blogUrl.trim() || blogUrl.length > 300) throw fail(422, '블로그 주소나 아이디를 입력해주세요.')
+    const list = keywords(req.body.keywords ?? [], 10)
+    if (!list.length) throw fail(422, '확인할 키워드를 1개 이상 입력해주세요.')
+    const connection = await connected(req, brandId, false)
+    res.json({ data: await remote(req, brandId, connection, 'seo/naver-rank', { blogUrl: blogUrl.trim(), keywords: list }) })
   }))
   // What a new post can be made from, and the files of the brand's linked Drive.
   app.get('/unified/posts/options', route(async (req, res) => {

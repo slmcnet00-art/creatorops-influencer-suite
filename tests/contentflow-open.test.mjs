@@ -171,3 +171,24 @@ test('새 예약·취소·즉시 발행: 작성 권한 팀원만 요청하고 �
     assert.equal(calls.at(-1).url, CONTENTFLOW_ORIGIN + '/unified/bridge/posts/5/publish-now')
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('검색 순위: 읽기 권한 팀원도 조회하고, 입력은 먼저 검증하며 실패 사유를 그대로 전한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 17).toString('base64') }, code = 'cfu_' + 's'.repeat(43), calls = []
+  let reply = { status: 200, body: { keywords: [] } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role: 'Analyst' }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = (path, body) => fetch(base + '/unified/seo/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  try {
+    assert.equal((await fetch(base + '/unified/seo/sites?brandId=7')).status, 200)
+    for (const [path, bad] of [['rank', { siteUrl: '' }], ['rank', { siteUrl: 'https://a.example/', days: 365 }], ['rank', { siteUrl: 'https://a.example/', keywords: 'x' }], ['naver-rank', { blogUrl: 'b', keywords: [] }], ['naver-rank', { blogUrl: '', keywords: ['a'] }], ['naver-rank', { blogUrl: 'b', keywords: Array(11).fill('a') }]]) assert.equal((await post(path, bad)).status, 422, JSON.stringify(bad))
+    assert.equal(calls.length, 1)
+    assert.equal((await post('rank', { siteUrl: ' https://a.example/ ', days: 7, keywords: [' 세럼 '] })).status, 200)
+    assert.deepEqual([calls[1].url, JSON.parse(calls[1].options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/seo/rank', { siteUrl: 'https://a.example/', days: 7, keywords: ['세럼'] }])
+    reply = { status: 409, body: { detail: 'GSC 인증 만료 — Google 계정 재연결 필요' } }
+    assert.match((await (await post('naver-rank', { blogUrl: 'b', keywords: ['a'] })).json()).message, /Google 계정 재연결 필요/)
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

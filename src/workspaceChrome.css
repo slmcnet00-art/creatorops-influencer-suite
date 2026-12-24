@@ -130,3 +130,4 @@
 .op-files select{flex:1;min-width:220px}
 .op-confirm{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center;font-weight:600}
 .op-danger{border-color:var(--wc-danger);color:var(--wc-danger-ink)}
+.os{display:grid;gap:14px}
