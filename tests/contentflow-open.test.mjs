@@ -246,3 +246,33 @@ test('레퍼런스 랩: 조회는 누구나, 저장·가이드·보관은 작성
     assert.equal(failed.status, 502); assert.match((await failed.json()).message, /AI API 키가 필요합니다/)
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('폴더 자동 스캔: 설정 조회는 누구나, 폴더 목록과 저장은 작성 권한 팀원만 하며 거절 사유를 전한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 29).toString('base64') }, code = 'cfu_' + 'a'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { config: {} } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const save = body => fetch(base + '/unified/autoscan/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  const good = { accountId: 10, folderId: 'folder_1', platforms: ['instagram'], mediaType: 'reel', tone: '친근한', mode: 'queue', keywords: '루틴', intervalDays: 2, dailyLimit: 1, skipWeekends: true }
+  try {
+    assert.equal((await fetch(base + '/unified/autoscan?brandId=7')).status, 200)
+    assert.equal((await fetch(base + '/unified/autoscan/folders?brandId=7')).status, 403)
+    assert.equal((await save(good)).status, 403)
+    role = 'Marketer'
+    assert.equal((await fetch(base + '/unified/autoscan/folders?brandId=7&parentId=a%2Fb')).status, 422)
+    assert.equal((await fetch(base + '/unified/autoscan/folders?brandId=7&parentId=f_1')).status, 200)
+    assert.equal(calls[1].url, CONTENTFLOW_ORIGIN + '/unified/bridge/autoscan/folders?parentId=f_1')
+    for (const bad of [{ accountId: 'x' }, { folderId: '../x' }, { platforms: [] }, { mediaType: 'live' }, { mode: 'weekly' }, { intervalDays: 0 }, { dailyLimit: 21 }, { skipWeekends: 'on' }, { startAt: 'soon' }]) assert.equal((await save({ ...good, ...bad })).status, 422, JSON.stringify(bad))
+    assert.equal(calls.length, 2)
+    assert.equal((await save(good)).status, 200)
+    assert.deepEqual(JSON.parse(calls[2].options.body), { ...good, active: true, startAt: '' })
+    assert.equal((await save({ accountId: 10, active: false, mode: 'immediate' })).status, 200)
+    assert.deepEqual(JSON.parse(calls[3].options.body), { accountId: 10, active: false })
+    reply = { status: 403, body: { detail: '이 연결은 즉시 발행을 허용하지 않았습니다.' } }
+    assert.match((await (await save({ ...good, mode: 'immediate' })).json()).message, /즉시 발행을 허용하지 않았습니다/)
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

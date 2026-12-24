@@ -43,12 +43,12 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     // the code to the member who connected it, so calls keep presenting that member's scope.
     return { id: data[0].id, connectedBy: data[0].metadata.actorId || req.workspaceUser.id, ...unseal(data[0].metadata.encryptedConnection, env) }
   }
-  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references)/.test(path)) {
+  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references|autoscan)/.test(path)) {
     const { code, connectedBy = req.workspaceUser.id } = connection
     const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^(drafts\/(shortform|image|article)|references\/\d+\/analyze)$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
     // A failed generation says why (no AI key, generation not allowed): pass that on instead of a generic message.
-    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$)/.test(path) && body ? [403, 409, 422, 502] : /^posts\//.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
+    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$)/.test(path) && body ? [403, 409, 422, 502] : /^(posts\/|autoscan\/save$)/.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
     if (!response.ok) { await response.body?.cancel(); throw fail([401, 403, 409, 422].includes(response.status) ? response.status : 502, response.status === 409 ? '기존 전달 버전과 내용이 다릅니다. 새 기획으로 저장한 뒤 전달해주세요.' : 'ContentFlow 연결·브랜드 권한을 확인해주세요. 기존 데이터는 변경하지 않았습니다.') }
     return response.json()
   }
@@ -198,6 +198,32 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     if (!['open', 'pending', 'failed', 'done', 'all'].includes(status)) throw fail(422, '조회 조건을 확인해주세요.')
     const connection = await connected(req, brandId, false)
     res.json({ data: await remote(req, brandId, connection, 'posts?status=' + status) })
+  }))
+  // Drive folder auto-scan: new files in a folder become posts for one account. Saving leads to
+  // publishing on real channels, so only writing roles reach it and ContentFlow checks its own permission.
+  const folderId = value => { if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{0,200}$/.test(value)) throw fail(422, '폴더를 확인해주세요.'); return value }
+  app.get('/unified/autoscan', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'autoscan') })
+  }))
+  app.get('/unified/autoscan/folders', route(async (req, res) => {
+    const parent = req.query.parentId === undefined || req.query.parentId === 'root' ? 'root' : folderId(req.query.parentId) || 'root'
+    const connection = await connected(req, req.query.brandId, true)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'autoscan/folders?parentId=' + parent) })
+  }))
+  app.post('/unified/autoscan/save', route(async (req, res) => {
+    const input = req.body || {}, accountId = Number(threadId(input.accountId))
+    const whole = (value, limit) => { if (!Number.isInteger(value ?? 1) || (value ?? 1) < 1 || (value ?? 1) > limit) throw fail(422, '예약 조건을 확인해주세요.'); return value ?? 1 }
+    let body = { accountId, active: false }
+    if (input.active !== false) {
+      if (!Array.isArray(input.platforms) || !input.platforms.length || input.platforms.length > 7 || input.platforms.some(item => !['instagram', 'youtube', 'tiktok', 'facebook', 'threads', 'twitter', 'wordpress'].includes(item))) throw fail(422, '발행 플랫폼을 골라주세요.')
+      if (!['reel', 'short', 'video', 'image', 'text'].includes(input.mediaType) || !['queue', 'interval', 'immediate'].includes(input.mode ?? 'queue') || typeof input.tone !== 'string' || input.tone.length > 20) throw fail(422, '콘텐츠 유형·말투·예약 방식을 확인해주세요.')
+      if (input.startAt && (typeof input.startAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(input.startAt))) throw fail(422, '시작 시간을 확인해주세요.')
+      if (typeof (input.skipWeekends ?? false) !== 'boolean') throw fail(422, '예약 조건을 확인해주세요.')
+      body = { accountId, active: true, folderId: folderId(input.folderId ?? ''), platforms: input.platforms, mediaType: input.mediaType, tone: input.tone, keywords: text(input.keywords, 500), mode: input.mode ?? 'queue', startAt: input.startAt || '', intervalDays: whole(input.intervalDays, 30), dailyLimit: whole(input.dailyLimit, 20), skipWeekends: input.skipWeekends ?? false }
+    }
+    const connection = await connected(req, input.brandId, true)
+    res.json({ data: await remote(req, input.brandId, connection, 'autoscan/save', body, '발행 계정을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
   }))
   // Reference lab: the brand's saved reference content and the production guide drawn from each.
   app.get('/unified/references', route(async (req, res) => {
