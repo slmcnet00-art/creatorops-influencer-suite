@@ -48,7 +48,7 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^drafts\/(shortform|image|article)$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
     // A failed generation says why (no AI key, generation not allowed): pass that on instead of a generic message.
-    if (!response.ok && detail && (/^drafts\//.test(path) && body ? [403, 409, 422, 502] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
+    if (!response.ok && detail && (/^drafts\//.test(path) && body ? [403, 409, 422, 502] : /^posts\//.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
     if (!response.ok) { await response.body?.cancel(); throw fail([401, 403, 409, 422].includes(response.status) ? response.status : 502, response.status === 409 ? '기존 전달 버전과 내용이 다릅니다. 새 기획으로 저장한 뒤 전달해주세요.' : 'ContentFlow 연결·브랜드 권한을 확인해주세요. 기존 데이터는 변경하지 않았습니다.') }
     return response.json()
   }
@@ -198,6 +198,31 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     if (!['open', 'pending', 'failed', 'done', 'all'].includes(status)) throw fail(422, '조회 조건을 확인해주세요.')
     const connection = await connected(req, brandId, false)
     res.json({ data: await remote(req, brandId, connection, 'posts?status=' + status) })
+  }))
+  // What a new post can be made from, and the files of the brand's linked Drive.
+  app.get('/unified/posts/options', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'posts/options') })
+  }))
+  app.get('/unified/posts/drive-files', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, true)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'posts/drive-files') })
+  }))
+  app.post('/unified/posts/create', route(async (req, res) => {
+    const { brandId, accountId, mediaType, platforms, title, caption, hashtags, driveFileId = '', driveFileName = '', scheduledAt, sourceItemId } = req.body || {}
+    if (!['short', 'video', 'image', 'carousel', 'article', 'text'].includes(mediaType)) throw fail(422, '콘텐츠 유형을 확인해주세요.')
+    if (!Array.isArray(platforms) || !platforms.length || platforms.length > 7 || platforms.some(item => !['instagram', 'youtube', 'tiktok', 'facebook', 'threads', 'twitter', 'wordpress'].includes(item))) throw fail(422, '발행 플랫폼을 골라주세요.')
+    if (typeof scheduledAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(scheduledAt)) throw fail(422, '예약 시간을 정해주세요.')
+    const body = { accountId: Number(threadId(accountId)), mediaType, platforms, title: text(title, 300), caption: text(caption, 5000), hashtags: text(hashtags, 2000), driveFileId: text(driveFileId, 200), driveFileName: text(driveFileName, 300), scheduledAt, ...(sourceItemId == null ? {} : { sourceItemId: Number(threadId(sourceItemId)) }) }
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, 'posts/create', body, '발행 계정이나 원본 초안을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+  }))
+  // Cancelling removes a waiting post; publishing at once puts it on the real channel now. Both act
+  // on the brand's own accounts, so only writing roles reach them and ContentFlow checks its own permission.
+  for (const [action, remotePath] of [['delete', 'delete'], ['publish-now', 'publish-now']]) app.post('/unified/posts/' + action, route(async (req, res) => {
+    const { brandId, postId } = req.body || {}
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `posts/${threadId(postId)}/${remotePath}`, {}, '예약 콘텐츠를 찾을 수 없습니다. 목록을 새로고침해주세요.') })
   }))
   app.post('/unified/guardian/check', route(async (req, res) => {
     const { brandId, title, caption, hashtags, platforms = [] } = req.body || {}

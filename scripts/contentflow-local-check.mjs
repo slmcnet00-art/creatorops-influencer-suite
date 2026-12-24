@@ -44,6 +44,14 @@ try {
   ;[s, b] = await call('guardian/check', { brandId: 7, title: '점검', caption: '일상 기록', hashtags: '#daily' }); step('검수', s === 200 && b.data?.guardian?.level === 'green', JSON.stringify(b).slice(0, 200))
   const when = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 16)
   ;[s, b] = await call('posts/update', { brandId: 7, postId: post.id, title: post.title, caption: '수정한 캡션', hashtags: '#daily', scheduledAt: when }); step('예약 수정', s === 200, JSON.stringify(b).slice(0, 200))
+  ;[s, b] = await call('posts/options?brandId=7'); step('새 예약 선택지', s === 200 && b.data.accounts?.length === 1 && b.data.platforms?.[0] === 'instagram' && b.data.createEnabled === true, JSON.stringify(b.data || b))
+  ;[s, b] = await call('posts/drive-files?brandId=7'); step('Drive 미연결 브랜드는 파일 대신 안내', s === 200 && b.data.files.length === 0 && /Drive/.test(b.data.error), JSON.stringify(b.data || b))
+  ;[s, b] = await call('posts/create', { brandId: 7, accountId: b && post.id ? (await call('posts/options?brandId=7'))[1].data.accounts[0].id : 0, mediaType: 'text', platforms: ['instagram'], title: '', caption: '점검용 텍스트 예약', hashtags: '', scheduledAt: when }); const made = b.data?.post
+  step('새 예약 만들기', s === 200 && made?.status === 'pending' && made.scheduledAt === when, JSON.stringify(b).slice(0, 200))
+  ;[s, b] = await call('posts/create', { brandId: 7, accountId: 1, mediaType: 'short', platforms: ['youtube'], title: '', caption: 'x', hashtags: '', driveFileId: 'f', scheduledAt: when }); step('연결 안 된 플랫폼으로는 예약 거절', s === 422, s + ' ' + b.message)
+  ;[s, b] = await call('posts/publish-now', { brandId: 7, postId: made.id }); step('즉시 발행은 따로 허용한 연결만', s === 403 && /즉시 발행/.test(b.message), s + ' ' + b.message)
+  ;[s, b] = await call('posts/delete', { brandId: 7, postId: made.id }); step('예약 취소', s === 200 && b.data.deleted === true, JSON.stringify(b))
+  ;[s, b] = await call('posts?brandId=7'); step('취소한 예약은 목록에서 사라짐', s === 200 && !b.data.posts.some(p => p.id === made.id), b.data?.posts?.length)
   ;[s, b] = await call('open', { brandId: 7, path: '/posts/' }); const ticket = b.data?.url
   step('로그인 없이 열기 티켓', s === 200 && ticket?.startsWith(CONTENTFLOW_ORIGIN + '/unified/enter?ticket='), s + ' ' + b.message)
   if (ticket) { const enter = await fetch(ticket.replace(CONTENTFLOW_ORIGIN, LOCAL), { redirect: 'manual' }); const cookie = (enter.headers.get('set-cookie') || '').split(';')[0]

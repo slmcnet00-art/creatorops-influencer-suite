@@ -137,3 +137,37 @@ test('숏폼 대본 생성: 작성 권한 팀원만 요청하고, 유료 호출 
     assert.match((await (await make()).json()).message, /누락돼 저장하지 않았습니다/)
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('새 예약·취소·즉시 발행: 작성 권한 팀원만 요청하고 입력을 먼저 검증한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 13).toString('base64') }, code = 'cfu_' + 'p'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { post: { id: 5, status: 'pending' } } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = (path, body) => fetch(base + '/unified/posts/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  const fresh = { accountId: 10, mediaType: 'short', platforms: ['instagram'], title: '새 예약', caption: '일상', hashtags: '#a', driveFileId: 'f1', driveFileName: 'clip.mp4', scheduledAt: '2027-01-05T09:00' }
+  try {
+    assert.equal((await fetch(base + '/unified/posts/options?brandId=7')).status, 200)
+    assert.equal(calls[0].url, CONTENTFLOW_ORIGIN + '/unified/bridge/posts/options')
+    // Drive file names are the brand's own material: reading roles do not list them.
+    assert.equal((await fetch(base + '/unified/posts/drive-files?brandId=7')).status, 403)
+    for (const path of ['create', 'delete', 'publish-now']) assert.equal((await post(path, { ...fresh, postId: 5 })).status, 403)
+    assert.equal(calls.length, 1)
+    role = 'Marketer'
+    assert.equal((await fetch(base + '/unified/posts/drive-files?brandId=7')).status, 200)
+    for (const bad of [{ mediaType: 'live' }, { platforms: [] }, { platforms: ['naver'] }, { scheduledAt: 'tomorrow' }, { accountId: 'x' }, { caption: 'a'.repeat(5001) }, { sourceItemId: 'x' }]) assert.equal((await post('create', { ...fresh, ...bad })).status, 422, JSON.stringify(bad))
+    assert.equal(calls.length, 2)
+    assert.equal((await post('create', { ...fresh, sourceItemId: 9 })).status, 200)
+    assert.deepEqual([calls[2].url, JSON.parse(calls[2].options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/posts/create', { ...fresh, sourceItemId: 9 }])
+    assert.equal((await post('delete', { postId: 5 })).status, 200)
+    assert.equal(calls[3].url, CONTENTFLOW_ORIGIN + '/unified/bridge/posts/5/delete')
+    assert.equal((await post('publish-now', { postId: '../5' })).status, 422)
+    reply = { status: 403, body: { detail: '이 연결은 즉시 발행을 허용하지 않았습니다.' } }
+    const refused = await post('publish-now', { postId: 5 })
+    assert.equal(refused.status, 403); assert.match((await refused.json()).message, /즉시 발행을 허용하지 않았습니다/)
+    assert.equal(calls.at(-1).url, CONTENTFLOW_ORIGIN + '/unified/bridge/posts/5/publish-now')
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})
