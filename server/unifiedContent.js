@@ -174,6 +174,11 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     res.json({ data: await remote(req, brandId, connection, `posts/${threadId(postId)}/winner`, {}, '발행 완료 콘텐츠를 찾을 수 없습니다. 목록을 새로고침해주세요.') })
   }))
   // Reads current counts of the brand's recent published posts from each platform. Nothing is posted.
+  // Country and region totals, with revenue and ad spend where the channels report them. Brand-wide, from ContentFlow's stored report.
+  app.get('/unified/report/markets', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'report-markets') })
+  }))
   app.post('/unified/metrics/refresh', route(async (req, res) => {
     const connection = await connected(req, req.body?.brandId, true)
     res.json({ data: await remote(req, req.body?.brandId, connection, 'metrics/refresh', {}) })

@@ -608,3 +608,17 @@ test('네이버 블로그 수동 발행과 키워드 추천: 작성 권한과 �
     assert.equal((await (await post('drafts/naver/ready', { itemId: 12 })).json()).message, '이미 발행 완료로 기록된 글입니다.')
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('시장별 성과: 보기 권한으로 연결된 브랜드의 집계만 읽는다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 89).toString('base64') }, code = 'cfu_' + 'm'.repeat(43), calls = []
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role: 'Analyst' }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify({ available: false }), { status: 200, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  try {
+    const done = await fetch(base + '/unified/report/markets?brandId=7')
+    assert.deepEqual([done.status, (await done.json()).data, calls[0].url, calls[0].options.method], [200, { available: false }, CONTENTFLOW_ORIGIN + '/unified/bridge/report-markets', 'GET'])
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

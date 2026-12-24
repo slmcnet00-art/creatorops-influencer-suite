@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ExternalLink } from 'lucide-react'
 import { getAuthenticatedApiHeaders } from './backendSync.js'
+import OwnedMarketReport from './OwnedMarketReport.jsx'
 import { contentflowClickHandler } from './contentflowOpen.js'
 import { ownedReportRows } from '../shared/integratedWorkspace.js'
 
@@ -80,6 +81,7 @@ export default function OwnedContentReport({ brand, campaign, canWrite = false, 
     {canWrite && Object.keys(winner.saved).length > 0 && <p className="client-report-note" role="status">저장한 우수 소재는 자체 제작의 "레퍼런스 랩" 탭에서 가이드로 만들어 다음 초안에 쓸 수 있습니다.</p>}
     {canWrite && <p className="client-report-note"><button type="button" className="secondary-button compact-button" disabled={refresh.busy} onClick={refreshMetrics}>{refresh.busy ? '지표 읽는 중… (최대 2분)' : '지표 새로고침'}</button> 각 플랫폼에서 조회수·좋아요·댓글을 다시 읽어옵니다.</p>}
     {refresh.message && <p className="client-report-note" role="status">{refresh.message}</p>}{refresh.error && <p className="client-report-empty" role="alert">{refresh.error}</p>}
+    <OwnedMarketReport key={`${brandId}:${tick}`} brandId={brandId}/>
     <p className="client-report-note">키워드 검색 순위는 자체 제작의 "검색 순위" 탭에서 조회합니다.</p>
   </section>
 }

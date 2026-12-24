@@ -42,3 +42,4 @@
 .content-performance-caption summary { cursor: pointer; color: #2359d8; }
 .content-performance-caption p { white-space: pre-wrap; line-height: 1.7; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .campaign-report-tab-panel { padding: 16px 12px 24px; } .campaign-report-tabs { padding: 0 12px; } .campaign-report-tabs button { padding-inline: 12px; } .report-campaign-picker { margin-inline: 12px; flex-direction: column; align-items: stretch; } .campaign-report-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.owned-market-report{margin-top:18px}.owned-market-report h5{margin:0 0 8px;font-size:15px;color:#172033}
