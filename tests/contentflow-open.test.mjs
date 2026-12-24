@@ -727,6 +727,12 @@ test('자동 응답 단계 편집: 조회는 보기 권한, 저장·연결 테�
     assert.equal((await post('steps', { flowId: '5', name: '팔로우 이벤트', keyword: '쿠폰', steps })).status, 200)
     assert.deepEqual([calls[1].url, JSON.parse(calls[1].options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/flow-steps', { name: '팔로우 이벤트', keyword: '쿠폰', steps: [{ type: 'comment_reply', variants: ['확인했어요', 'DM 드렸어요'] }, steps[1], steps[2], steps[3]], flowId: 5 }])
     await post('steps', { accountId: 10, name: '새 규칙', steps: [steps[3]] })
+    const branch = { type: 'condition', branches: [{ keyword: '가격', action: 'dm_text', variants: ['가격표입니다'], extra: 1 }, { action: 'comment_reply', variants: ['문의주세요'] }] }
+    for (const bad of [{ type: 'condition' }, { type: 'condition', branches: [] }, { type: 'condition', branches: [{ keyword: '가', action: 'delay', variants: ['a'] }] }, { type: 'condition', branches: [{ keyword: 'a'.repeat(61), action: 'dm_text', variants: ['a'] }] }, { type: 'condition', branches: Array(7).fill(branch.branches[0]) }])
+      assert.equal((await post('steps', { flowId: 5, name: '분기', steps: [bad] })).status, 422, JSON.stringify(bad).slice(0, 60))
+    const before = calls.length
+    assert.equal((await post('steps', { flowId: 5, name: '분기', steps: [steps[0], branch] })).status, 200)
+    assert.deepEqual([calls.length, JSON.parse(calls.at(-1).options.body).steps[1]], [before + 1, { type: 'condition', branches: [{ keyword: '가격', action: 'dm_text', variants: ['가격표입니다'] }, { keyword: '', action: 'comment_reply', variants: ['문의주세요'] }] }])
     assert.equal(JSON.parse(calls[2].options.body).accountId, 10)
     reply = { status: 409, body: { detail: '조건 분기가 들어간 규칙은 여기서 저장하지 않습니다.' } }
     assert.equal((await (await post('steps', { flowId: 7, name: '분기', steps: [steps[3]] })).json()).message, '조건 분기가 들어간 규칙은 여기서 저장하지 않습니다.')
