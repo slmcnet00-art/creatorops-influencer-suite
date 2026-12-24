@@ -3,6 +3,7 @@ import { GenerationJobs } from './OwnedGeneration.jsx'
 
 const TYPE = { shortform: '숏폼', image: '이미지·카드뉴스', article: '글' }
 const LEVEL = { green: ['ok', '출고 가능'], yellow: ['warn', '확인 필요'], red: ['danger', '보류'], pending: ['type', '검수 전'] }
+const ITEM = { draft_planned: ['type', '계획됨'], draft_approved: ['ok', '승인'], draft_hold: ['warn', '보류'] }
 const blank = () => ({ type: 'shortform', subject: '', goal: '', schedule: '', instructions: '' })
 const counts = batch => Object.entries(batch.typeCounts).map(([key, value]) => `${TYPE[key] || key} ${value}`).join(' · ') || '미확인'
 
@@ -15,20 +16,24 @@ function Detail({ id, brandId, canWrite, request, onChanged }) {
       .catch(e => { if (!controller.signal.aborted && e.name !== 'AbortError') setError(e.message) })
     return () => controller.abort()
   }, [brandId, id, request])
+  const [notice, setNotice] = useState('')
+  const review = async (row, action) => { if (busy) return; setBusy(true); setError(''); setNotice('')
+    try { const result = await request('batches/review', { brandId, batchId: id, itemIds: [row.id], action }); setData(result); setNotice(result.blocked.length ? result.blocked[0].reason : action === 'approve' ? '승인했습니다. 예약·발행 탭에서 새 예약으로 올릴 수 있습니다.' : action === 'hold' ? '보류했습니다.' : '초안을 다시 만들었습니다.') } catch (e) { setError(e.message) } finally { setBusy(false) } }
   const generate = async () => { if (busy) return; setBusy(true); setError(''); try { setData(await request('batches/generate', { brandId, batchId: id })); onChanged() } catch (e) { setError(e.message) } finally { setBusy(false) } }
   if (!data) return <p className="iw-context" role={error ? 'alert' : undefined}>{error || '불러오는 중…'}</p>
   const made = data.rows.some(row => row.content)
   return <div>
-    <table className="ob-rows"><thead><tr><th>#</th><th>유형</th><th>소재</th><th>예약 슬롯</th><th>검수</th><th><span className="visually-hidden">열기</span></th></tr></thead><tbody>
-      {data.rows.map(row => { const [tone, label] = LEVEL[row.guardianLevel] || ['type', row.guardianLevel]; const open = openRow === row.id; return [
-        <tr key={row.id}><td>{row.index ?? '-'}</td><td>{TYPE[row.contentType] || row.contentType}</td><td>{row.subject || row.title}</td><td>{row.schedule || '미정'}</td><td><span className={`wc-chip wc-chip-${tone}`}>{label}</span></td>
+    <table className="ob-rows"><thead><tr><th>#</th><th>유형</th><th>소재</th><th>예약 슬롯</th><th>검수</th><th>검토</th><th><span className="visually-hidden">열기</span></th></tr></thead><tbody>
+      {data.rows.map(row => { const [tone, label] = LEVEL[row.guardianLevel] || ['type', row.guardianLevel]; const open = openRow === row.id; const [itemTone, itemLabel] = ITEM[row.status] || ['type', row.content ? '검토 대기' : '계획됨']; return [
+        <tr key={row.id}><td>{row.index ?? '-'}</td><td>{TYPE[row.contentType] || row.contentType}</td><td>{row.subject || row.title}</td><td>{row.schedule || '미정'}</td><td><span className={`wc-chip wc-chip-${tone}`}>{label}</span></td><td><span className={`wc-chip wc-chip-${itemTone}`}>{itemLabel}</span></td>
           <td>{row.content ? <button type="button" className="iw-button" aria-expanded={open} onClick={() => setOpenRow(open ? null : row.id)}>{open ? '닫기' : '초안 보기'}</button> : '초안 없음'}</td></tr>,
-        open && <tr key={row.id + ':c'}><td colSpan={6}><div className="ob-draft"><strong>{row.title}</strong><p>{row.content}</p>{row.hashtags && <small>{row.hashtags}</small>}
+        open && <tr key={row.id + ':c'}><td colSpan={7}><div className="ob-draft"><strong>{row.title}</strong><p>{row.content}</p>{row.hashtags && <small>{row.hashtags}</small>}
           {row.guardianSummary && <small>검수: {row.guardianSummary}{row.guardianFindings.length ? ' — ' + row.guardianFindings.join(' / ') : ''}</small>}
+          {canWrite && <div className="iw-actions"><button type="button" className="iw-button iw-primary" disabled={busy || row.status === 'draft_approved'} onClick={() => review(row, 'approve')}>승인</button><button type="button" className="iw-button" disabled={busy || row.status === 'draft_hold'} onClick={() => review(row, 'hold')}>보류</button>{data.generateEnabled && <button type="button" className="iw-button" disabled={busy} onClick={() => review(row, 'regenerate')}>이 항목만 다시 만들기</button>}</div>}
           <GenerationJobs itemId={row.id} brandId={brandId} canWrite={canWrite} request={request}/></div></td></tr>,
       ] })}
     </tbody></table>
-    {error && <p role="alert" className="iw-alert">{error}</p>}
+    {error && <p role="alert" className="iw-alert">{error}</p>}{notice && <p role="status" className="iw-notice">{notice}</p>}
     {canWrite && (data.generateEnabled ? <div className="iw-actions"><button type="button" className="iw-button iw-primary" disabled={busy} onClick={generate}>{busy ? '초안 만드는 중…' : made ? '초안 다시 만들기' : '전체 초안 만들기'}</button></div>
       : <p className="iw-context" role="status">이 연결은 초안 생성을 허용하지 않아 여기서 초안을 만들 수 없습니다.</p>)}
     <p className="iw-context">초안은 예약되거나 발행되지 않습니다. 쓸 항목은 예약·발행 탭에서 새 예약으로 올리세요.</p>

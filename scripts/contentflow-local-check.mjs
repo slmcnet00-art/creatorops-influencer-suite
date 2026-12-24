@@ -75,6 +75,8 @@ try {
   ;[s, b] = await call('batches/item?brandId=7&batchId=' + madeBatch.id); step('대량 제작 배치 다시 열기', s === 200 && b.data.rows[0].content.length > 0, s)
   ;[s, b] = await call('batches?brandId=7'); step('대량 제작 목록', s === 200 && b.data.batches.some(row => row.id === madeBatch.id), s)
   ;[s, b] = await call('batches/item?brandId=7&batchId=' + madeBatch.id); const fileItem = b.data.rows[0].id
+  ;[s, b] = await call('batches/review', { brandId: 7, batchId: madeBatch.id, itemIds: [fileItem], action: 'approve' }); step('대량 제작 항목 승인', s === 200 && (b.data.blocked.length === 1 || b.data.rows[0].status === 'draft_approved'), JSON.stringify(b).slice(0, 160))
+  ;[s, b] = await call('batches/review', { brandId: 7, batchId: madeBatch.id, itemIds: [fileItem], action: 'hold' }); step('대량 제작 항목 보류', s === 200 && b.data.rows[0].status === 'draft_hold', JSON.stringify(b).slice(0, 120))
   ;[s, b] = await call('generation?brandId=7&itemId=' + fileItem); step('파일 생성 내역', s === 200 && b.data.jobs.length === 0 && b.data.generateEnabled === true && Object.keys(b.data.engines).length === 3, JSON.stringify(b).slice(0, 200))
   const engineReady = b.data.engines.image.ready
   ;[s, b] = await call('generation', { brandId: 7, itemId: fileItem, contentType: 'image', prompt: '점검용 이미지', count: 1 })

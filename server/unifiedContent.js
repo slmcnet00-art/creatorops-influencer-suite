@@ -48,7 +48,7 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^(drafts\/(shortform|image|article)|(references|batches)\/\d+\/(analyze|generate))$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
     // A failed generation says why (no AI key, generation not allowed): pass that on instead of a generic message.
-    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$|batches\/\d+\/generate$|generation\/)/.test(path) && body ? [403, 409, 422, 502] : /^(posts\/|autoscan\/save$|accounts\/)/.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
+    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$|batches\/\d+\/(generate|review)$|generation\/)/.test(path) && body ? [403, 409, 422, 502] : /^(posts\/|autoscan\/save$|accounts\/)/.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
     if (!response.ok) { await response.body?.cancel(); throw fail([401, 403, 409, 422].includes(response.status) ? response.status : 502, response.status === 409 ? '기존 전달 버전과 내용이 다릅니다. 새 기획으로 저장한 뒤 전달해주세요.' : 'ContentFlow 연결·브랜드 권한을 확인해주세요. 기존 데이터는 변경하지 않았습니다.') }
     return response.json()
   }
@@ -267,6 +267,12 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
       return entry }) }
     const connection = await connected(req, brandId, true)
     res.json({ data: await remote(req, brandId, connection, 'batches', body) })
+  }))
+  app.post('/unified/batches/review', route(async (req, res) => {
+    const { brandId, batchId, itemIds, action } = req.body || {}
+    if (!['approve', 'hold', 'regenerate'].includes(action) || !Array.isArray(itemIds) || !itemIds.length || itemIds.length > 30 || itemIds.some(id => !Number.isInteger(id) || id < 1)) throw fail(422, '검토할 항목과 작업을 확인해주세요.')
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `batches/${threadId(batchId)}/review`, { itemIds, action }, '배치나 항목을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
   }))
   app.post('/unified/batches/generate', route(async (req, res) => {
     const { brandId, batchId } = req.body || {}

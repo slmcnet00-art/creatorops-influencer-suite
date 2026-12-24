@@ -327,6 +327,12 @@ test('대량 제작: 조회는 누구나, 저장·초안 생성은 작성 권한
     const refused = await post('/generate', { batchId: 3 })
     assert.equal(refused.status, 403); assert.match((await refused.json()).message, /초안 생성을 허용하지 않았습니다/)
     assert.equal(calls.at(-1).url, CONTENTFLOW_ORIGIN + '/unified/bridge/batches/3/generate')
+    for (const bad of [{ action: 'publish', itemIds: [1] }, { action: 'hold', itemIds: [] }, { action: 'hold', itemIds: ['1'] }]) assert.equal((await post('/review', { batchId: 3, ...bad })).status, 422)
+    reply = { status: 200, body: { rows: [], blocked: [] } }
+    assert.equal((await post('/review', { batchId: 3, itemIds: [11], action: 'approve' })).status, 200)
+    assert.deepEqual([calls.at(-1).url, JSON.parse(calls.at(-1).options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/batches/3/review', { itemIds: [11], action: 'approve' }])
+    role = 'Analyst'
+    assert.equal((await post('/review', { batchId: 3, itemIds: [11], action: 'hold' })).status, 403)
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
 
