@@ -81,6 +81,7 @@ try {
   const engineReady = b.data.engines.image.ready
   ;[s, b] = await call('generation', { brandId: 7, itemId: fileItem, contentType: 'image', prompt: '점검용 이미지', count: 1 })
   step(engineReady ? '파일 생성 요청' : '파일 생성: 엔진 미설정이면 사유 안내', engineReady ? s === 200 && b.data.jobs.length === 1 : s === 409 && /설정/.test(b.message), s + ' ' + JSON.stringify(b).slice(0, 160))
+  ;[s, b] = await call('metrics/refresh', { brandId: 7 }); step('지표 새로고침: 발행 콘텐츠가 없으면 0건', s === 200 && b.data.checked === 0 && b.data.updated === 0, JSON.stringify(b))
   ;[s, b] = await call('seo/sites?brandId=7'); step('검색 순위: Google 미연결 브랜드는 안내만', s === 200 && b.data.googleConnected === false && b.data.sites.length === 0, JSON.stringify(b.data || b))
   ;[s, b] = await call('seo/rank', { brandId: 7, siteUrl: 'https://example.invalid/', days: 28, keywords: [] }); step('검색 순위: Google 미연결이면 조회 거절', s === 409 && /Google/.test(b.message), s + ' ' + b.message)
   ;[s, b] = await call('seo/naver-rank', { brandId: 7, blogUrl: 'localcheck', keywords: ['점검'] }); step('네이버 순위: 검색 키가 없으면 사유 안내', s === 409 && /네이버/.test(b.message) && !/NAVER_CLIENT/.test(b.message), s + ' ' + b.message)

@@ -112,7 +112,7 @@ function NextStrategy({ report, onStrategy, onOperations, onContent }) {
   </section>
 }
 
-export default function CampaignReport({ activeTab, onTabChange, brand, campaign, creators, posts, performance, kpi, fulfillment, operations, links, clicks, orders, conversions, onStrategy, onOperations, onTracking, showOwned = false, onConnectOwned, children }) {
+export default function CampaignReport({ activeTab, onTabChange, brand, campaign, creators, posts, performance, kpi, fulfillment, operations, links, clicks, orders, conversions, onStrategy, onOperations, onTracking, showOwned = false, canWriteOwned = false, onConnectOwned, children }) {
   // The own-content tab needs content access; without it the report keeps its five tabs.
   const tabs = showOwned ? REPORT_TABS : REPORT_TABS.filter(([key]) => key !== 'owned')
   const report = useMemo(() => buildCampaignReportAnalytics({ campaign, creators, posts, fulfillment, operations, links, clicks, orders, conversions }), [campaign, creators, posts, fulfillment, operations, links, clicks, orders, conversions])
@@ -134,7 +134,7 @@ export default function CampaignReport({ activeTab, onTabChange, brand, campaign
       {activeTab === 'creators' && <CreatorComparison report={report} />}
       {activeTab === 'content' && <ContentPerformanceReport posts={report.posts} />}
       {activeTab === 'traffic' && <TrafficReport report={report} onTracking={onTracking} />}
-      {activeTab === 'owned' && <OwnedContentReport brand={brand} campaign={campaign} onConnect={onConnectOwned} />}
+      {activeTab === 'owned' && <OwnedContentReport brand={brand} campaign={campaign} canWrite={canWriteOwned} onConnect={onConnectOwned} />}
       {activeTab === 'analysis' && <><NextStrategy report={report} onStrategy={onStrategy} onOperations={onOperations} onContent={() => onTabChange('content')} />{children}</>}
     </section>
   </div>

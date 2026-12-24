@@ -21698,6 +21698,7 @@ function AppContent() {
               onOperations={() => selectedCampaign && openCampaign(selectedCampaign, 'operations')}
               onTracking={() => selectedCampaign && openCampaign(selectedCampaign, 'tracking')}
               showOwned={canAccessSection('references')}
+              canWriteOwned={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))}
               onConnectOwned={() => { setUnifiedTab('connection'); setActiveSection('unified') }}
             >
             <details className="campaign-report-legacy"><summary>성과 학습·재사용 승인 및 원천 상세</summary>

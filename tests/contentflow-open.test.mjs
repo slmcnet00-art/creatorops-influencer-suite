@@ -385,3 +385,21 @@ test('초안 문구 수정: 작성 권한 팀원만 요청하고, 형식을 검�
     assert.match((await (await edit({ fields: { uploadText: 'x' } })).json()).message, /누락돼 저장하지 않았습니다/)
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('지표 새로고침: 작성 권한 팀원만 요청한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 47).toString('base64') }, code = 'cfu_' + 'm'.repeat(43), calls = []
+  let role = 'Analyst'
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify({ updated: 2, checked: 3, hasMore: false }), { status: 200, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = () => fetch(base + '/unified/metrics/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7 }) })
+  try {
+    assert.equal((await post()).status, 403)
+    role = 'Marketer'
+    const done = await post()
+    assert.deepEqual([done.status, (await done.json()).data, calls[0].url, calls[0].options.method], [200, { updated: 2, checked: 3, hasMore: false }, CONTENTFLOW_ORIGIN + '/unified/bridge/metrics/refresh', 'POST'])
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

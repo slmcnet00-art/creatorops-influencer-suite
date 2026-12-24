@@ -10,8 +10,8 @@ const day = (value) => (value ? new Date(value).toLocaleDateString('ko-KR') : '�
 
 // The campaign's own published content, read from the connected production brand. Shown beside
 // the influencer tabs and never added to their totals: the two are measured by different sources.
-export default function OwnedContentReport({ brand, campaign, onConnect }) {
-  const [state, setState] = useState({ status: 'loading' })
+export default function OwnedContentReport({ brand, campaign, canWrite = false, onConnect }) {
+  const [state, setState] = useState({ status: 'loading' }), [tick, setTick] = useState(0), [refresh, setRefresh] = useState({ busy: false, message: '', error: '' })
   const brandId = brand?.id, campaignId = campaign?.id
   useEffect(() => {
     if (brandId == null || campaignId == null) return undefined
@@ -28,7 +28,19 @@ export default function OwnedContentReport({ brand, campaign, onConnect }) {
       }
     })()
     return () => controller.abort()
-  }, [brandId, campaignId])
+  }, [brandId, campaignId, tick])
+  const refreshMetrics = async () => {
+    if (refresh.busy) return
+    setRefresh({ busy: true, message: '', error: '' })
+    try {
+      const response = await fetch(`${api}/unified/metrics/refresh`, { method: 'POST', headers: { ...(await getAuthenticatedApiHeaders()), 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId }) })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(payload.message || '지표를 새로 읽지 못했습니다.')
+      const { updated, checked, hasMore } = payload.data
+      setRefresh({ busy: false, error: '', message: checked ? `최근 발행 ${checked}건 중 ${updated}건의 지표를 새로 읽었습니다.${hasMore ? ' 더 오래된 콘텐츠는 이번에 읽지 않았습니다.' : ''}` : '지표를 읽을 발행 콘텐츠가 없습니다.' })
+      setTick(value => value + 1)
+    } catch (error) { setRefresh({ busy: false, message: '', error: error.message }) }
+  }
 
   if (campaignId == null) return <p className="client-report-empty">캠페인을 선택하면 자체 제작 성과를 확인할 수 있습니다.</p>
   if (state.status === 'loading') return <p className="client-report-empty">자체 제작 성과를 불러오는 중입니다.</p>
@@ -53,6 +65,8 @@ export default function OwnedContentReport({ brand, campaign, onConnect }) {
         <th scope="row">{row.link ? <a href={row.link} target="_blank" rel="noreferrer">{row.title} <ExternalLink size={12}/></a> : row.title}</th>
         <td>{row.format}</td>{row.metrics.map((metric) => <td key={metric.label}>{number(metric.value)}</td>)}<td>{day(row.observedAt)}</td>
       </tr>)}</tbody></table></div> : <p className="client-report-empty">아직 발행 완료된 자체 콘텐츠가 없습니다.</p>}
+    {canWrite && <p className="client-report-note"><button type="button" className="secondary-button compact-button" disabled={refresh.busy} onClick={refreshMetrics}>{refresh.busy ? '지표 읽는 중… (최대 2분)' : '지표 새로고침'}</button> 각 플랫폼에서 조회수·좋아요·댓글을 다시 읽어옵니다.</p>}
+    {refresh.message && <p className="client-report-note" role="status">{refresh.message}</p>}{refresh.error && <p className="client-report-empty" role="alert">{refresh.error}</p>}
     <p className="client-report-note">키워드 검색 순위는 자체 제작의 "검색 순위" 탭에서 조회합니다.</p>
   </section>
 }
