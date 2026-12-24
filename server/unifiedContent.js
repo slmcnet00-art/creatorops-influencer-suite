@@ -43,12 +43,12 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     // the code to the member who connected it, so calls keep presenting that member's scope.
     return { id: data[0].id, connectedBy: data[0].metadata.actorId || req.workspaceUser.id, ...unseal(data[0].metadata.encryptedConnection, env) }
   }
-  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references|autoscan|accounts\/)/.test(path)) {
+  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references|autoscan|accounts\/|batches)/.test(path)) {
     const { code, connectedBy = req.workspaceUser.id } = connection
-    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^(drafts\/(shortform|image|article)|references\/\d+\/analyze)$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
+    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^(drafts\/(shortform|image|article)|(references|batches)\/\d+\/(analyze|generate))$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
     // A failed generation says why (no AI key, generation not allowed): pass that on instead of a generic message.
-    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$)/.test(path) && body ? [403, 409, 422, 502] : /^(posts\/|autoscan\/save$|accounts\/)/.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
+    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$|batches\/\d+\/generate$)/.test(path) && body ? [403, 409, 422, 502] : /^(posts\/|autoscan\/save$|accounts\/)/.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
     if (!response.ok) { await response.body?.cancel(); throw fail([401, 403, 409, 422].includes(response.status) ? response.status : 502, response.status === 409 ? '기존 전달 버전과 내용이 다릅니다. 새 기획으로 저장한 뒤 전달해주세요.' : 'ContentFlow 연결·브랜드 권한을 확인해주세요. 기존 데이터는 변경하지 않았습니다.') }
     return response.json()
   }
@@ -230,6 +230,31 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     }
     const connection = await connected(req, input.brandId, true)
     res.json({ data: await remote(req, input.brandId, connection, 'autoscan/save', body, '발행 계정을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+  }))
+  // Batch production: a list of planned pieces, each filled with a draft and its check. Nothing is scheduled or published.
+  app.get('/unified/batches', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'batches') })
+  }))
+  app.get('/unified/batches/item', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'batches/' + threadId(req.query.batchId), undefined, '배치를 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+  }))
+  app.post('/unified/batches', route(async (req, res) => {
+    const { brandId, title, rows } = req.body || {}
+    if (!Array.isArray(rows) || !rows.length || rows.length > 30) throw fail(422, '항목을 1~30개 입력해주세요.')
+    const body = { title: text(title, 200), rows: rows.map(row => {
+      if (!row || typeof row !== 'object' || !['shortform', 'image', 'article'].includes(row.type)) throw fail(422, '항목의 콘텐츠 유형을 확인해주세요.')
+      const entry = { type: row.type, subject: text(row.subject, 200).trim(), goal: text(row.goal, 300), schedule: text(row.schedule, 100), instructions: text(row.instructions, 2000) }
+      if (!entry.subject) throw fail(422, '항목마다 소재를 입력해주세요.')
+      return entry }) }
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, 'batches', body) })
+  }))
+  app.post('/unified/batches/generate', route(async (req, res) => {
+    const { brandId, batchId } = req.body || {}
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `batches/${threadId(batchId)}/generate`, {}, '배치를 찾을 수 없습니다. 목록을 새로고침해주세요.') })
   }))
   // Reference lab: the brand's saved reference content and the production guide drawn from each.
   app.get('/unified/references', route(async (req, res) => {

@@ -69,6 +69,11 @@ try {
   ;[s, b] = await call('autoscan/save', { brandId: 7, accountId: scanAccount.id, active: false }); step('자동 스캔 끄기', s === 200 && b.data.config?.active === false, JSON.stringify(b).slice(0, 120))
   ;[s, b] = await call('accounts/pause', { brandId: 7, accountId: scanAccount.id }); step('채널 계정 일시 중지', s === 200 && b.data.active === false, JSON.stringify(b))
   ;[s, b] = await call('accounts/resume', { brandId: 7, accountId: scanAccount.id }); step('채널 계정 다시 켜기', s === 200 && b.data.active === true, JSON.stringify(b))
+  ;[s, b] = await call('batches', { brandId: 7, title: '점검 배치', rows: [{ type: 'shortform', subject: '점검 소재', goal: '저장 유도' }, { type: 'article', subject: '점검 글' }] }); const madeBatch = b.data?.batch
+  step('대량 제작 배치 저장', s === 200 && madeBatch?.total === 2 && b.data.rows.length === 2 && b.data.rows.every(row => !row.content && row.guardianLevel === 'pending'), JSON.stringify(b).slice(0, 200))
+  ;[s, b] = await call('batches/generate', { brandId: 7, batchId: madeBatch.id }); step('대량 제작 초안 생성', s === 200 && b.data.rows.every(row => row.content && row.guardianLevel !== 'pending'), JSON.stringify(b).slice(0, 200))
+  ;[s, b] = await call('batches/item?brandId=7&batchId=' + madeBatch.id); step('대량 제작 배치 다시 열기', s === 200 && b.data.rows[0].content.length > 0, s)
+  ;[s, b] = await call('batches?brandId=7'); step('대량 제작 목록', s === 200 && b.data.batches.some(row => row.id === madeBatch.id), s)
   ;[s, b] = await call('seo/sites?brandId=7'); step('검색 순위: Google 미연결 브랜드는 안내만', s === 200 && b.data.googleConnected === false && b.data.sites.length === 0, JSON.stringify(b.data || b))
   ;[s, b] = await call('seo/rank', { brandId: 7, siteUrl: 'https://example.invalid/', days: 28, keywords: [] }); step('검색 순위: Google 미연결이면 조회 거절', s === 409 && /Google/.test(b.message), s + ' ' + b.message)
   ;[s, b] = await call('seo/naver-rank', { brandId: 7, blogUrl: 'localcheck', keywords: ['점검'] }); step('네이버 순위: 검색 키가 없으면 사유 안내', s === 409 && /네이버/.test(b.message) && !/NAVER_CLIENT/.test(b.message), s + ' ' + b.message)

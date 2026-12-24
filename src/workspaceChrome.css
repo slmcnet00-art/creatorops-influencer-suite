@@ -145,3 +145,13 @@
 .oa-folders{flex-basis:100%;list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .oa-folders li{display:flex;gap:8px;align-items:center}
 .oa-folders li span{flex:1}
+.ob-form{display:grid;gap:12px}
+.ob-form label{display:flex;flex-direction:column;gap:4px;font-weight:600}
+.ob-row{border:1px solid var(--wc-line);border-radius:10px;padding:12px;margin:0;display:grid;grid-template-columns:160px 1fr 1fr 160px;gap:10px;align-items:end}
+.ob-row legend{padding:0 6px;font-weight:600}
+.ob-row .ob-wide{grid-column:1/-2}
+.ob-rows{width:100%;margin-bottom:12px}
+.ob-draft{display:grid;gap:6px;padding:8px 0}
+.ob-draft p{white-space:pre-wrap;margin:0}
+.ob-draft small{color:var(--wc-ink-3)}
+@media (max-width:900px){.ob-row{grid-template-columns:1fr}.ob-row .ob-wide{grid-column:auto}}

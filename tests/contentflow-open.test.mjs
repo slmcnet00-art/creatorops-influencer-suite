@@ -300,3 +300,32 @@ test('채널 계정 일시 중지·다시 켜기: 작성 권한 팀원만 요청
     assert.equal((await post('delete', 10)).status, 404)
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('대량 제작: 조회는 누구나, 저장·초안 생성은 작성 권한 팀원만 하며 항목을 먼저 검증한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 37).toString('base64') }, code = 'cfu_' + 'b'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { batches: [] } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = (path, body) => fetch(base + '/unified/batches' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  const rows = [{ type: 'shortform', subject: ' 세럼 루틴 ', goal: '저장 유도', extra: 'x' }]
+  try {
+    assert.equal((await fetch(base + '/unified/batches?brandId=7')).status, 200)
+    assert.equal((await fetch(base + '/unified/batches/item?brandId=7&batchId=3')).status, 200)
+    assert.equal(calls[1].url, CONTENTFLOW_ORIGIN + '/unified/bridge/batches/3')
+    assert.equal((await post('', { rows })).status, 403)
+    assert.equal((await post('/generate', { batchId: 3 })).status, 403)
+    role = 'Marketer'
+    for (const bad of [{ rows: [] }, { rows: 'x' }, { rows: [{ type: 'live', subject: 'a' }] }, { rows: [{ type: 'image', subject: ' ' }] }, { rows: Array(31).fill(rows[0]) }, { rows, title: 'a'.repeat(201) }, { rows: [null] }]) assert.equal((await post('', bad)).status, 422, JSON.stringify(bad).slice(0, 60))
+    assert.equal(calls.length, 2)
+    assert.equal((await post('', { title: '1주차', rows })).status, 200)
+    assert.deepEqual(JSON.parse(calls[2].options.body), { title: '1주차', rows: [{ type: 'shortform', subject: '세럼 루틴', goal: '저장 유도', schedule: '', instructions: '' }] })
+    reply = { status: 403, body: { detail: '이 연결은 초안 생성을 허용하지 않았습니다.' } }
+    const refused = await post('/generate', { batchId: 3 })
+    assert.equal(refused.status, 403); assert.match((await refused.json()).message, /초안 생성을 허용하지 않았습니다/)
+    assert.equal(calls.at(-1).url, CONTENTFLOW_ORIGIN + '/unified/bridge/batches/3/generate')
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})
