@@ -6,6 +6,7 @@ import { OwnedAccounts, OwnedAutomations, OwnedInbox } from './OwnedInbox.jsx'
 import { OwnedPosts, OwnedReview } from './OwnedPosts.jsx'
 import { OwnedDraftPanel } from './OwnedDraft.jsx'
 import { OwnedSeo } from './OwnedSeo.jsx'
+import { OwnedStrategy } from './OwnedStrategy.jsx'
 import { ArrowRight, Film, Users, Link2, ExternalLink, BookOpen, Check, TriangleAlert } from 'lucide-react'
 import { getAuthenticatedApiHeaders } from './backendSync.js'
 import { selectedShortformPlan, guidePlanStatus, strategyPlanStatus } from '../shared/shortformGuideLink.js'
@@ -141,6 +142,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
         { id: 'comment', label: '댓글', disabled: !remote?.connected },
         { id: 'dm', label: 'DM', disabled: !remote?.connected },
         { id: 'flows', label: '자동 응답', disabled: !remote?.connected },
+        { id: 'strategy', label: '채널 전략', disabled: !remote?.connected },
         { id: 'seo', label: '검색 순위', disabled: !remote?.connected },
         { id: 'accounts', label: '채널 계정', disabled: !remote?.connected },
       ]}/>
@@ -148,6 +150,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
       {remote?.connected && boardView === 'review' && <OwnedReview brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'posts' && <OwnedPosts brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'flows' && <OwnedAutomations brandId={brand.id} canWrite={canWrite} request={request}/>}
+      {remote?.connected && boardView === 'strategy' && <OwnedStrategy brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'seo' && <OwnedSeo brandId={brand.id} request={request}/>}
       {remote?.connected && boardView === 'accounts' && <OwnedAccounts brandId={brand.id} request={request}/>}
       {(boardView === 'board' || (boardView === 'posts' && !remote?.connected)) && <>

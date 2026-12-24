@@ -43,7 +43,7 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     // the code to the member who connected it, so calls keep presenting that member's scope.
     return { id: data[0].id, connectedBy: data[0].metadata.actorId || req.workspaceUser.id, ...unseal(data[0].metadata.encryptedConnection, env) }
   }
-  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/)/.test(path)) {
+  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$)/.test(path)) {
     const { code, connectedBy = req.workspaceUser.id } = connection
     const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^drafts\/(shortform|image|article)$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
@@ -198,6 +198,20 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     if (!['open', 'pending', 'failed', 'done', 'all'].includes(status)) throw fail(422, '조회 조건을 확인해주세요.')
     const connection = await connected(req, brandId, false)
     res.json({ data: await remote(req, brandId, connection, 'posts?status=' + status) })
+  }))
+  // Channel strategies: the brand's planning notes kept in ContentFlow's data room. Nothing is sent or published.
+  app.get('/unified/strategies', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'strategies') })
+  }))
+  app.post('/unified/strategies', route(async (req, res) => {
+    const input = req.body || {}, count = (value, limit) => { if (!Number.isInteger(value ?? 0) || value < 0 || value > limit) throw fail(422, '업로드 횟수를 확인해주세요.'); return value ?? 0 }
+    if (!['instagram', 'youtube', 'tiktok', 'threads', 'facebook', 'twitter', 'wordpress'].includes(input.platform)) throw fail(422, '플랫폼을 확인해주세요.')
+    const body = { platform: input.platform, channelName: text(input.channelName, 100).trim(), persona: text(input.persona, 2000), targetAudience: text(input.targetAudience, 1000), tone: text(input.tone, 500), contentPillars: text(input.contentPillars, 2000), series: text(input.series, 2000), commentKeyword: text(input.commentKeyword, 100), dmTemplate: text(input.dmTemplate, 1000),
+      shortformPerDay: count(input.shortformPerDay, 20), imagePerWeek: count(input.imagePerWeek, 50), articlePerWeek: count(input.articlePerWeek, 50) }
+    if (!body.channelName) throw fail(422, '채널 이름을 입력해주세요.')
+    const connection = await connected(req, input.brandId, true)
+    res.json({ data: await remote(req, input.brandId, connection, 'strategies', body) })
   }))
   // Search ranks: Search Console through the brand's Google link, Naver blog search through the server's key.
   const keywords = (value, limit) => { if (!Array.isArray(value) || value.length > limit || value.some(item => typeof item !== 'string' || !item.trim() || item.length > 100)) throw fail(422, `키워드는 ${limit}개까지, 각 100자 이내로 입력해주세요.`); return value.map(item => item.trim()) }

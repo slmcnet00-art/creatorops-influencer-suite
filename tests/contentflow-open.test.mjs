@@ -192,3 +192,25 @@ test('검색 순위: 읽기 권한 팀원도 조회하고, 입력은 먼저 검�
     assert.match((await (await post('naver-rank', { blogUrl: 'b', keywords: ['a'] })).json()).message, /Google 계정 재연결 필요/)
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('채널 전략: 조회는 누구나, 저장은 작성 권한 팀원만 하며 입력을 먼저 검증한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 19).toString('base64') }, code = 'cfu_' + 't'.repeat(43), calls = []
+  let role = 'Analyst'
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify({ strategies: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const save = body => fetch(base + '/unified/strategies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  const good = { channelName: ' 일상 스킨케어 ', platform: 'instagram', persona: '언니', shortformPerDay: 1 }
+  try {
+    assert.equal((await fetch(base + '/unified/strategies?brandId=7')).status, 200)
+    assert.equal((await save(good)).status, 403)
+    role = 'Marketer'
+    for (const bad of [{ channelName: '  ' }, { platform: 'naver' }, { shortformPerDay: 21 }, { imagePerWeek: 1.5 }, { persona: 'a'.repeat(2001) }, { series: ['a'] }]) assert.equal((await save({ ...good, ...bad })).status, 422, JSON.stringify(bad))
+    assert.equal(calls.length, 1)
+    assert.equal((await save({ ...good, brand_id: 99 })).status, 200)
+    assert.deepEqual([calls[1].url, JSON.parse(calls[1].options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/strategies', { platform: 'instagram', channelName: '일상 스킨케어', persona: '언니', targetAudience: '', tone: '', contentPillars: '', series: '', commentKeyword: '', dmTemplate: '', shortformPerDay: 1, imagePerWeek: 0, articlePerWeek: 0 }])
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

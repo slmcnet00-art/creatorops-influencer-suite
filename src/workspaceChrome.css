@@ -131,3 +131,9 @@
 .op-confirm{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center;font-weight:600}
 .op-danger{border-color:var(--wc-danger);color:var(--wc-danger-ink)}
 .os{display:grid;gap:14px}
+.op-editor .os-counts{grid-column:1/-1;border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px 14px}
+.op-editor .os-counts legend{padding:0;font-weight:600;margin-bottom:6px}
+.op-editor .os-counts label{width:140px}
+.os-detail{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0 0 12px}
+.os-detail dt{color:var(--wc-ink-3)}
+.os-detail dd{margin:0;white-space:pre-wrap}
