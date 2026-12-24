@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { GenerationJobs } from './OwnedGeneration.jsx'
 import { ExternalLink, X } from 'lucide-react'
 import { contentflowLink } from '../shared/integratedWorkspace.js'
 
@@ -81,7 +82,7 @@ function Article({ article }) {
 }
 
 // One panel for both ends of the step: start a draft from a handed-off plan, or read one.
-export function OwnedDraftPanel({ target, brandId, canGenerate, blockedReason, request, onClose, onCreated }) {
+export function OwnedDraftPanel({ target, brandId, canGenerate, canWrite = false, blockedReason, request, onClose, onCreated }) {
   const planPlatforms = (target.row.execution?.platforms || []).filter(item => PLATFORMS[item])
   const choices = planPlatforms.length ? planPlatforms : Object.keys(PLATFORMS)
   const [kind, setKind] = useState('shortform'), [platform, setPlatform] = useState(choices[0]), [tone, setTone] = useState(TONES[0])
@@ -132,6 +133,7 @@ export function OwnedDraftPanel({ target, brandId, canGenerate, blockedReason, r
         {draft.scripts.map((script, index) => <Script key={index} script={script} index={index} total={draft.scripts.length}/>)}
         {draft.image && <ImageBrief image={draft.image}/>}
         {draft.article && <Article article={draft.article}/>}
+        {draft.itemId != null && <GenerationJobs itemId={draft.itemId} brandId={brandId} canWrite={canWrite} request={request}/>}
         {native && <p className="iw-context"><a href={native} target="_blank" rel="noreferrer">ContentFlow에서 열기 ({shown.next}) <ExternalLink size={12}/></a></p>}
       </>}
     </div>

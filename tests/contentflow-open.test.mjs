@@ -329,3 +329,31 @@ test('대량 제작: 조회는 누구나, 저장·초안 생성은 작성 권한
     assert.equal(calls.at(-1).url, CONTENTFLOW_ORIGIN + '/unified/bridge/batches/3/generate')
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('파일 생성: 내역 조회는 누구나, 생성·재시도는 작성 권한 팀원만 하며 거절 사유를 전한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 41).toString('base64') }, code = 'cfu_' + 'g'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { jobs: [] } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = (path, body) => fetch(base + '/unified/generation' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  const good = { itemId: 12, contentType: 'image', prompt: ' 세럼 클로즈업 ', count: 2 }
+  try {
+    assert.equal((await fetch(base + '/unified/generation?brandId=7&itemId=12')).status, 200)
+    assert.equal(calls[0].url, CONTENTFLOW_ORIGIN + '/unified/bridge/generation/12')
+    assert.equal((await post('', good)).status, 403)
+    assert.equal((await post('/retry', { jobId: 3 })).status, 403)
+    role = 'Marketer'
+    for (const bad of [{ contentType: 'gif' }, { prompt: ' ' }, { count: 5 }, { count: 1.5 }, { itemId: 'x/1' }, { prompt: 'a'.repeat(4001) }]) assert.equal((await post('', { ...good, ...bad })).status, 422, JSON.stringify(bad).slice(0, 40))
+    assert.equal(calls.length, 1)
+    assert.equal((await post('', good)).status, 200)
+    assert.deepEqual([calls[1].url, JSON.parse(calls[1].options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/generation/12', { contentType: 'image', prompt: '세럼 클로즈업', count: 2 }])
+    reply = { status: 409, body: { detail: '관리자에서 이 유형의 생성 엔진을 설정해야 합니다.' } }
+    assert.match((await (await post('', good)).json()).message, /생성 엔진을 설정/)
+    assert.equal((await post('/retry', { jobId: 3 })).status, 409)
+    assert.equal(calls.at(-1).url, CONTENTFLOW_ORIGIN + '/unified/bridge/generation/jobs/3/retry')
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

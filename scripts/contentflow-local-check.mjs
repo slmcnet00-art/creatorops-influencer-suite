@@ -74,6 +74,11 @@ try {
   ;[s, b] = await call('batches/generate', { brandId: 7, batchId: madeBatch.id }); step('대량 제작 초안 생성', s === 200 && b.data.rows.every(row => row.content && row.guardianLevel !== 'pending'), JSON.stringify(b).slice(0, 200))
   ;[s, b] = await call('batches/item?brandId=7&batchId=' + madeBatch.id); step('대량 제작 배치 다시 열기', s === 200 && b.data.rows[0].content.length > 0, s)
   ;[s, b] = await call('batches?brandId=7'); step('대량 제작 목록', s === 200 && b.data.batches.some(row => row.id === madeBatch.id), s)
+  ;[s, b] = await call('batches/item?brandId=7&batchId=' + madeBatch.id); const fileItem = b.data.rows[0].id
+  ;[s, b] = await call('generation?brandId=7&itemId=' + fileItem); step('파일 생성 내역', s === 200 && b.data.jobs.length === 0 && b.data.generateEnabled === true && Object.keys(b.data.engines).length === 3, JSON.stringify(b).slice(0, 200))
+  const engineReady = b.data.engines.image.ready
+  ;[s, b] = await call('generation', { brandId: 7, itemId: fileItem, contentType: 'image', prompt: '점검용 이미지', count: 1 })
+  step(engineReady ? '파일 생성 요청' : '파일 생성: 엔진 미설정이면 사유 안내', engineReady ? s === 200 && b.data.jobs.length === 1 : s === 409 && /설정/.test(b.message), s + ' ' + JSON.stringify(b).slice(0, 160))
   ;[s, b] = await call('seo/sites?brandId=7'); step('검색 순위: Google 미연결 브랜드는 안내만', s === 200 && b.data.googleConnected === false && b.data.sites.length === 0, JSON.stringify(b.data || b))
   ;[s, b] = await call('seo/rank', { brandId: 7, siteUrl: 'https://example.invalid/', days: 28, keywords: [] }); step('검색 순위: Google 미연결이면 조회 거절', s === 409 && /Google/.test(b.message), s + ' ' + b.message)
   ;[s, b] = await call('seo/naver-rank', { brandId: 7, blogUrl: 'localcheck', keywords: ['점검'] }); step('네이버 순위: 검색 키가 없으면 사유 안내', s === 409 && /네이버/.test(b.message) && !/NAVER_CLIENT/.test(b.message), s + ' ' + b.message)

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { GenerationJobs } from './OwnedGeneration.jsx'
 
 const TYPE = { shortform: '숏폼', image: '이미지·카드뉴스', article: '글' }
 const LEVEL = { green: ['ok', '출고 가능'], yellow: ['warn', '확인 필요'], red: ['danger', '보류'], pending: ['type', '검수 전'] }
@@ -23,7 +24,8 @@ function Detail({ id, brandId, canWrite, request, onChanged }) {
         <tr key={row.id}><td>{row.index ?? '-'}</td><td>{TYPE[row.contentType] || row.contentType}</td><td>{row.subject || row.title}</td><td>{row.schedule || '미정'}</td><td><span className={`wc-chip wc-chip-${tone}`}>{label}</span></td>
           <td>{row.content ? <button type="button" className="iw-button" aria-expanded={open} onClick={() => setOpenRow(open ? null : row.id)}>{open ? '닫기' : '초안 보기'}</button> : '초안 없음'}</td></tr>,
         open && <tr key={row.id + ':c'}><td colSpan={6}><div className="ob-draft"><strong>{row.title}</strong><p>{row.content}</p>{row.hashtags && <small>{row.hashtags}</small>}
-          {row.guardianSummary && <small>검수: {row.guardianSummary}{row.guardianFindings.length ? ' — ' + row.guardianFindings.join(' / ') : ''}</small>}</div></td></tr>,
+          {row.guardianSummary && <small>검수: {row.guardianSummary}{row.guardianFindings.length ? ' — ' + row.guardianFindings.join(' / ') : ''}</small>}
+          <GenerationJobs itemId={row.id} brandId={brandId} canWrite={canWrite} request={request}/></div></td></tr>,
       ] })}
     </tbody></table>
     {error && <p role="alert" className="iw-alert">{error}</p>}
