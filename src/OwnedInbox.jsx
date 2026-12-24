@@ -117,7 +117,7 @@ export function OwnedAutomations({ brandId, canWrite, request }) {
     {error && <p role="alert" className="iw-alert">{error}</p>}{notice && <p role="status" className="iw-notice">{notice}</p>}
     {data && !data.liveEnabled && <p className="iw-alert" role="status">자동 발송이 서비스 설정에서 꺼져 있습니다. 규칙을 만들고 고칠 수는 있지만 켤 수 없고, 댓글 답글과 DM은 자동으로 나가지 않습니다.</p>}
     {data && canWrite && !data.editEnabled && <p className="iw-context" role="status">이 제작 브랜드 연결은 조회 전용입니다. ContentFlow에서 "댓글 답글·DM 답장 보내기 허용"을 켠 연결 코드로 다시 연결하면 여기서 규칙을 만들고 켤 수 있습니다.</p>}
-    {editing === 'new' && <div className="wc-card op-check"><div className="wc-card-head"><h2>새 규칙</h2></div><div style={{ padding: '0 18px 12px' }}><RuleForm accounts={data.accounts} brandId={brandId} request={request} onDone={done} onCancel={() => setEditing(null)}/></div></div>}
+    {editing === 'new' && <div className="wc-card op-check"><div className="wc-card-head"><h2>새 규칙</h2></div><div><RuleForm accounts={data.accounts} brandId={brandId} request={request} onDone={done} onCancel={() => setEditing(null)}/></div></div>}
     <div className="iw-table-wrap"><table><thead><tr><th>규칙</th><th>계정</th><th>조건</th><th>공개 답글</th><th>DM</th><th>상태</th><th><span className="visually-hidden">작업</span></th></tr></thead><tbody>
       {(data?.flows || []).map(flow => { const text = types => flow.steps.filter(step => types.includes(step.type)).map(step => step.text || STEP[step.type]).join(' / '); const edit = contentflowLink(flow.editUrl); const open = editing === flow.id; return [
         <tr key={flow.id}><td><strong>{flow.name}</strong></td><td>{PLATFORM[flow.platform] || flow.platform} · {flow.accountName}</td><td>{flow.keyword ? `"${flow.keyword}" 포함 댓글` : '모든 댓글'}</td>
