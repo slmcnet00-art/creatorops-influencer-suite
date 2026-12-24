@@ -193,12 +193,24 @@
 .ol-pages{display:flex;gap:12px;align-items:center;justify-content:center;margin:8px 0;font-size:13px}
 .or-view{margin-bottom:12px}
 .or-lookup{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
-.or-search{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px;padding:12px 14px;border:1px solid #dfe5ef;border-radius:10px;background:#f7f9fc}
+.or-search{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px;padding:12px 14px;border:1px solid var(--wc-line);border-radius:10px;background:#f7f9fc}
 .or-search label{display:grid;gap:4px;font-size:12px;font-weight:600;color:#53627b;min-width:120px}.or-search .or-search-q{flex:1 1 220px}
-.or-search select,.or-search input{height:36px;padding:0 10px;border:1px solid #c9d3e3;border-radius:8px;background:#fff;font:inherit;font-weight:500;color:#172033;width:100%;box-sizing:border-box}
+.or-search select,.or-search input{height:36px;padding:0 10px;border:1px solid var(--wc-line-2);border-radius:8px;background:#fff;font:inherit;font-weight:500;color:#172033;width:100%;box-sizing:border-box}
 .or-analyze-wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}.or-analyze-wrap .op-editor{max-width:none}.or-analyze-note{grid-column:1/-1}
-.or-analyze-result{border:1px solid #dfe5ef;border-radius:10px;padding:14px 16px;min-height:180px;background:#fff}.or-analyze-result .or-guide{margin:0;padding:0;border:0}.or-analyze-empty{margin:0}
+.or-analyze-result{border:1px solid var(--wc-line);border-radius:10px;padding:14px 16px;min-height:180px;background:#fff}.or-analyze-result .or-guide{margin:0;padding:0;border:0}.or-analyze-empty{margin:0}
 @media (max-width:900px){.or-analyze-wrap{grid-template-columns:1fr}}
-.or-remix{margin:14px 0;padding-top:12px;border-top:1px solid var(--wc-line,#e5e7eb)}.or-remix-list{list-style:none;padding:0;margin:8px 0;display:grid;gap:8px}.or-remix-list>li{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.or-remix-body{flex-basis:100%}
-.od-naver,.od-keywords{margin:14px 0;padding-top:12px;border-top:1px solid var(--wc-line,#e5e7eb)}.od-naver h4{display:flex;gap:8px;align-items:center}.od-naver-record{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin:8px 0}.od-naver-record label{flex:1 1 260px}
+.or-remix{margin:14px 0;padding-top:12px;border-top:1px solid var(--wc-line)}.or-remix-list{list-style:none;padding:0;margin:8px 0;display:grid;gap:8px}.or-remix-list>li{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.or-remix-body{flex-basis:100%}
+.od-naver,.od-keywords{margin:14px 0;padding-top:12px;border-top:1px solid var(--wc-line)}.od-naver h4{display:flex;gap:8px;align-items:center}.od-naver-record{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin:8px 0}.od-naver-record label{flex:1 1 260px}
 .ol .oi-toolbar{flex-wrap:wrap}.ol-search{flex:1 1 200px;min-width:0}.ol-search input{flex:1 1 auto;min-width:0}
+
+/* Design pass against docs/design: header rows, two-column forms, link colour, section spacing. */
+.op-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}.op-head h3{font-size:15px;margin:0 0 2px}.op-head p{margin:0}
+@media (min-width:900px){.op-editor{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;max-width:920px}.op-editor>*{grid-column:1/-1}.op-editor>label:not(.ob-wide):not(.oa-check):not(.op-check):not(:has(textarea)){grid-column:auto}}
+.integrated-entry .iw-workspace a:not([class]){color:var(--wc-primary-ink);text-decoration:none;font-weight:600}.integrated-entry .iw-workspace a:not([class]):hover{text-decoration:underline}
+.oa-steps .od-edit{flex:1 1 100%;max-width:none}.oa-steps>li>strong{min-width:64px}.oa-steps+.iw-actions,.od-naver .iw-actions,.or-remix .iw-actions{margin-top:10px}
+.od-naver>p,.or-remix>p{margin:4px 0 0}.od-naver details{margin:10px 0}.od-naver details summary{cursor:pointer;color:var(--wc-ink-2);font-weight:600}
+@media (min-width:900px){.op-editor>label{align-self:start}}
+.integrated-entry .iw-workspace a.iw-button{text-decoration:none}
+.op>*,.wc-card>*,.op-editor>*{min-width:0}
+.integrated-entry .iw-table-wrap{position:relative}
+.od-naver-record{max-width:760px}.od-naver-record label{display:grid;gap:4px;font-size:12px;font-weight:600;color:var(--wc-ink-2)}.od-naver-record input,.od-naver-record select{height:36px;padding:0 10px;border:1px solid var(--wc-line-2);border-radius:8px;background:#fff;font:inherit;font-weight:500;color:var(--wc-ink);width:100%;box-sizing:border-box}.od-naver-record select{min-width:110px}
