@@ -43,7 +43,7 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     // the code to the member who connected it, so calls keep presenting that member's scope.
     return { id: data[0].id, connectedBy: data[0].metadata.actorId || req.workspaceUser.id, ...unseal(data[0].metadata.encryptedConnection, env) }
   }
-  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references|autoscan|accounts\/|batches|generation\/|avatars|keywords$|analyze$|account-connect$)/.test(path)) {
+  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references|autoscan|accounts\/|batches|generation\/|avatars|keywords$|analyze$|account-connect$|flow-steps$)/.test(path)) {
     const { code, connectedBy = req.workspaceUser.id } = connection
     const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^(drafts\/(shortform|image|article)|(references|batches)\/\d+\/(analyze|generate|localize)|metrics\/refresh|keywords|analyze)$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
@@ -155,6 +155,33 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     else throw fail(422, '규칙을 만들 계정을 선택해주세요.')
     const connection = await connected(req, brandId, true)
     res.json({ data: await remote(req, brandId, connection, 'flows/save', body, RULE_GONE) })
+  }))
+  // A rule as a sequence of steps: public reply, follow check, waits and DM, each wording with rotating variants.
+  app.get('/unified/flows/steps', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, `flows/${threadId(req.query.flowId)}/steps`, undefined, RULE_GONE) })
+  }))
+  app.post('/unified/flows/steps', route(async (req, res) => {
+    const { brandId, flowId, accountId, name, keyword, steps } = req.body || {}
+    if (typeof name !== 'string' || !name.trim() || name.length > 120) throw fail(422, '규칙 이름을 입력해주세요.')
+    if (!Array.isArray(steps) || steps.length < 1 || steps.length > 6) throw fail(422, '단계를 1개 이상 6개 이하로 구성해주세요.')
+    const body = { name, keyword: text(keyword, 120), steps: steps.map(step => {
+      if (step?.type === 'comment_reply' || step?.type === 'dm_text') { if (!Array.isArray(step.variants) || step.variants.length > 5 || step.variants.some(item => typeof item !== 'string' || item.length > 2000)) throw fail(422, '단계마다 문구를 1개 이상 5개 이하, 2,000자 이하로 입력해주세요.'); return { type: step.type, variants: step.variants } }
+      if (step?.type === 'follow_gate') return { type: 'follow_gate', followUrl: text(step.followUrl, 200), requestMessage: text(step.requestMessage, 1000) }
+      if (step?.type === 'delay' && Number.isInteger(step.seconds)) return { type: 'delay', seconds: step.seconds }
+      throw fail(422, '지원하지 않는 단계가 있습니다.')
+    }) }
+    if (flowId !== undefined && flowId !== null) body.flowId = Number(threadId(flowId))
+    else if (Number.isSafeInteger(accountId) && accountId > 0) body.accountId = accountId
+    else throw fail(422, '규칙을 만들 계정을 선택해주세요.')
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, 'flow-steps', body, RULE_GONE) })
+  }))
+  // Runs a follow-check rule against scripted situations on the ContentFlow side. Nothing is sent to anyone.
+  app.post('/unified/flows/test', route(async (req, res) => {
+    const { brandId, flowId } = req.body || {}
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `flows/${threadId(flowId)}/test`, {}, RULE_GONE) })
   }))
   app.post('/unified/flows/toggle', route(async (req, res) => {
     const { brandId, flowId, active } = req.body || {}

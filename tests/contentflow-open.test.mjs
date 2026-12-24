@@ -702,3 +702,36 @@ test('빠른 분석 본문 불러오기: 작성 권한 팀원만, https 공개 �
     assert.match((await (await post('https://example.com/a')).json()).message, /본문을 읽지 못했습니다/)
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('자동 응답 단계 편집: 조회는 보기 권한, 저장·연결 테스트는 작성 권한과 단계 형식 검증을 거친다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 100).toString('base64') }, code = 'cfu_' + 'd'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { steps: [], editable: true } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = (path, body) => fetch(base + '/unified/flows/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  const steps = [{ type: 'comment_reply', variants: ['확인했어요', 'DM 드렸어요'], extra: 1 }, { type: 'follow_gate', followUrl: 'https://www.instagram.com/brand/', requestMessage: '팔로우 부탁드려요' }, { type: 'delay', seconds: 5 }, { type: 'dm_text', variants: ['쿠폰입니다'] }]
+  try {
+    const read = await fetch(base + '/unified/flows/steps?brandId=7&flowId=5')
+    assert.deepEqual([read.status, calls[0].url, calls[0].options.method], [200, CONTENTFLOW_ORIGIN + '/unified/bridge/flows/5/steps', 'GET'])
+    assert.equal((await fetch(base + '/unified/flows/steps?brandId=7&flowId=x')).status, 422)
+    assert.equal((await post('steps', { flowId: 5, name: '규칙', steps })).status, 403)
+    assert.equal((await post('test', { flowId: 5 })).status, 403)
+    role = 'Marketer'
+    for (const bad of [{ steps: [] }, { steps: 'x' }, { steps: Array(7).fill(steps[2]) }, { steps: [{ type: 'condition' }] }, { steps: [{ type: 'delay', seconds: '5' }] }, { steps: [{ type: 'dm_text', variants: Array(6).fill('a') }] }, { steps: [{ type: 'dm_text', variants: ['a'.repeat(2001)] }] }, { steps, name: ' ' }, { steps, flowId: undefined }])
+      assert.equal((await post('steps', { flowId: 5, name: '규칙', ...bad })).status, 422, JSON.stringify(bad).slice(0, 60))
+    assert.equal(calls.length, 1)
+    assert.equal((await post('steps', { flowId: '5', name: '팔로우 이벤트', keyword: '쿠폰', steps })).status, 200)
+    assert.deepEqual([calls[1].url, JSON.parse(calls[1].options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/flow-steps', { name: '팔로우 이벤트', keyword: '쿠폰', steps: [{ type: 'comment_reply', variants: ['확인했어요', 'DM 드렸어요'] }, steps[1], steps[2], steps[3]], flowId: 5 }])
+    await post('steps', { accountId: 10, name: '새 규칙', steps: [steps[3]] })
+    assert.equal(JSON.parse(calls[2].options.body).accountId, 10)
+    reply = { status: 409, body: { detail: '조건 분기가 들어간 규칙은 여기서 저장하지 않습니다.' } }
+    assert.equal((await (await post('steps', { flowId: 7, name: '분기', steps: [steps[3]] })).json()).message, '조건 분기가 들어간 규칙은 여기서 저장하지 않습니다.')
+    reply = { status: 200, body: { passed: true, results: [] } }
+    assert.equal((await post('test', { flowId: 5 })).status, 200)
+    assert.deepEqual([calls.at(-1).url, calls.at(-1).options.method], [CONTENTFLOW_ORIGIN + '/unified/bridge/flows/5/test', 'POST'])
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})
