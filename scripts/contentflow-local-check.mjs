@@ -110,6 +110,9 @@ try {
   ;[s, b] = await call('seo/sites?brandId=7'); step('검색 순위: Google 미연결 브랜드는 안내만', s === 200 && b.data.googleConnected === false && b.data.sites.length === 0, JSON.stringify(b.data || b))
   ;[s, b] = await call('seo/rank', { brandId: 7, siteUrl: 'https://example.invalid/', days: 28, keywords: [] }); step('검색 순위: Google 미연결이면 조회 거절', s === 409 && /Google/.test(b.message), s + ' ' + b.message)
   ;[s, b] = await call('seo/naver-rank', { brandId: 7, blogUrl: 'localcheck', keywords: ['점검'] }); step('네이버 순위: 검색 키가 없으면 사유 안내', s === 409 && /네이버/.test(b.message) && !/NAVER_CLIENT/.test(b.message), s + ' ' + b.message)
+  ;[s, b] = await call('accounts/connect?brandId=7'); step('계정 연결: 플랫폼별 설정 여부와 이 브랜드 계정 목록', s === 200 && b.data.loginAllowed === true && b.data.platforms.length === 6 && b.data.platforms.every(row => row.configured === false) && Array.isArray(b.data.accounts), JSON.stringify(b).slice(0, 300))
+  ;[s, b] = await call('accounts/connect', { brandId: 7, platform: 'youtube' }); step('계정 연결: 앱 키가 없으면 사유 안내', s === 409 && /설정/.test(b.message), s + ' ' + JSON.stringify(b))
+  ;[s, b] = await call('accounts/connect', { brandId: 7, accountId: 999999, feature: 'publish' }); step('계정 재동의: 없는 계정은 404', s === 404, s + ' ' + JSON.stringify(b))
   ;[s, b] = await call('open', { brandId: 7, path: '/posts/' }); const ticket = b.data?.url
   step('로그인 없이 열기 티켓', s === 200 && ticket?.startsWith(CONTENTFLOW_ORIGIN + '/unified/enter?ticket='), s + ' ' + b.message)
   if (ticket) { const enter = await fetch(ticket.replace(CONTENTFLOW_ORIGIN, LOCAL), { redirect: 'manual' }); const cookie = (enter.headers.get('set-cookie') || '').split(';')[0]

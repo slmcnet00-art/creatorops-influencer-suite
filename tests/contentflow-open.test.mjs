@@ -645,3 +645,37 @@ test('빠른 분석: 작성 권한 팀원만, 붙여 넣은 내용을 검증해 
     assert.equal((await (await post({ kind: 'image', text: body })).json()).message, '분석 실패: AI API 키가 필요합니다.')
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('채널 계정 연결: 목록은 보기 권한, 연결·재동의 주소는 작성 권한 팀원에게만 검증해서 준다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 98).toString('base64') }, code = 'cfu_' + 'b'.repeat(43), calls = []
+  const ticket = '/unified/enter?ticket=cft_' + 'e'.repeat(43)
+  let role = 'Analyst', reply = { status: 200, body: { loginAllowed: true, platforms: [], accounts: [] } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = body => fetch(base + '/unified/accounts/connect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  try {
+    const list = await fetch(base + '/unified/accounts/connect?brandId=7')
+    assert.deepEqual([list.status, calls[0].url, calls[0].options.method], [200, CONTENTFLOW_ORIGIN + '/unified/bridge/account-connect', 'GET'])
+    assert.equal((await post({ platform: 'youtube' })).status, 403)
+    role = 'Marketer'
+    for (const bad of [{}, { platform: 'You Tube' }, { platform: 'a'.repeat(21) }, { accountId: 'x', feature: 'publish' }, { accountId: 3 }, { accountId: 3, feature: '../x' }]) assert.equal((await post(bad)).status, 422, JSON.stringify(bad))
+    assert.equal(calls.length, 1)
+    reply = { status: 200, body: { url: ticket } }
+    const fresh = await post({ platform: 'youtube' })
+    assert.deepEqual([fresh.status, (await fresh.json()).data.url, JSON.parse(calls[1].options.body)], [200, CONTENTFLOW_ORIGIN + ticket, { platform: 'youtube' }])
+    await post({ accountId: '3', feature: 'publish', platform: 'ignored' })
+    assert.deepEqual(JSON.parse(calls[2].options.body), { accountId: 3, feature: 'publish' })
+    // An address from the other side that is not a one-time entry is never handed to the browser.
+    reply = { status: 200, body: { url: 'https://evil.example' + ticket } }
+    assert.equal((await post({ platform: 'youtube' })).status, 502)
+    reply = { status: 409, body: { detail: 'TikTok 로그인이 아직 서비스에 설정되지 않았습니다.' } }
+    const refused = await post({ platform: 'tiktok' })
+    assert.deepEqual([refused.status, (await refused.json()).message], [409, 'TikTok 로그인이 아직 서비스에 설정되지 않았습니다.'])
+    reply = { status: 404, body: {} }
+    assert.equal((await (await post({ accountId: 9, feature: 'publish' })).json()).message, '채널 계정을 찾을 수 없습니다. 목록을 새로고침해주세요.')
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

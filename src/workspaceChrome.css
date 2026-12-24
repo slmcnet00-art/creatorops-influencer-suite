@@ -214,3 +214,9 @@
 .op>*,.wc-card>*,.op-editor>*{min-width:0}
 .integrated-entry .iw-table-wrap{position:relative}
 .od-naver-record{max-width:760px}.od-naver-record label{display:grid;gap:4px;font-size:12px;font-weight:600;color:var(--wc-ink-2)}.od-naver-record input,.od-naver-record select{height:36px;padding:0 10px;border:1px solid var(--wc-line-2);border-radius:8px;background:#fff;font:inherit;font-weight:500;color:var(--wc-ink);width:100%;box-sizing:border-box}.od-naver-record select{min-width:110px}
+.oc{display:grid;gap:14px}.oc>*{min-width:0}.oc-body{padding:16px 18px;display:grid;gap:10px}.oc-body p{margin:0}
+.oc-platforms{display:flex;flex-wrap:wrap;gap:8px}.oc-platforms .iw-button{display:inline-flex;align-items:center;gap:6px}.oc-platforms small{font-weight:500;color:var(--wc-ink-3)}
+.oc-wait{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0}
+.oc td small{display:block;font-weight:500;color:var(--wc-ink-3)}.oc-row-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.oc-features{display:grid;gap:8px;padding:4px 0}.oc-features p{margin:0;max-width:none}.oc-features ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.oc-features li{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.oc-features li strong{min-width:120px;font-size:13px}.oc-features li .iw-button{display:inline-flex;align-items:center;gap:5px}
