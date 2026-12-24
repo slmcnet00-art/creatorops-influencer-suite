@@ -39,3 +39,8 @@ test('크리에이터별 섭외 상태와 이메일 형식 확인', () => {
   assert.equal(validContactEmail(' a@b.co '), true)
   assert.equal(validContactEmail('a@b'), false)
 })
+
+test('홈 요약 카드의 후보·발송·확정·업로드는 저장된 기록 수 그대로다', () => {
+  const result = campaignProgress({ campaign: { id: 9 }, planChosen: true, collaborators: creators, outreach: [{ creatorId: 1, status: '발송 완료' }], recruited: [{ creatorId: 2 }], trackedPosts: [{ creatorId: 2, views: 10 }] })
+  assert.deepEqual(result.counts, { candidates: creators.length, contacted: 2, confirmed: 1, uploaded: 1 })
+})

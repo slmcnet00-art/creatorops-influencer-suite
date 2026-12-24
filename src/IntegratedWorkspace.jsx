@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { contentflowClickHandler } from './contentflowOpen.js'
-import { campaignProgress, creatorOutreachState, validContactEmail } from '../shared/campaignProgress.js'
+import { campaignProgress, validContactEmail } from '../shared/campaignProgress.js'
 import { SectionTabs } from './WorkspaceChrome.jsx'
+import CollaborationTable from './CollaborationTable.jsx'
 import { OwnedInbox } from './OwnedInbox.jsx'
 import OwnedAutomations from './OwnedAutomations.jsx'
 import OwnedAccounts from './OwnedAccounts.jsx'
@@ -63,7 +64,7 @@ function ContactCell({ creator, canWrite, onSave }) {
     <button type="submit" className="iw-button" disabled={!validContactEmail(draft)}>저장</button>
   </form>
 }
-export default function IntegratedWorkspace({ brand, campaigns, campaign, canWrite, canReadContent, canReport, onCampaign, onOpenCampaign, onPlan, onReferences, onReference, onReport, onStrategy, onSaveBrand, onExecutionMode, strategyBusy, onBeforeExecute, syncStatus, onGroups, onViewChange, onDiscovery, onMessages, onDashboard, collaborators = [], recruited = [], trackedPosts = [], outreach = [], onSaveContact, onTracking, hasGlobalContext = false, collaborationTabs = null, documentCollector, initialView = 'home' }) {
+export default function IntegratedWorkspace({ brand, campaigns, campaign, canWrite, canReadContent, canReport, onCampaign, onOpenCampaign, onPlan, onReferences, onReference, onReport, onStrategy, onSaveBrand, onExecutionMode, strategyBusy, onBeforeExecute, syncStatus, onGroups, onViewChange, onDiscovery, onMessages, onDashboard, collaborators = [], recruited = [], trackedPosts = [], outreach = [], onSaveContact, onPrepareOutreach, onTracking, hasGlobalContext = false, collaborationTabs = null, documentCollector, initialView = 'home' }) {
   const [localView, setLocalView] = useState(initialView)
   const view = onViewChange ? initialView : localView
   const campaignScope = campaign?.id == null ? '' : String(campaign.id)
@@ -122,12 +123,20 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
         <ol className="wc-steps">{progress.steps.map((step, index) => <li className="wc-step" data-state={step.state} key={step.id}><div className="wc-step-dot">{step.state === 'done' ? <Check size={15} aria-label="완료"/> : index + 1}</div><strong>{step.title}</strong><span>{step.detail}</span></li>)}</ol>
         {progress.blocked && <div className="wc-callout" role="alert"><TriangleAlert size={16} aria-hidden="true"/><span style={{flex:1}}>{progress.blocked.message}</span>{button(progress.blocked.action, () => goTo(progress.blocked.target))}</div>}
       </section>}
+      <div className="iw-home-grid">
       {campaign && <section className="wc-card" aria-label="지금 할 일"><div className="wc-card-head"><h2>지금 할 일</h2><span className="wc-chip wc-chip-info">{progress.todos.length}</span></div>
         {progress.todos.length ? <ul className="wc-todo">{progress.todos.map(todo => <li key={todo.id}><button type="button" onClick={() => goTo(todo.target)}><strong>{todo.title}</strong><small>{todo.where}</small></button><span className={`wc-chip wc-chip-${todo.tone}`}>{({ danger: '막힘', warn: '재검토', info: '대기' })[todo.tone]}</span></li>)}</ul> : <p className="wc-todo-empty">지금 처리할 일이 없습니다.</p>}
       </section>}
+      <div className="iw-home-side">
+        <section className="wc-card" aria-label="인플루언서 협업 요약"><div className="wc-card-head"><h2><Users size={16} aria-hidden="true"/> 인플루언서 협업</h2><button type="button" className="iw-open" onClick={() => changeView('collaboration')}>열기<ArrowRight size={14}/></button></div>
+          <dl className="iw-stats">{[['후보', progress.counts?.candidates], ['발송', progress.counts?.contacted], ['확정', progress.counts?.confirmed], ['업로드', progress.counts?.uploaded ?? trackedPosts.length]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{campaign ? value ?? 0 : '—'}</dd></div>)}</dl>
+          {guideCount > 0 && <p className="iw-stats-note">개인별 가이드 {guideCount}건{staleGuideCount > 0 ? ` · 재검토 ${staleGuideCount}건` : ''}</p>}</section>
+        <section className="wc-card" aria-label="자체 제작 요약"><div className="wc-card-head"><h2><Film size={16} aria-hidden="true"/> 자체 제작 {!loading && <span className={`wc-chip wc-chip-${remote?.connected ? 'ok' : 'type'}`}>{remote?.connected ? '제작 브랜드 연결됨' : '미연결'}</span>}</h2><button type="button" className="iw-open" onClick={() => changeView(remote?.connected || loading ? 'owned' : 'connection')}>{remote?.connected || loading ? '열기' : '연결'}<ArrowRight size={14}/></button></div>
+          <dl className="iw-stats">{[['초안', 'preparing'], ['검수 대기', 'review'], ['예약', 'scheduled'], ['발행', 'published']].map(([label, key]) => <div key={key}><dt>{label}</dt><dd>{ownedCounts ? ownedCounts[key] ?? 0 : '—'}</dd></div>)}</dl>
+          {!loading && !remote?.connected && <p className="iw-stats-note">제작 브랜드를 연결하면 작업 수가 표시됩니다.</p>}{ownedCounts?.attention > 0 && <p className="iw-stats-note iw-stats-alert">확인 필요 {ownedCounts.attention}건</p>}</section>
+      </div></div>
       {planPanel}
       <div className="iw-source-grid"><Source role="A" reference={picks.A} onBrowse={() => campaign ? onPlan(campaign) : onReferences()}/><Source role="B" reference={picks.B} onBrowse={() => campaign ? onPlan(campaign) : onReferences()}/></div>
-      <div className="iw-lanes"><section><div className="iw-lane-heading"><Users size={21}/><h2>인플루언서 협업</h2></div><p>공통 기획으로 개인별 가이드를 만들고 섭외·업로드까지 관리합니다.</p><dl><div><dt>배정 크리에이터</dt><dd>{collaborators.length}명</dd></div><div><dt>저장된 개별 가이드</dt><dd>{guideCount}건{staleGuideCount > 0 && <small> · 재검토 {staleGuideCount}건</small>}</dd></div><div><dt>등록 업로드</dt><dd>{trackedPosts.length}건</dd></div></dl>{button('협업 진행 보기', () => changeView('collaboration'))}</section><section><div className="iw-lane-heading"><Film size={21}/><h2>자체 콘텐츠 제작</h2></div><p>같은 기획을 숏폼·이미지·글로 제작하고 검수·예약을 이어갑니다.</p><p className="iw-lane-state">{loading ? '제작 데이터를 확인하고 있습니다.' : remote?.connected ? `현재 조회 범위의 기획·제작·발행 기록 ${rowCount}건` : '제작 브랜드를 연결하면 작업 상태가 표시됩니다.'}</p>{button('제작 보드 보기', () => changeView('owned'))}</section></div>
       {performance}
     </>}
 
@@ -142,8 +151,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
 
     {view === 'collaboration' && <>
       {collaborationTabs}
-      <div className="iw-section-heading"><div><h2>인플루언서별 진행</h2><p>{campaign ? `${campaign.name} · 저장된 배정과 가이드를 표시합니다.` : '캠페인을 선택하면 배정된 인플루언서가 표시됩니다.'}</p></div><div className="iw-actions">{onDiscovery && button('크리에이터 발굴', onDiscovery)}{onGroups && button('저장한 크리에이터', onGroups)}</div></div>
-      <div className="iw-table-wrap"><table><thead><tr><th>크리에이터</th><th>플랫폼</th><th>연락처</th><th>섭외</th><th>개인별 가이드</th><th>업로드</th></tr></thead><tbody>{collaborators.map(c => { const guide = campaign?.individualContentGuides?.[c.id]; const uploads = trackedPosts.filter(p => String(p.creatorId) === String(c.id)); return <tr key={c.id}><td><strong>{c.name}</strong><small>{c.handle}</small></td><td>{c.platform || '미확인'}</td><td><ContactCell creator={c} canWrite={canWrite} onSave={onSaveContact}/></td><td><span className={`wc-chip wc-chip-${creatorOutreachState(c, { outreach, recruited }).tone}`}>{creatorOutreachState(c, { outreach, recruited }).label}</span></td><td>{guide?.guide ? <details><summary>저장된 가이드 보기</summary><p className={guidePlanStatus(campaign, guide).state === 'stale' ? 'iw-alert' : 'iw-context'}>{guidePlanStatus(campaign, guide).label}</p><p className="iw-context">{guide.generatedAt || '작성 시점 미확인'}</p><pre>{guide.guide}</pre></details> : '생성 전'}</td><td>{uploads.length ? `${uploads.length}건 등록` : '등록 전'}</td></tr> })}</tbody></table>{!collaborators.length && <div className="iw-empty"><Users size={25}/><h3>이 캠페인에 배정된 크리에이터가 없습니다</h3><p>발굴하거나 저장한 크리에이터 그룹에서 캠페인에 배정하세요.</p></div>}</div>
+      <CollaborationTable campaign={campaign} collaborators={collaborators} outreach={outreach} recruited={recruited} trackedPosts={trackedPosts} canWrite={canWrite} onPrepare={campaign ? onPrepareOutreach : undefined} onDiscovery={onDiscovery} onGroups={onGroups} contactCell={c => <ContactCell creator={c} canWrite={canWrite} onSave={onSaveContact}/>}/>
       {campaign && <div className="iw-actions">{button('개인별 가이드 생성·관리', () => onOpenCampaign(campaign, 'strategy'), true, !canWrite)}{button('견적·배송·정산', () => onOpenCampaign(campaign, 'overview'))}{onMessages && button('컨택·회신', onMessages)}</div>}
     </>}
 
@@ -163,7 +171,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
         { id: 'seo', label: '검색 순위', disabled: !remote?.connected },
         { id: 'accounts', label: '채널 계정', disabled: !remote?.connected },
       ]}/>
-      {remote?.connected && ['comment','dm'].includes(boardView) && <OwnedInbox key={boardView} brandId={brand.id} channel={boardView} canWrite={canWrite} request={request}/>}
+      {remote?.connected && ['comment','dm'].includes(boardView) && <OwnedInbox key={boardView} brandId={brand.id} channel={boardView} canWrite={canWrite} request={request} onRules={() => { setBoardView('flows'); setNotice(''); setError('') }}/>}
       {remote?.connected && boardView === 'review' && <OwnedReview brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'posts' && <OwnedPosts brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'flows' && <OwnedAutomations brandId={brand.id} canWrite={canWrite} request={request}/>}

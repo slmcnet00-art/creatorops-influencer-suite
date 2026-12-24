@@ -14519,3 +14519,5 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+.nav-item .nav-count { margin-left: auto; min-width: 22px; padding: 1px 7px; border-radius: 999px; background: #eef1f5; color: #526177; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.nav-item .nav-count-alert { background: #fde8e8; color: #b42318; }

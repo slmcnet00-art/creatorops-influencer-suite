@@ -6,8 +6,22 @@ import { metricObservationSummary } from '../shared/metricDefinitions.js'
 const number = value => Number(value).toLocaleString('ko-KR', { maximumFractionDigits: 1 })
 const money = value => `${number(value)}원`
 
-export default function ClientReportOverview({ brand, campaign, performance, kpi, posts = [], hasCost, hasRevenue, hasEfficiency = true, showContent = true }) {
+const LABEL = { views: '조회수', likes: '좋아요', comments: '댓글' }
+// A measured total with how many items it covers; an unmeasured one stays small and says so.
+const figure = data => data && data.value !== null && data.value !== undefined
+  ? <dd><strong>{number(data.value)}</strong><small>{data.known}/{data.total ?? data.known}건 확인</small></dd>
+  : <dd className="is-missing"><strong>미확인</strong><small>수집된 값 없음</small></dd>
+
+export default function ClientReportOverview({ brand, campaign, performance, kpi, posts = [], totals, owned, actions = {}, costMissing = 0, hasCost, hasRevenue, hasEfficiency = true, showContent = true }) {
   const total = performance.total
+  const waiting = total ? Math.max(0, total.recruited - total.uploaded) : 0
+  const unmeasured = posts.filter(post => metricValue(post, 'views') === null).length
+  const gaps = [
+    (!hasCost || costMissing > 0) && { title: costMissing > 0 ? `집행 비용 ${costMissing}명 미입력` : '집행 비용 미입력', detail: '입력해야 조회당 비용(CPV·CPM)이 계산됩니다', action: '정산 입력', run: actions.cost },
+    !hasRevenue && { title: '매출 원천 미연결', detail: '주문 데이터가 없어 매출은 표시하지 않습니다', action: '유입·구매 보기', run: actions.revenue },
+    waiting > 0 && { title: `업로드 미등록 ${waiting}명`, detail: '확정됐지만 콘텐츠 주소가 없습니다', action: '업로드 추적', run: actions.uploads },
+    unmeasured > 0 && { title: `조회수 미확인 ${unmeasured}건`, detail: '성과 갱신 또는 관측값 등록이 필요합니다', action: '콘텐츠별 보기', run: actions.content },
+  ].filter(Boolean)
   const observation = metricObservationSummary(posts)
   const ranked = posts.filter(post => metricValue(post, 'views') !== null).slice().sort((a, b) => Number(b.views) - Number(a.views)).slice(0, 5)
   const highest = Math.max(1, ...ranked.map(post => Number(post.views)))
@@ -28,11 +42,24 @@ export default function ClientReportOverview({ brand, campaign, performance, kpi
     <CampaignArchiveSummary archive={campaign?.archiveReport} />
 
 
-    <div className="client-report-kpis">
-      <div><span>기록된 매출</span><strong>{hasRevenue && total ? money(total.revenue) : '연결 필요'}</strong><small>구매·환불 또는 운영 입력 기준</small></div>
-      <div><span>기록된 집행 비용</span><strong>{hasCost && total ? money(total.cost) : '연결 필요'}</strong><small>예산과 실제 지출을 구분</small></div>
-      <div><span>매출 대비 집행 효율</span><strong>{hasEfficiency && hasCost && hasRevenue && total?.cost > 0 ? `${number(total.roas)}%` : '계산 대기'}</strong><small>매출 ÷ 비용 × 100 · 귀속 검수 필요</small></div>
-      <div><span>추적 조회수</span><strong>{ranked.length && total ? `${number(total.views)}회` : '수집 필요'}</strong><small>선택 캠페인 업로드 콘텐츠 누적값</small></div>
+    <div className="client-report-lanes">
+      <section className="client-report-lane" aria-label="인플루언서 협업 성과">
+        <header><h4>인플루언서 협업</h4><span>업로드 {posts.length}건</span></header>
+        <dl>{['views', 'likes', 'comments'].map(key => <div key={key}><dt>{LABEL[key]}</dt>{figure(totals?.[key])}</div>)}
+          <div><dt>집행 비용</dt>{hasCost && total ? <dd><strong>{money(total.cost)}</strong><small>{hasEfficiency ? '기록된 실제 지출' : '확인된 금액만 합산'}</small></dd> : <dd className="is-missing"><strong>미입력</strong><small>정산을 입력하면 표시</small></dd>}</div></dl>
+        <footer>원천: 추적 등록한 업로드 콘텐츠의 공개 지표</footer>
+      </section>
+      {owned && <section className="client-report-lane" aria-label="자체 제작 성과">
+        <header><h4>자체 제작</h4><span>{owned.status === 'ready' && owned.connected ? `발행 ${owned.published}건 · 예약 ${owned.scheduled}건` : owned.status === 'loading' ? '확인 중' : owned.status === 'error' ? '확인하지 못함' : '제작 브랜드 미연결'}</span></header>
+        <dl>{['views', 'likes', 'comments'].map(key => <div key={key}><dt>{LABEL[key]}</dt>{owned.published ? figure(owned.metrics?.[key]) : <dd className="is-missing"><strong>발행 후 표시</strong></dd>}</div>)}
+          <div><dt>다음 발행</dt>{owned.next ? <dd><strong>{new Date(owned.next).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</strong></dd> : <dd className="is-missing"><strong>예약 없음</strong></dd>}</div></dl>
+        <footer>원천: 연결된 제작 브랜드의 발행 기록 · 협업 수치와 합산하지 않습니다{owned.status === 'ready' && !owned.connected && owned.onConnect ? <> · <button type="button" className="client-report-link" onClick={owned.onConnect}>제작 브랜드 연결</button></> : null}</footer>
+      </section>}
+    </div>
+
+    <div className="client-report-money">
+      <div><span>기록된 매출</span>{hasRevenue && total ? <strong>{money(total.revenue)}</strong> : <em>미연결</em>}<small>구매·환불 또는 운영 입력 기준</small></div>
+      <div><span>매출 대비 집행 효율</span>{hasEfficiency && hasCost && hasRevenue && total?.cost > 0 ? <strong>{number(total.roas)}%</strong> : <em>계산 전</em>}<small>매출 ÷ 비용 × 100 · 귀속 검수 필요</small></div>
     </div>
 
     <div className="client-report-grid">
@@ -45,6 +72,14 @@ export default function ClientReportOverview({ brand, campaign, performance, kpi
           <small>{number(metric.actual / metric.target * 100)}% 달성 · 등록된 실제값 기준</small>
         </div>) : <p className="client-report-empty">캠페인에 목표를 입력하면 달성률을 비교할 수 있습니다.</p>}
       </section>
+      <section className="client-report-block" aria-label="비어 있는 값">
+        <h4>비어 있는 값 <span className="client-report-count">{gaps.length}</span></h4>
+        <p>채워야 수치가 계산되는 항목입니다.</p>
+        {gaps.length ? <ul className="client-report-gaps">{gaps.map(gap => <li key={gap.title}><div><strong>{gap.title}</strong><small>{gap.detail}</small></div>{gap.run && <button type="button" className="secondary-button compact-button" onClick={gap.run}>{gap.action}</button>}</li>)}</ul> : <p className="client-report-empty">비어 있는 값이 없습니다.</p>}
+      </section>
+    </div>
+
+    <div className="client-report-wide">
       <section className="client-report-block">
         <h4>섭외부터 업로드까지</h4>
         <p>단계별 인원·기록 건수입니다. 단계 간 전환율은 별도 검증합니다.</p>

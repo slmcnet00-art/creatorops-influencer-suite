@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 import ClientReportOverview from './ClientReportOverview.jsx'
+import { useOwnedSnapshot } from './useOwnedSnapshot.js'
+import { productionBoard, sharedPerformanceSummary } from '../shared/integratedWorkspace.js'
 import ContentPerformanceReport from './ContentPerformanceReport.jsx'
 import { buildCampaignReportAnalytics, reportObservedTrend } from '../shared/campaignReportAnalytics.js'
 import { CONTENT_METRICS } from '../shared/contentMetricHistory.js'
@@ -124,13 +126,21 @@ export default function CampaignReport({ activeTab, onTabChange, brand, campaign
     onTabChange(tabs[next][0])
     event.currentTarget.parentElement.querySelectorAll('[role="tab"]')[next].focus()
   }
+  const snapshot = useOwnedSnapshot(brand?.id, campaign?.id, showOwned && activeTab === 'summary')
+  const owned = useMemo(() => {
+    if (!showOwned) return null
+    const remote = snapshot.remote || {}, rows = productionBoard(remote, campaign?.id).flatMap(group => group.rows).filter(row => row.recordKind === 'post')
+    const upcoming = rows.filter(row => row.status === 'pending' && row.scheduledAt).map(row => row.scheduledAt).sort()
+    return { status: snapshot.status, connected: Boolean(remote.connected), onConnect: onConnectOwned, published: rows.filter(row => row.status === 'done').length, scheduled: rows.filter(row => row.status === 'pending').length,
+      next: upcoming[0] || null, metrics: sharedPerformanceSummary({ campaignId: campaign?.id, remote })[1].metrics }
+  }, [showOwned, snapshot, campaign?.id, onConnectOwned])
   const summaryPerformance = { ...performance, total: performance.total ? { ...performance.total, cost: report.cost ?? 0, revenue: report.revenue ?? 0, roas: report.cost > 0 && report.revenue !== null ? report.revenue / report.cost * 100 : 0 } : null }
   return <div className="campaign-report-workspace">
     <nav className="campaign-report-tabs" role="tablist" aria-label="캠페인 리포트 탭">{tabs.map(([key, label]) => <button key={key} id={`report-tab-${key}`} type="button" role="tab" aria-selected={activeTab === key} aria-controls={`report-panel-${key}`} tabIndex={activeTab === key ? 0 : -1} onClick={() => onTabChange(key)} onKeyDown={navigate}>{label}</button>)}</nav>
     <section className="campaign-report-tab-panel" role="tabpanel" id={`report-panel-${activeTab}`} aria-labelledby={`report-tab-${activeTab}`} tabIndex={0}>
       <p className="campaign-report-context">{brand.name} · {campaign?.name || '선택된 캠페인 없음'} · 실제 업로드 {report.posts.length}건 · 조회수 {report.totals.views.known}/{report.posts.length}건 확인 · {report.costCoverage.campaignTotal ? '캠페인 비용 총액 기록 있음' : `개별 비용 ${report.costCoverage.known}/${report.costCoverage.total}명 확인 · 합계는 확인분`}</p>
       {report.unallocatedCost != null && <p className="campaign-report-quality">크리에이터와 연결되지 않은 기록 비용 {money(report.unallocatedCost)}이 총액에 포함돼 있습니다. 개인별 비용으로 임의 배분하지 않았습니다.</p>}
-      {activeTab === 'summary' && <><ClientReportOverview brand={brand} campaign={campaign} performance={summaryPerformance} kpi={kpi} posts={report.posts} hasCost={report.cost !== null} hasRevenue={report.revenue !== null} hasEfficiency={report.costComplete} showContent={false} /><section className="campaign-report-section"><h4>콘텐츠 반응 요약</h4><dl className="campaign-report-facts">{CONTENT_METRICS.map(key => <div key={key}><dt>{labels[key]}</dt><dd><Metric data={report.totals[key]} /></dd></div>)}</dl></section><ObservedTrend posts={report.posts} /></>}
+      {activeTab === 'summary' && <><ClientReportOverview brand={brand} campaign={campaign} performance={summaryPerformance} kpi={kpi} posts={report.posts} hasCost={report.cost !== null} hasRevenue={report.revenue !== null} hasEfficiency={report.costComplete} showContent={false} totals={report.totals} owned={owned} costMissing={report.costCoverage.campaignTotal ? 0 : Math.max(0, report.costCoverage.total - report.costCoverage.known)} actions={{ cost: onOperations, revenue: () => onTabChange('traffic'), uploads: onTracking, content: () => onTabChange('content') }} /><section className="campaign-report-section"><h4>콘텐츠 반응 요약</h4><dl className="campaign-report-facts">{CONTENT_METRICS.map(key => <div key={key}><dt>{labels[key]}</dt><dd><Metric data={report.totals[key]} /></dd></div>)}</dl></section><ObservedTrend posts={report.posts} /></>}
       {activeTab === 'creators' && <CreatorComparison report={report} />}
       {activeTab === 'content' && <ContentPerformanceReport posts={report.posts} />}
       {activeTab === 'traffic' && <TrafficReport report={report} onTracking={onTracking} />}

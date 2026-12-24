@@ -48,7 +48,7 @@ export function campaignProgress({ campaign, planChosen = false, collaborators =
   const blocked = missingEmail.length
     ? { message: `후보 ${missingEmail.length}명의 이메일이 없어 섭외 메일을 보낼 수 없습니다.`, action: '연락처 입력', target: 'collaboration' }
     : ownedCount('attention') ? { message: `자체 제작 ${ownedCount('attention')}건이 실패했거나 확인이 필요합니다.`, action: '제작 보드 열기', target: 'owned' } : null
-  return { steps, todos, blocked }
+  return { steps, todos, blocked, counts: { candidates: collaborators.length, contacted: contacted.length, confirmed: confirmed.length, uploaded: trackedPosts.length } }
 }
 
 // The outreach state of one creator in one campaign, as a label and a tone.

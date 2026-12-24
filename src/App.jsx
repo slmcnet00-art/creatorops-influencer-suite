@@ -8,6 +8,8 @@ import { dedupeExternalReportRows as dedupeExternalRows, reportRowsForBrand, rep
 import { NO_BRAND_ID, stripSeedRecords } from './operationalWorkspace.js'
 import { operatorMessage } from './apiErrorCopy.js'
 import { NavGroup, SectionTabs, WorkspaceTopBar } from './WorkspaceChrome.jsx'
+import { useOwnedWaiting } from './useOwnedSnapshot.js'
+import { creatorOutreachState } from '../shared/campaignProgress.js'
 import { parseMoney } from '../shared/money.js'
 import { clearGmailAuth, gmailAuthForUser, readGmailAuth, writeGmailAuth } from './gmailAuthStore.js'
 import { briefContextHints } from './briefAutoSetup.js'
@@ -8449,6 +8451,11 @@ function AppContent() {
         : activeRecruitedPool,
     [activeRecruitedPool, selectedCampaign],
   )
+  const navMissingContact = useMemo(
+    () => (integratedEntry && selectedCampaign ? getCreatorsByIds(creators, selectedCampaign.creatorIds || []).filter(creator => creatorOutreachState(creator, { outreach: selectedCampaignOutreach, recruited: selectedCampaignRecruitedPool }).label === '연락처 없음').length : 0),
+    [creators, selectedCampaign, selectedCampaignOutreach, selectedCampaignRecruitedPool],
+  )
+  const navOwnedWaiting = useOwnedWaiting(activeBrand?.id, integratedEntry && accessibleSectionIds.includes('references'))
   const selectedCampaignReferences = useMemo(
     () =>
       contentReferences.filter(
@@ -14116,10 +14123,11 @@ function AppContent() {
     return { subject, body: message }
   }
 
-  const prepareCampaignContacts = (contactPatch, channel) => {
+  const prepareCampaignContacts = (contactPatch, channel, onlyCreatorIds = null) => {
     if (!selectedCampaign || !canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) return
     const campaign = { ...selectedCampaign, ...contactPatch }
-    const records = getCreatorsByIds(creators, campaign.creatorIds || []).filter(creator => !outreach.some(item => item.campaignId === campaign.id && item.creatorId === creator.id)).map(creator => {
+    const only = onlyCreatorIds ? new Set(onlyCreatorIds.map(String)) : null
+    const records = getCreatorsByIds(creators, campaign.creatorIds || []).filter(creator => (!only || only.has(String(creator.id))) && !outreach.some(item => item.campaignId === campaign.id && item.creatorId === creator.id)).map(creator => {
       const marketCountry = resolveCampaignRecordMarket(campaign, creator.country, creator.searchCountry)
       const language = getCampaignMarketForCountry(campaign, marketCountry).language
       const draft = previewCampaignContact(creator, campaign, language, channel)
@@ -17686,12 +17694,12 @@ function AppContent() {
         {integratedEntry ? <nav className="nav-list iw-main-nav" aria-label="주요 메뉴">
           {canAccessSection('dashboard') && <NavButton active={visibleSection === 'unified' && ['home','brand','connection'].includes(unifiedTab)} icon={<LayoutDashboard size={18}/>} label="홈" onClick={() => {setUnifiedTab('home');setActiveSection('unified')}}/>}
           <NavGroup>준비</NavGroup>
-          {canAccessSection('campaigns') && <NavButton active={visibleSection === 'campaigns'} icon={<Target size={18}/>} label="캠페인" onClick={() => jumpTo('campaigns')}/>}
+          {canAccessSection('campaigns') && <NavButton active={visibleSection === 'campaigns'} icon={<Target size={18}/>} label="캠페인" count={brandCampaigns.length} countLabel="이 브랜드의 캠페인" onClick={() => jumpTo('campaigns')}/>}
           {canAccessSection('references') && <NavButton active={visibleSection === 'references' && referenceMode !== 'studio'} icon={<ImageIcon size={18}/>} label="레퍼런스" onClick={() => {setReferenceMode('content');jumpTo('references')}}/>}
           {canAccessSection('references') && <NavButton active={(visibleSection === 'unified' && unifiedTab === 'plan') || (visibleSection === 'references' && referenceMode === 'studio')} icon={<ClipboardList size={18}/>} label="기획·전략" onClick={() => {setUnifiedTab('plan');setActiveSection('unified')}}/>}
           <NavGroup>실행</NavGroup>
-          {canAccessSection('discovery') && <NavButton active={(visibleSection === 'unified' && unifiedTab === 'collaboration') || ['discovery','messages'].includes(visibleSection)} icon={<UsersRound size={18}/>} label="인플루언서 협업" onClick={() => {setUnifiedTab('collaboration');setActiveSection('unified')}}/>}
-          {canAccessSection('references') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'owned'} icon={<Film size={18}/>} label="자체 제작" onClick={() => {setUnifiedTab('owned');setActiveSection('unified')}}/>}
+          {canAccessSection('discovery') && <NavButton active={(visibleSection === 'unified' && unifiedTab === 'collaboration') || ['discovery','messages'].includes(visibleSection)} icon={<UsersRound size={18}/>} label="인플루언서 협업" count={navMissingContact} countLabel="연락처가 없어 섭외가 막힌 사람" alert onClick={() => {setUnifiedTab('collaboration');setActiveSection('unified')}}/>}
+          {canAccessSection('references') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'owned'} icon={<Film size={18}/>} label="자체 제작" count={navOwnedWaiting} countLabel="검수·댓글·DM 대기" onClick={() => {setUnifiedTab('owned');setActiveSection('unified')}}/>}
           <NavGroup>성과</NavGroup>
           {canAccessSection('report') && <NavButton active={visibleSection === 'report'} icon={<BarChart3 size={18}/>} label="리포트" onClick={() => jumpTo('report')}/>}
           <NavGroup>자산</NavGroup>
@@ -17857,6 +17865,7 @@ function AppContent() {
           strategyBusy={campaignGenerationProgress}
           onViewChange={integratedEntry ? setUnifiedTab : undefined}
           hasGlobalContext={integratedEntry} collaborationTabs={collaborationTabs} outreach={selectedCampaignOutreach} onSaveContact={saveCreatorEmail}
+          onPrepareOutreach={canAccessSection('messages') && canWriteBrandWorkspace(normalizeRole(currentAccount?.role)) ? ids => { prepareCampaignContacts({}, 'email', ids); jumpTo('messages') } : undefined}
           onTracking={() => selectedCampaign && openCampaign(selectedCampaign, 'tracking')}
           collaborators={getCreatorsByIds(creators, selectedCampaign?.creatorIds || [])}
           recruited={selectedCampaignRecruitedPool} trackedPosts={selectedCampaignTrackedPosts}
@@ -24289,11 +24298,12 @@ function modalTitle(type) {
   }[type]
 }
 
-function NavButton({ active, icon, label, onClick }) {
+function NavButton({ active, icon, label, onClick, count = null, countLabel = '', alert = false }) {
   return (
-    <button className={`nav-item ${active ? 'active' : ''}`} type="button" title={label} onClick={onClick}>
+    <button className={`nav-item ${active ? 'active' : ''}`} type="button" title={count ? `${label} · ${countLabel} ${count}` : label} onClick={onClick}>
       {icon}
       <span>{label}</span>
+      {count > 0 && <b className={`nav-count${alert ? ' nav-count-alert' : ''}`} aria-label={`${countLabel} ${count}`}>{count > 99 ? '99+' : count}</b>}
     </button>
   )
 }

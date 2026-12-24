@@ -10,7 +10,7 @@ const PLATFORM = { instagram: 'Instagram', youtube: 'YouTube', tiktok: 'TikTok',
 const when = value => value ? new Date(value).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '시각 미확인'
 
 // One channel at a time: a comment reply is public, a DM is private, and the two are never mixed.
-export function OwnedInbox({ brandId, channel, canWrite, request }) {
+export function OwnedInbox({ brandId, channel, canWrite, request, onRules }) {
   const copy = CHANNEL[channel]
   const [status, setStatus] = useState('unresolved'), [data, setData] = useState(null), [selectedId, setSelectedId] = useState(null)
   const [draft, setDraft] = useState(''), [busy, setBusy] = useState(''), [error, setError] = useState(''), [notice, setNotice] = useState('')
@@ -43,6 +43,7 @@ export function OwnedInbox({ brandId, channel, canWrite, request }) {
   return <section className="oi" aria-label={`자체 채널 ${copy.name}`}>
     <div className="oi-toolbar">
       <div role="group" aria-label="대화 상태" className="oi-filter">{STATUS.map(([id, label]) => <button type="button" key={id} aria-pressed={status === id} onClick={() => { setStatus(id); setSelectedId(null) }}>{label}{id === 'unresolved' && data ? ` ${data.counts[channel].unresolved}` : ''}</button>)}</div>
+      {onRules && <button type="button" className="iw-button oi-rules" onClick={onRules}>자동 응답 규칙</button>}
       <span className="oi-spacer"/>
       {canWrite && data?.replyEnabled && <button type="button" className="iw-button" disabled={Boolean(busy)} onClick={sync}><RefreshCw size={14}/>{busy === 'sync' ? '가져오는 중…' : '새 메시지 가져오기'}</button>}
     </div>
