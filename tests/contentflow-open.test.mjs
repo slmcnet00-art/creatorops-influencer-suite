@@ -403,3 +403,33 @@ test('지표 새로고침: 작성 권한 팀원만 요청한다', async () => {
     assert.deepEqual([done.status, (await done.json()).data, calls[0].url, calls[0].options.method], [200, { updated: 2, checked: 3, hasMore: false }, CONTENTFLOW_ORIGIN + '/unified/bridge/metrics/refresh', 'POST'])
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('아바타 제작: 읽기는 모두, 저장·음성·영상·검수는 작성 권한 팀원만, 단계별 거절 사유를 그대로 전한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 53).toString('base64') }, code = 'cfu_' + 'v'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { plan: { id: 5 }, plans: [] } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = (path, body) => fetch(base + '/unified/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  const plan = { title: '세럼', script: '원고', imageUrl: 'https://assets.example.com/p.jpg', durationSeconds: 15, rightsConfirmed: true }
+  try {
+    assert.equal((await fetch(base + '/unified/avatars?brandId=7')).status, 200)
+    for (const [path, body] of [['avatars', plan], ['avatars/voice', { planId: 5 }], ['avatars/video', { planId: 5, voiceApproved: true }], ['avatars/review', { jobId: 9, checks: { identity: true } }]]) assert.equal((await post(path, body)).status, 403, path)
+    role = 'Marketer'; calls.length = 0
+    for (const [path, body] of [['avatars', { ...plan, rightsConfirmed: false }], ['avatars', { ...plan, script: ' ' }], ['avatars', { ...plan, durationSeconds: '15' }], ['avatars', { ...plan, title: 3 }], ['avatars/voice', { planId: 'x' }],
+      ['avatars/video', { planId: 5 }], ['avatars/video', { planId: 5, voiceApproved: 'yes' }], ['avatars/video', { planId: 5, voiceApproved: true, voiceJobId: '3' }], ['avatars/review', { jobId: 9 }], ['avatars/review', { jobId: 9, checks: { identity: 'yes' } }], ['avatars/review', { jobId: 9, checks: { identity: true }, notes: 3 }]]) assert.equal((await post(path, body)).status, 422, path + JSON.stringify(body))
+    assert.equal(calls.length, 0)
+    assert.equal((await post('avatars', { ...plan, extra: 'x', parentPlanId: 4, revisionNote: '수정' })).status, 200)
+    const sent = JSON.parse(calls[0].options.body)
+    assert.deepEqual([calls[0].url, sent.script, sent.rightsConfirmed, sent.parentPlanId, 'extra' in sent, 'brandId' in sent], [CONTENTFLOW_ORIGIN + '/unified/bridge/avatars', '원고', true, 4, false, false])
+    await post('avatars/voice', { planId: 5 }); await post('avatars/video', { planId: 5, voiceApproved: true, voiceJobId: 3 }); await post('avatars/review', { jobId: 9, checks: { identity: true, speech: false }, notes: '발음' })
+    assert.deepEqual(calls.slice(1).map(call => [call.url.replace(CONTENTFLOW_ORIGIN + '/unified/bridge/', ''), JSON.parse(call.options.body)]), [['avatars/5/voice', {}], ['avatars/5/video', { voiceApproved: true, voiceJobId: 3 }], ['avatars/jobs/9/review', { checks: { identity: true, speech: false }, notes: '발음' }]])
+    reply = { status: 409, body: { detail: 'Typecast 미리듣기 음성 생성이 완료되어야 합니다.' } }
+    assert.match((await (await post('avatars/video', { planId: 5, voiceApproved: true, voiceJobId: 3 })).json()).message, /미리듣기 음성 생성이 완료/)
+    reply = { status: 403, body: { detail: '이 연결은 초안 생성을 허용하지 않았습니다.' } }
+    assert.match((await (await post('avatars/voice', { planId: 5 })).json()).message, /초안 생성을 허용하지/)
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

@@ -43,12 +43,12 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     // the code to the member who connected it, so calls keep presenting that member's scope.
     return { id: data[0].id, connectedBy: data[0].metadata.actorId || req.workspaceUser.id, ...unseal(data[0].metadata.encryptedConnection, env) }
   }
-  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references|autoscan|accounts\/|batches|generation\/)/.test(path)) {
+  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references|autoscan|accounts\/|batches|generation\/|avatars)/.test(path)) {
     const { code, connectedBy = req.workspaceUser.id } = connection
     const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^(drafts\/(shortform|image|article)|(references|batches)\/\d+\/(analyze|generate)|metrics\/refresh)$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
     // A failed generation says why (no AI key, generation not allowed): pass that on instead of a generic message.
-    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$|batches\/\d+\/(generate|review)$|generation\/)/.test(path) && body ? [403, 409, 422, 502] : /^(posts\/|autoscan\/save$|accounts\/)/.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
+    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$|batches\/\d+\/(generate|review)$|generation\/|avatars)/.test(path) && body ? [403, 409, 422, 502] : /^(posts\/|autoscan\/save$|accounts\/)/.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
     if (!response.ok) { await response.body?.cancel(); throw fail([401, 403, 409, 422].includes(response.status) ? response.status : 502, response.status === 409 ? '기존 전달 버전과 내용이 다릅니다. 새 기획으로 저장한 뒤 전달해주세요.' : 'ContentFlow 연결·브랜드 권한을 확인해주세요. 기존 데이터는 변경하지 않았습니다.') }
     return response.json()
   }
@@ -265,6 +265,41 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const { brandId, jobId } = req.body || {}
     const connection = await connected(req, brandId, true)
     res.json({ data: await remote(req, brandId, connection, `generation/jobs/${threadId(jobId)}/retry`, {}, '생성 작업을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+  }))
+  // Avatar video: plan -> voice -> video -> six-point review. ContentFlow enforces each gate; this only forwards.
+  app.get('/unified/avatars', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'avatars') })
+  }))
+  app.post('/unified/avatars', route(async (req, res) => {
+    const { brandId, ...body } = req.body || {}
+    const texts = ['title', 'script', 'voiceSource', 'voiceId', 'imageUrl', 'productImageUrl', 'characterSheetUrl', 'backgroundImageUrl', 'audioUrl', 'setting', 'delivery', 'productFacts', 'identityNotes', 'sceneDescription', 'aspectRatio', 'revisionNote']
+    const numbers = ['durationSeconds', 'audioDurationSeconds', 'parentPlanId'], clean = {}
+    for (const key of texts) { const value = body[key] ?? ''; if (typeof value !== 'string' || value.length > 2000) throw fail(422, '입력 길이와 형식을 확인해주세요.'); clean[key] = value.trim() }
+    for (const key of numbers) if (body[key] != null) { if (typeof body[key] !== 'number' || !Number.isFinite(body[key]) || body[key] <= 0) throw fail(422, '길이와 수정 대상 값을 확인해주세요.'); clean[key] = body[key] }
+    if (!clean.script || !clean.imageUrl) throw fail(422, '원고와 인물 이미지 주소를 입력해주세요.')
+    if (body.rightsConfirmed !== true) throw fail(422, '인물 이미지와 음성의 사용 권한을 확인해주세요.')
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, 'avatars', { ...clean, rightsConfirmed: true }) })
+  }))
+  app.post('/unified/avatars/voice', route(async (req, res) => {
+    const { brandId, planId } = req.body || {}
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `avatars/${threadId(planId)}/voice`, {}, '아바타 제작안을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+  }))
+  app.post('/unified/avatars/video', route(async (req, res) => {
+    const { brandId, planId, voiceApproved, voiceJobId } = req.body || {}
+    if (voiceApproved !== true) throw fail(422, '음성을 미리듣고 발음과 길이를 확인해주세요.')
+    if (voiceJobId !== undefined && (!Number.isInteger(voiceJobId) || voiceJobId < 1)) throw fail(422, '확인한 음성을 다시 선택해주세요.')
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `avatars/${threadId(planId)}/video`, { voiceApproved: true, ...(voiceJobId === undefined ? {} : { voiceJobId }) }, '아바타 제작안을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+  }))
+  app.post('/unified/avatars/review', route(async (req, res) => {
+    const { brandId, jobId, checks, notes = '' } = req.body || {}
+    if (!checks || typeof checks !== 'object' || Array.isArray(checks) || Object.keys(checks).length > 12 || Object.entries(checks).some(([key, value]) => !/^[a-z_]{2,30}$/.test(key) || typeof value !== 'boolean')) throw fail(422, '검수 항목을 모두 확인해주세요.')
+    if (typeof notes !== 'string' || notes.length > 1000) throw fail(422, '수정할 내용은 1,000자 이내로 적어주세요.')
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `avatars/jobs/${threadId(jobId)}/review`, { checks, notes }, '생성 작업을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
   }))
   // Batch production: a list of planned pieces, each filled with a draft and its check. Nothing is scheduled or published.
   app.get('/unified/batches', route(async (req, res) => {

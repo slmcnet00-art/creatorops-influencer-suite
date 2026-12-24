@@ -81,6 +81,12 @@ try {
   const engineReady = b.data.engines.image.ready
   ;[s, b] = await call('generation', { brandId: 7, itemId: fileItem, contentType: 'image', prompt: '점검용 이미지', count: 1 })
   step(engineReady ? '파일 생성 요청' : '파일 생성: 엔진 미설정이면 사유 안내', engineReady ? s === 200 && b.data.jobs.length === 1 : s === 409 && /설정/.test(b.message), s + ' ' + JSON.stringify(b).slice(0, 160))
+  ;[s, b] = await call('avatars', { brandId: 7, title: '점검 아바타', script: '오늘은 세럼을 소개할게요.', imageUrl: 'https://example.com/portrait.jpg', durationSeconds: 15, rightsConfirmed: false }); step('아바타: 권한 확인 없이는 저장 거절', s === 422, JSON.stringify(b))
+  ;[s, b] = await call('avatars', { brandId: 7, title: '점검 아바타', script: '오늘은 세럼을 소개할게요.', imageUrl: 'https://example.com/portrait.jpg', durationSeconds: 15, rightsConfirmed: true }); step('아바타: 제작안 저장', s === 200 && b.data.plan.revision === 1, JSON.stringify(b).slice(0, 200))
+  const avatarPlan = b.data?.plan?.id
+  ;[s, b] = await call('avatars?brandId=7'); step('아바타: 목록과 검수 항목 6개', s === 200 && b.data.plans.length === 1 && b.data.reviewChecks.length === 6, JSON.stringify(b).slice(0, 200))
+  ;[s, b] = await call('avatars/voice', { brandId: 7, planId: avatarPlan }); step('아바타: 음성 엔진 미설정이면 사유와 함께 거절', s === 409 && /Typecast/.test(b.message), JSON.stringify(b))
+  ;[s, b] = await call('avatars/video', { brandId: 7, planId: avatarPlan, voiceApproved: true }); step('아바타: 음성 확인 전에는 영상 거절', s === 409, JSON.stringify(b))
   ;[s, b] = await call('metrics/refresh', { brandId: 7 }); step('지표 새로고침: 발행 콘텐츠가 없으면 0건', s === 200 && b.data.checked === 0 && b.data.updated === 0, JSON.stringify(b))
   ;[s, b] = await call('seo/sites?brandId=7'); step('검색 순위: Google 미연결 브랜드는 안내만', s === 200 && b.data.googleConnected === false && b.data.sites.length === 0, JSON.stringify(b.data || b))
   ;[s, b] = await call('seo/rank', { brandId: 7, siteUrl: 'https://example.invalid/', days: 28, keywords: [] }); step('검색 순위: Google 미연결이면 조회 거절', s === 409 && /Google/.test(b.message), s + ' ' + b.message)

@@ -7,6 +7,7 @@ import { OwnedPosts, OwnedReview } from './OwnedPosts.jsx'
 import { OwnedDraftPanel } from './OwnedDraft.jsx'
 import { OwnedSeo } from './OwnedSeo.jsx'
 import { OwnedBatches } from './OwnedBatches.jsx'
+import { OwnedAvatars } from './OwnedAvatars.jsx'
 import { OwnedAutoScan } from './OwnedAutoScan.jsx'
 import { OwnedReferences } from './OwnedReferences.jsx'
 import { OwnedStrategy } from './OwnedStrategy.jsx'
@@ -146,6 +147,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
         { id: 'dm', label: 'DM', disabled: !remote?.connected },
         { id: 'flows', label: '자동 응답', disabled: !remote?.connected },
         { id: 'batch', label: '대량 제작', disabled: !remote?.connected },
+        { id: 'avatar', label: '아바타', disabled: !remote?.connected },
         { id: 'lab', label: '레퍼런스 랩', disabled: !remote?.connected },
         { id: 'strategy', label: '채널 전략', disabled: !remote?.connected },
         { id: 'autoscan', label: '폴더 자동 스캔', disabled: !remote?.connected },
@@ -157,6 +159,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
       {remote?.connected && boardView === 'posts' && <OwnedPosts brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'flows' && <OwnedAutomations brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'batch' && <OwnedBatches brandId={brand.id} canWrite={canWrite} request={request}/>}
+      {remote?.connected && boardView === 'avatar' && <OwnedAvatars brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'lab' && <OwnedReferences brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'strategy' && <OwnedStrategy brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'autoscan' && <OwnedAutoScan brandId={brand.id} canWrite={canWrite} request={request}/>}
@@ -172,7 +175,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
       {remote?.nextDraftCursor && <div className="iw-actions">{button(loading ? '추가 제작물 확인 중…' : '이전 제작물 계속 불러오기', () => { setLoading(true); setContinuation({scope:campaignScope,kind:'drafts',cursor:remote.nextDraftCursor,baseline:remote}) }, false, loading)}<span>이전 기록을 더 확인할 수 있습니다.</span></div>}
       {remote?.nextPostCursor && <div className="iw-actions">{button(loading ? '추가 발행 기록 확인 중…' : '이전 발행 기록 계속 불러오기', () => { setLoading(true); setContinuation({scope:campaignScope,kind:'posts',cursor:remote.nextPostCursor,baseline:remote}) }, false, loading)}</div>}
       {remote?.connected && <div className="iw-pagination">{button('이전', () => changePage(page-1), false, loading || page <= 1)}<span>{campaign ? '캠페인' : '브랜드'} 기록 {page}페이지 · 기획 최대 20개와 연결 제작물</span>{button('다음', () => changePage(page+1), false, loading || !hasMoreProductionPages(remote))}</div>}
-      <details className="iw-native-tools"><summary>아직 옮기지 않은 제작 도구 열기</summary><p>연결에서 "로그인 없이 열기"를 허용했다면 이 브랜드로 바로 열리고, 아니면 ContentFlow 로그인 화면이 나옵니다. 새 제작은 전달된 기획 카드에서 시작하면 원본 버전이 이어집니다.</p><div className="iw-tool-groups">{[['기획·제작',[['제작 스튜디오','/studio/'],['아바타 제작 안내','/generation/avatar-guide']]],['파일 자동화',[['Drive 자동 업로드','/agent/']]],['성과',[['성과 분석','/analytics/']]]].map(([name,links]) => <section key={name}><h3>{name}</h3>{links.map(([label,path]) => <NativeLink key={path} path={path}>{label}</NativeLink>)}</section>)}</div></details>
+      <details className="iw-native-tools"><summary>아직 옮기지 않은 제작 도구 열기</summary><p>연결에서 "로그인 없이 열기"를 허용했다면 이 브랜드로 바로 열리고, 아니면 ContentFlow 로그인 화면이 나옵니다. 새 제작은 전달된 기획 카드에서 시작하면 원본 버전이 이어집니다.</p><div className="iw-tool-groups">{[['기획·제작',[['제작 스튜디오','/studio/']]],['파일 자동화',[['Drive 자동 업로드','/agent/']]],['성과',[['성과 분석','/analytics/']]]].map(([name,links]) => <section key={name}><h3>{name}</h3>{links.map(([label,path]) => <NativeLink key={path} path={path}>{label}</NativeLink>)}</section>)}</div></details>
           </>}
     </>}
 
