@@ -129,6 +129,10 @@ test('숏폼 대본 생성: 작성 권한 팀원만 요청하고, 유료 호출 
     assert.deepEqual([calls[3].url, JSON.parse(calls[3].options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/drafts/article', { planItemId: 4, articleType: '뉴스레터', wordCount: '800자' }])
     reply = { status: 409, body: { detail: '같은 기획의 대본을 방금 만들었습니다. 목록을 새로고침해 확인해주세요.' } }
     assert.match((await (await make()).json()).message, /방금 만들었습니다/)
+    reply = { status: 502, body: { detail: 'AI API 키가 필요합니다. 관리자에서 Claude, Gemini 또는 OpenAI 설정을 확인해주세요.' } }
+    const failed = await make(); assert.equal(failed.status, 502); assert.match((await failed.json()).message, /AI API 키가 필요합니다/)
+    reply = { status: 403, body: { detail: '이 연결은 초안 생성을 허용하지 않았습니다.' } }
+    assert.match((await (await make()).json()).message, /초안 생성을 허용하지 않았습니다/)
     reply = { status: 422, body: { detail: '연결 기획의 확정 훅·필수 장면·CTA가 누락돼 저장하지 않았습니다. 원본 기획으로 다시 생성해주세요.' } }
     assert.match((await (await make()).json()).message, /누락돼 저장하지 않았습니다/)
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }

@@ -1,0 +1,61 @@
+// Local cross-service check: the real CreatorOps bridge routes against a ContentFlow running on this machine.
+// It writes to that ContentFlow's database (a plan, a rule edit, a schedule edit), so point it at a throwaway one.
+// Usage: GO_LIVE.md section 6.
+import express from 'express'
+import { readFileSync } from 'node:fs'
+import { createUnifiedContent, CONTENTFLOW_ORIGIN } from '../server/unifiedContent.js'
+import { normalizePlanningInput, parseShortformPlan } from '../shared/shortformPlanning.js'
+const LOCAL = process.env.CONTENTFLOW_LOCAL || 'http://127.0.0.1:8791', code = process.env.CONTENTFLOW_CODE || ''
+if (!/^cfu_/.test(code)) { console.error('CONTENTFLOW_CODE 에 로컬 ContentFlow 에서 발급한 연결 코드를 넣어주세요. 사용법은 GO_LIVE.md 6번을 보세요.'); process.exit(2) }
+if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(LOCAL)) { console.error('이 점검은 로컬 ContentFlow 에만 씁니다. 운영 서버 주소는 받지 않습니다.'); process.exit(2) }
+// The saved-plan fixture of the planning tests, so the handoff carries a plan the validator accepts.
+const lines = readFileSync(new URL('../tests/shortform-planning.test.mjs', import.meta.url), 'utf8').split('\n')
+const [refSrc, rawSrc, fixtureSrc] = ['const ref = ', 'const raw = ', 'const fixture = '].map(prefix => lines.find(line => line.startsWith(prefix)))
+const { raw, fixture } = new Function(`${refSrc}\n${rawSrc}\n${fixtureSrc}\nreturn { raw, fixture }`)()
+const input = normalizePlanningInput(raw()), record = { id: 'v1', input, plan: parseShortformPlan(JSON.stringify(fixture(input)), input) }
+const campaign = { id: 'camp1', name: '점검 캠페인', shortformPlans: [record], shortformSelectedPlanId: 'v1', preferredPlatforms: ['Instagram'] }
+const rows = []
+const table = () => { const q = { filters: [], select() { return q }, eq(k, v) { q.filters.push([k, v]); return q }, order() { return q }, async limit() { return { data: rows.filter(r => q.filters.every(([k, v]) => k === 'metadata->>brandId' ? r.metadata.brandId === v : r[k] === v)).slice(-1), error: null } }, async insert(row) { rows.push({ id: rows.length + 1, ...row }); return { error: null } } }; return q }
+const app = express(); app.use(express.json())
+let role = 'Manager'
+createUnifiedContent({ app, env: { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 5).toString('base64') }, workspaceId: 'ws', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member-1', role }; next() }, getClient: () => ({ from: table }),
+  authorizeBrand: async () => ({ brand: { id: 7, name: '점검 브랜드', brief: {} }, campaigns: [campaign] }),
+  fetchImpl: (url, options) => fetch(String(url).replace(CONTENTFLOW_ORIGIN, LOCAL), options) })
+app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+const call = async (path, body) => { const r = await fetch(base + '/unified/' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined); return [r.status, await r.json().catch(() => ({}))] }
+const out = [], step = (name, ok, note = '') => { out.push(ok); console.log((ok ? 'OK  ' : 'FAIL') + ' ' + name + (note ? ' — ' + String(note).slice(0, 230) : '')) }
+try {
+  let [s, b] = await call('connections', { brandId: 7, code }); step('연결', s === 200 && b.data.connected, JSON.stringify(b))
+  ;[s, b] = await call('workspace?brandId=7'); const ws = b.data
+  step('연결 상태·권한', s === 200 && ws.connected && ws.generateEnabled === true, JSON.stringify({ connected: ws?.connected, capabilities: ws?.capabilities, keys: ws && Object.keys(ws) }))
+  ;[s, b] = await call('plans/dispatch', { brandId: 7, campaignId: 'camp1', planId: 'v1' }); step('기획 전달', s === 200 || s === 201, JSON.stringify(b))
+  ;[s, b] = await call('workspace?brandId=7&campaignId=camp1'); const plan = b.data?.plans?.[0]
+  step('기획 목록에 레퍼런스 포함', s === 200 && plan?.references?.length === 2 && plan.execution?.platforms?.[0] === 'instagram', JSON.stringify(plan))
+  for (const channel of ['comment', 'dm']) { [s, b] = await call(`inbox?brandId=7&channel=${channel}&status=all`); step(`${channel} 목록`, s === 200 && b.data.threads?.length === 1 && b.data.replyEnabled === true, JSON.stringify({ n: b.data?.threads?.length, replyEnabled: b.data?.replyEnabled, m: b.message })) }
+  ;[s, b] = await call('inbox?brandId=7&channel=dm&status=all'); const thread = b.data.threads[0]
+  ;[s, b] = await call(`inbox?brandId=7&channel=dm&status=all&threadId=${thread.id}`); step('DM 대화 열기', s === 200 && b.data.selected?.messages?.length === 1 && b.data.selected.thread.id === thread.id, JSON.stringify(b.data?.selected?.messages?.[0] || b))
+  ;[s, b] = await call('inbox/status', { brandId: 7, threadId: thread.id, status: 'resolved' }); step('완료 처리', s === 200, JSON.stringify(b))
+  ;[s, b] = await call('inbox/reply', { brandId: 7, threadId: thread.id, message: '점검 답장' }); step('DM 답장은 가짜 토큰이라 실패로 정직하게 보고', s !== 422 && (s >= 400 || b.data?.sent === false), s + ' ' + JSON.stringify(b))
+  ;[s, b] = await call('flows?brandId=7'); const flow = b.data?.flows?.[0]; step('자동 응답 목록', s === 200 && flow?.simple === true, JSON.stringify(flow || b))
+  ;[s, b] = await call('flows/save', { brandId: 7, flowId: flow.id, name: '링크 안내 수정', keyword: '링크', replyText: 'DM 확인해주세요', dmText: '링크입니다 (수정)' }); step('규칙 수정', s === 200, JSON.stringify(b))
+  ;[s, b] = await call('flows/toggle', { brandId: 7, flowId: flow.id, active: true }); step('자동 발송 꺼진 서버에서는 켜기 거절', s === 409 || s === 422, s + ' ' + b.message)
+  ;[s, b] = await call('posts?brandId=7'); const post = b.data?.posts?.[0]; step('예약 목록', s === 200 && post?.status === 'pending', JSON.stringify(post || b))
+  ;[s, b] = await call('guardian/check', { brandId: 7, title: '점검', caption: '일상 기록', hashtags: '#daily' }); step('검수', s === 200 && b.data?.guardian?.level === 'green', JSON.stringify(b).slice(0, 200))
+  const when = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 16)
+  ;[s, b] = await call('posts/update', { brandId: 7, postId: post.id, title: post.title, caption: '수정한 캡션', hashtags: '#daily', scheduledAt: when }); step('예약 수정', s === 200, JSON.stringify(b).slice(0, 200))
+  ;[s, b] = await call('open', { brandId: 7, path: '/posts/' }); const ticket = b.data?.url
+  step('로그인 없이 열기 티켓', s === 200 && ticket?.startsWith(CONTENTFLOW_ORIGIN + '/unified/enter?ticket='), s + ' ' + b.message)
+  if (ticket) { const enter = await fetch(ticket.replace(CONTENTFLOW_ORIGIN, LOCAL), { redirect: 'manual' }); const cookie = (enter.headers.get('set-cookie') || '').split(';')[0]
+    step('티켓으로 세션 발급', enter.status === 303 || enter.status === 302, enter.status + ' → ' + enter.headers.get('location'))
+    const page = await fetch(LOCAL + '/posts/', { headers: { cookie }, redirect: 'manual' }); step('세션으로 예약 화면 열림', page.status === 200, page.status)
+    const admin = await fetch(LOCAL + '/admin/', { headers: { cookie }, redirect: 'manual' }); step('같은 세션으로 관리자 화면은 로그인 폼만 나옴', /name="password"/.test(await admin.text()), admin.status)
+    const again = await fetch(ticket.replace(CONTENTFLOW_ORIGIN, LOCAL), { redirect: 'manual' }); step('티켓 재사용 거절', again.status >= 400 || !(again.headers.get('set-cookie') || '').includes('contentflow_user_session'), again.status) }
+  for (const [kind, body] of [['shortform', { platform: 'instagram', package: true }], ['image', { platform: 'instagram' }], ['article', {}]]) { [s, b] = await call('drafts/' + kind, { brandId: 7, planItemId: plan.itemId, ...body }); step(`${kind} 초안: AI 키 없는 서버에서 이유를 알려줌`, s === 502 && /AI API 키/.test(b.message), s + ' ' + b.message) }
+  ;[s, b] = await call('workspace?brandId=7&campaignId=camp1'); step('실패한 생성은 제작물로 남지 않음', b.data?.derivatives?.length === 0, 'derivatives ' + b.data?.derivatives?.length)
+  role = 'Analyst'
+  ;[s, b] = await call('inbox?brandId=7&channel=dm'); step('Analyst 읽기 가능', s === 200)
+  ;[s, b] = await call('drafts/article', { brandId: 7, planItemId: plan.itemId }); step('Analyst 생성 거절', s === 403, s)
+} catch (e) { step('스크립트 오류', false, e.stack) } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+console.log(out.filter(Boolean).length + '/' + out.length + ' passed')
+process.exit(out.every(Boolean) ? 0 : 1)
