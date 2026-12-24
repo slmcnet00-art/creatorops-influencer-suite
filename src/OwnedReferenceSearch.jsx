@@ -19,13 +19,13 @@ export function ReferenceSearch({ brandId, request }) {
     catch (e) { if (/이미 저장된/.test(e.message)) setSaved(current => ({ ...current, [video.url]: '이미 내 레퍼런스에 있음' })); else setSaveError(e.message) } finally { setSaving(null) } }
   const data = state.data
   return <section className="ol" aria-label="레퍼런스 새로 찾기">
-    <form className="op-editor or-search" role="search" onSubmit={search}>
+    <form className="or-search" role="search" onSubmit={search}>
       <label>플랫폼<select value={form.platform} onChange={set('platform')}>{Object.entries(PLATFORM).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-      <label>검색어<input value={form.q} maxLength={100} required placeholder="예: 수분 세럼 루틴" onChange={set('q')}/></label>
+      <label className="or-search-q">검색어<input value={form.q} maxLength={100} required placeholder="예: 수분 세럼 루틴" onChange={set('q')}/></label>
       <label>기간<select value={form.period} onChange={set('period')}><option value="">기본 설정</option><option value="1d">최근 1일</option><option value="3d">최근 3일</option><option value="7d">최근 7일</option><option value="30d">최근 30일</option></select></label>
       <label>국가<select value={form.region} onChange={set('region')}><option value="">기본 설정</option>{[['KR', '대한민국'], ['US', '미국'], ['JP', '일본'], ['GB', '영국'], ['TW', '대만'], ['TH', '태국'], ['VN', '베트남'], ['ID', '인도네시아']].map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
       <label>최소 조회수<select value={form.minViews} onChange={set('minViews')}><option value="">기본 설정</option><option value="0">제한 없음</option><option value="10000">1만 이상</option><option value="100000">10만 이상</option><option value="500000">50만 이상</option><option value="1000000">100만 이상</option></select></label>
-      <div className="iw-actions"><button type="submit" className="iw-button iw-primary" disabled={state.busy || !form.q.trim()}>{state.busy ? '찾는 중…' : '찾기'}</button></div>
+      <button type="submit" className="iw-button iw-primary" disabled={state.busy || !form.q.trim()}>{state.busy ? '찾는 중…' : '찾기'}</button>
     </form>
     {state.error && <p role="alert" className="iw-alert">{state.error}</p>}{saveError && <p role="alert" className="iw-alert">{saveError}</p>}
     {data?.unavailable && <p role="alert" className="iw-alert">{PLATFORM[state.asked]} 검색을 실행하지 못했습니다: {data.unavailable} 원본 주소를 알고 있다면 "내 레퍼런스"에서 주소로 저장할 수 있습니다.</p>}

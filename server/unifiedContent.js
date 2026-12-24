@@ -43,12 +43,12 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     // the code to the member who connected it, so calls keep presenting that member's scope.
     return { id: data[0].id, connectedBy: data[0].metadata.actorId || req.workspaceUser.id, ...unseal(data[0].metadata.encryptedConnection, env) }
   }
-  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references|autoscan|accounts\/|batches|generation\/|avatars|keywords$)/.test(path)) {
+  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references|autoscan|accounts\/|batches|generation\/|avatars|keywords$|analyze$)/.test(path)) {
     const { code, connectedBy = req.workspaceUser.id } = connection
-    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^(drafts\/(shortform|image|article)|(references|batches)\/\d+\/(analyze|generate|localize)|metrics\/refresh|keywords)$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
+    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^(drafts\/(shortform|image|article)|(references|batches)\/\d+\/(analyze|generate|localize)|metrics\/refresh|keywords|analyze)$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
     // A failed generation says why (no AI key, generation not allowed): pass that on instead of a generic message.
-    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$|batches\/\d+\/(generate|review|schedule|localize)$|generation\/|avatars|keywords$)/.test(path) && body ? [403, 409, 422, 502] : /^(posts\/|autoscan\/save$|accounts\/)/.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
+    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$|batches\/\d+\/(generate|review|schedule|localize)$|generation\/|avatars|keywords$|analyze$)/.test(path) && body ? [403, 409, 422, 502] : /^(posts\/|autoscan\/save$|accounts\/)/.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
     if (!response.ok) { await response.body?.cancel(); throw fail([401, 403, 409, 422].includes(response.status) ? response.status : 502, response.status === 409 ? '기존 전달 버전과 내용이 다릅니다. 새 기획으로 저장한 뒤 전달해주세요.' : 'ContentFlow 연결·브랜드 권한을 확인해주세요. 기존 데이터는 변경하지 않았습니다.') }
     return response.json()
   }
@@ -198,6 +198,13 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     if (!/^https:\/\/(blog\.naver\.com|m\.blog\.naver\.com|naver\.me)\/[^\s]+$/.test(url)) throw fail(422, '발행한 네이버 블로그 글의 https 주소를 입력해주세요.')
     const connection = await connected(req, input.brandId, true)
     res.json({ data: await remote(req, input.brandId, connection, 'drafts/' + id + '/naver/published', { url }, '글 초안을 찾을 수 없습니다.') })
+  }))
+  // Quick analysis of pasted content: why it worked. Read by AI, not saved.
+  app.post('/unified/analyze', route(async (req, res) => {
+    const input = req.body || {}, body = typeof input.text === 'string' ? input.text.trim() : ''
+    if (!['shortform', 'image', 'article'].includes(input.kind) || body.length < 20 || body.length > 20000) throw fail(422, '분석할 내용을 20자 이상 입력해주세요.')
+    const connection = await connected(req, input.brandId, true)
+    res.json({ data: await remote(req, input.brandId, connection, 'analyze', { kind: input.kind, title: text(input.title, 300).trim(), text: body }) })
   }))
   // Keyword ideas for a topic (AI suggestions, billed like a draft).
   app.post('/unified/keywords', route(async (req, res) => {

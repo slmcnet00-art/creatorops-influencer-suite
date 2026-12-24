@@ -105,6 +105,7 @@ try {
   ;[s, b] = await call('keywords', { brandId: 7, topic: '수분 세럼', market: '한국' }); step('키워드 추천: AI 키 없으면 사유 안내', s === 502 && /AI/.test(b.message), s + ' ' + JSON.stringify(b))
   ;[s, b] = await call('drafts/naver?brandId=7&itemId=999999'); step('네이버 발행: 없는 글은 404', s === 404, s + ' ' + JSON.stringify(b))
   ;[s, b] = await call('report/markets?brandId=7'); step('시장별 성과: 집계 여부를 그대로 알림', s === 200 && typeof b.data.available === 'boolean' && (b.data.available ? Array.isArray(b.data.countries) : true), JSON.stringify(b).slice(0, 160))
+  ;[s, b] = await call('analyze', { brandId: 7, kind: 'shortform', text: '세럼을 반쪽만 바르고 비교합니다. 결과를 보여줍니다.' }); step('빠른 분석: AI 키 없으면 사유 안내', s === 502 && /AI/.test(b.message), s + ' ' + JSON.stringify(b))
   ;[s, b] = await call('metrics/refresh', { brandId: 7 }); step('지표 새로고침: 발행 콘텐츠가 없으면 0건', s === 200 && b.data.checked === 0 && b.data.updated === 0, JSON.stringify(b))
   ;[s, b] = await call('seo/sites?brandId=7'); step('검색 순위: Google 미연결 브랜드는 안내만', s === 200 && b.data.googleConnected === false && b.data.sites.length === 0, JSON.stringify(b.data || b))
   ;[s, b] = await call('seo/rank', { brandId: 7, siteUrl: 'https://example.invalid/', days: 28, keywords: [] }); step('검색 순위: Google 미연결이면 조회 거절', s === 409 && /Google/.test(b.message), s + ' ' + b.message)

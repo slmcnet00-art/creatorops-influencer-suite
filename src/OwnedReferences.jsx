@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { OwnedLibrary } from './OwnedLibrary.jsx'
 import { ReferenceSearch } from './OwnedReferenceSearch.jsx'
 import { ReferenceRemix } from './OwnedReferenceRemix.jsx'
+import { QuickAnalysis } from './OwnedQuickAnalysis.jsx'
 
 const PLATFORM = { youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok', threads: 'Threads', facebook: 'Facebook', twitter: 'X', blog: '블로그', other: '기타' }
 const TYPE = { shortform: '숏폼', image: '이미지·카드뉴스', article: '글' }
@@ -52,8 +53,8 @@ function Detail({ id, brandId, canWrite, request, onChanged }) {
 export function OwnedReferences(props) {
   const [view, setView] = useState('library')
   return <>
-    <div role="group" aria-label="레퍼런스 보기" className="oi-filter or-view">{[['library', '라이브러리'], ...(props.canWrite ? [['search', '새로 찾기']] : []), ['mine', '내 레퍼런스']].map(([id, label]) => <button type="button" key={id} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}</div>
-    {view === 'library' ? <OwnedLibrary {...props}/> : view === 'search' ? <ReferenceSearch {...props}/> : <MyReferences {...props}/>}
+    <div role="group" aria-label="레퍼런스 보기" className="oi-filter or-view">{[['library', '라이브러리'], ...(props.canWrite ? [['search', '새로 찾기']] : []), ['mine', '내 레퍼런스'], ...(props.canWrite ? [['analyze', '빠른 분석']] : [])].map(([id, label]) => <button type="button" key={id} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}</div>
+    {view === 'library' ? <OwnedLibrary {...props}/> : view === 'search' ? <ReferenceSearch {...props}/> : view === 'analyze' ? <QuickAnalysis {...props}/> : <MyReferences {...props}/>}
   </>
 }
 
