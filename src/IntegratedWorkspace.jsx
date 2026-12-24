@@ -144,7 +144,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
       {remote?.connected && ['comment','dm'].includes(boardView) && <OwnedInbox key={boardView} brandId={brand.id} channel={boardView} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'review' && <OwnedReview brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'posts' && <OwnedPosts brandId={brand.id} canWrite={canWrite} request={request}/>}
-      {remote?.connected && boardView === 'flows' && <OwnedAutomations brandId={brand.id} request={request}/>}
+      {remote?.connected && boardView === 'flows' && <OwnedAutomations brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'accounts' && <OwnedAccounts brandId={brand.id} request={request}/>}
       {(boardView === 'board' || (boardView === 'posts' && !remote?.connected)) && <>
       <div className="iw-section-heading"><div><h2>{campaign ? campaign.name : '연결 브랜드 전체'} · 제작 현황</h2><p>현재 불러온 기획·제작물·발행 기록입니다. 같은 콘텐츠의 단계별 기록은 각각 표시됩니다.</p></div><div className="iw-actions">{button('새 기획', () => changeView('plan'))}{remote?.connected && <NativeLink path="/studio/batch/">여러 건 한 번에 만들기</NativeLink>}{button(loading ? '확인 중…' : '새로고침', refreshData, false, loading)}{canWrite && campaign && chosen && button('선택 기획 전달', send, true, !remote?.connected)}</div></div>

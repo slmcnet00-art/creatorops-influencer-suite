@@ -43,7 +43,7 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     // the code to the member who connected it, so calls keep presenting that member's scope.
     return { id: data[0].id, connectedBy: data[0].metadata.actorId || req.workspaceUser.id, ...unseal(data[0].metadata.encryptedConnection, env) }
   }
-  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/)/.test(path)) {
+  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/)/.test(path)) {
     const { code, connectedBy = req.workspaceUser.id } = connection
     const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
@@ -106,6 +106,8 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     return connection
   }
   const threadId = value => { if (!/^[1-9]\d{0,14}$/.test(String(value ?? ''))) throw fail(422, '대화를 선택해주세요.'); return String(value) }
+  const text = (value, limit) => { if (value !== undefined && (typeof value !== 'string' || value.length > limit)) throw fail(422, '입력 길이와 형식을 확인해주세요.'); return value || '' }
+  const RULE_GONE = '자동 응답 규칙을 찾을 수 없습니다. 목록을 새로고침해주세요.'
   const GONE = '대화를 찾을 수 없습니다. 목록을 새로고침해주세요.'
   app.get('/unified/inbox', route(async (req, res) => {
     const { brandId, channel = 'all', status = 'unresolved', threadId: selected } = req.query
@@ -142,8 +144,24 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     if (typeof data?.url !== 'string' || !/^\/unified\/enter\?ticket=cft_[A-Za-z0-9_-]{20,100}$/.test(data.url)) throw fail(502, '제작 서버 응답을 확인하지 못했습니다.')
     res.json({ data: { url: CONTENTFLOW_ORIGIN + data.url } })
   }))
+  app.post('/unified/flows/save', route(async (req, res) => {
+    const { brandId, flowId, accountId, name, keyword, replyText, dmText } = req.body || {}
+    if (typeof name !== 'string' || !name.trim() || name.length > 120) throw fail(422, '규칙 이름을 입력해주세요.')
+    const body = { name, keyword: text(keyword, 120), replyText: text(replyText, 2000), dmText: text(dmText, 2000) }
+    if (!body.replyText.trim() && !body.dmText.trim()) throw fail(422, '공개 답글과 DM 중 하나는 입력해주세요.')
+    if (flowId !== undefined && flowId !== null) body.flowId = Number(threadId(flowId))
+    else if (Number.isSafeInteger(accountId) && accountId > 0) body.accountId = accountId
+    else throw fail(422, '규칙을 만들 계정을 선택해주세요.')
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, 'flows/save', body, RULE_GONE) })
+  }))
+  app.post('/unified/flows/toggle', route(async (req, res) => {
+    const { brandId, flowId, active } = req.body || {}
+    if (typeof active !== 'boolean') throw fail(422, '켜기·끄기를 확인해주세요.')
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `flows/${threadId(flowId)}/toggle`, { active }, RULE_GONE) })
+  }))
   // Scheduled posts of the brand's own channels and the pre-publish text check.
-  const text = (value, limit) => { if (value !== undefined && (typeof value !== 'string' || value.length > limit)) throw fail(422, '입력 길이와 형식을 확인해주세요.'); return value || '' }
   app.get('/unified/posts', route(async (req, res) => {
     const { brandId, status = 'open' } = req.query
     if (!['open', 'pending', 'failed', 'done', 'all'].includes(status)) throw fail(422, '조회 조건을 확인해주세요.')

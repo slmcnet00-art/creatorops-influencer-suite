@@ -62,3 +62,35 @@ test('예약 콘텐츠: 조회는 열람 권한, 변경은 작성 권한이 필�
     assert.match((await (await post('/unified/posts/update', change)).json()).message, /이미 발행된/)
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('자동 응답 규칙: 저장·켜기는 작성 권한 팀원만, 입력을 검증해 제작 서버로 전달한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 10).toString('base64') }, code = 'cfu_' + 'g'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { flow: { id: 5 } } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = (path, body) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  const rule = { flowId: 5, name: '링크 안내', keyword: '링크', replyText: 'DM 확인해주세요', dmText: '링크입니다' }
+  try {
+    assert.equal((await post('/unified/flows/save', rule)).status, 403)
+    assert.equal((await post('/unified/flows/toggle', { flowId: 5, active: true })).status, 403)
+    role = 'Manager'
+    assert.equal((await post('/unified/flows/save', { ...rule, name: ' ' })).status, 422)
+    assert.equal((await post('/unified/flows/save', { ...rule, replyText: '', dmText: ' ' })).status, 422)
+    assert.equal((await post('/unified/flows/save', { ...rule, flowId: undefined })).status, 422)
+    assert.equal((await post('/unified/flows/toggle', { flowId: 5, active: 'yes' })).status, 422)
+    assert.equal(calls.length, 0)
+    assert.equal((await post('/unified/flows/save', rule)).status, 200)
+    assert.equal(calls[0].url, CONTENTFLOW_ORIGIN + '/unified/bridge/flows/save')
+    assert.deepEqual(JSON.parse(calls[0].options.body), { name: '링크 안내', keyword: '링크', replyText: 'DM 확인해주세요', dmText: '링크입니다', flowId: 5 })
+    assert.equal((await post('/unified/flows/save', { ...rule, flowId: undefined, accountId: 10 })).status, 200)
+    assert.equal(JSON.parse(calls[1].options.body).accountId, 10)
+    reply = { status: 409, body: { detail: '고객 자동응답이 서비스 설정에서 잠겨 있습니다. 별도 운영 승인이 필요합니다.' } }
+    const locked = await post('/unified/flows/toggle', { flowId: 5, active: true })
+    assert.equal(locked.status, 409); assert.match((await locked.json()).message, /잠겨 있습니다/)
+    assert.equal(calls.at(-1).url, CONTENTFLOW_ORIGIN + '/unified/bridge/flows/5/toggle')
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

@@ -78,23 +78,54 @@ export function OwnedInbox({ brandId, channel, canWrite, request }) {
 }
 
 const STEP = { comment_reply: '공개 답글', dm_text: 'DM 발송', follow_gate: '팔로우 확인 후 DM', delay: '대기', condition: '조건 분기' }
-export function OwnedAutomations({ brandId, request }) {
-  const [data, setData] = useState(null), [error, setError] = useState('')
+
+function RuleForm({ rule, accounts, brandId, request, onDone, onCancel }) {
+  const [form, setForm] = useState({ accountId: rule?.accountId ?? accounts[0]?.id ?? '', name: rule?.name || '', keyword: rule?.keyword || '', replyText: rule?.replyText || '', dmText: rule?.dmText || '' })
+  const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const set = key => event => setForm({ ...form, [key]: event.target.value })
+  const platform = rule?.platform || accounts.find(item => String(item.id) === String(form.accountId))?.platform
+  const save = async event => {
+    event.preventDefault(); if (busy) return; setBusy(true); setError('')
+    try { await request('flows/save', { brandId, ...(rule ? { flowId: rule.id } : { accountId: Number(form.accountId) }), name: form.name, keyword: form.keyword, replyText: form.replyText, dmText: platform === 'instagram' ? form.dmText : '' }); onDone(rule ? '규칙을 저장했습니다.' : '규칙을 만들었습니다. 꺼진 상태로 저장되며, 확인 후 켜세요.') }
+    catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
+  return <form className="op-editor" onSubmit={save}>
+    {!rule && <label>계정<select value={form.accountId} required onChange={set('accountId')}>{accounts.map(item => <option key={item.id} value={item.id}>{PLATFORM[item.platform] || item.platform} · {item.name}</option>)}</select></label>}
+    <label>규칙 이름<input value={form.name} maxLength={120} required onChange={set('name')}/></label>
+    <label>댓글에 이 단어가 있으면<input value={form.keyword} maxLength={120} placeholder="비워 두면 모든 댓글" onChange={set('keyword')}/></label>
+    <label>공개 답글 (댓글 아래에 누구나 보이게 달림)<textarea rows={3} value={form.replyText} maxLength={2000} onChange={set('replyText')}/></label>
+    {platform === 'instagram' ? <label>DM (댓글 단 사람에게만 전달됨)<textarea rows={4} value={form.dmText} maxLength={2000} onChange={set('dmText')}/></label> : <p className="iw-context">이 플랫폼은 DM 자동 발송을 지원하지 않아 공개 답글만 설정합니다.</p>}
+    {error && <p role="alert" className="iw-alert">{error}</p>}
+    <div className="iw-actions"><button type="button" className="iw-button" onClick={onCancel}>취소</button><button type="submit" className="iw-button iw-primary" disabled={busy || !(form.replyText.trim() || form.dmText.trim())}>{busy ? '저장 중…' : '저장'}</button></div>
+  </form>
+}
+
+export function OwnedAutomations({ brandId, canWrite, request }) {
+  const [data, setData] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [tick, setTick] = useState(0), [editing, setEditing] = useState(null), [busy, setBusy] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
     request(`flows?brandId=${encodeURIComponent(brandId)}`, undefined, controller.signal).then(result => { if (!controller.signal.aborted) setData(result) }).catch(e => { if (e.name !== 'AbortError') setError(e.message) })
     return () => controller.abort()
-  }, [brandId, request])
-  const create = contentflowLink('/flows/')
-  return <section aria-label="댓글·DM 자동 응답 규칙">
-    <div className="iw-section-heading"><div><h2>자동 응답 규칙</h2><p>댓글이 달렸을 때 공개 답글과 DM을 각각 어떻게 보낼지 정한 규칙입니다. 규칙 편집은 ContentFlow에서 합니다.</p></div>{create && <a className="iw-button" href={create} target="_blank" rel="noreferrer">규칙 만들기·편집<ExternalLink size={13}/></a>}</div>
-    {error && <p role="alert" className="iw-alert">{error}</p>}
-    {data && !data.liveEnabled && <p className="iw-alert" role="status">자동 발송이 서비스 설정에서 꺼져 있습니다. 규칙이 켜져 있어도 댓글 답글과 DM은 자동으로 나가지 않습니다.</p>}
-    <div className="iw-table-wrap"><table><thead><tr><th>규칙</th><th>계정</th><th>조건</th><th>공개 답글</th><th>DM</th><th>상태</th></tr></thead><tbody>
-      {(data?.flows || []).map(flow => { const text = type => flow.steps.filter(step => type.includes(step.type)).map(step => step.text || STEP[step.type]).join(' / '); const edit = contentflowLink(flow.editUrl); return <tr key={flow.id}>
-        <td><strong>{flow.name}</strong>{edit && <small><a href={edit} target="_blank" rel="noreferrer">편집</a></small>}</td><td>{PLATFORM[flow.platform] || flow.platform} · {flow.accountName}</td><td>{flow.keyword ? `"${flow.keyword}" 포함 댓글` : '모든 댓글'}</td>
-        <td>{flow.repliesToComment ? text(['comment_reply']) : '보내지 않음'}</td><td>{flow.sendsDm ? text(['dm_text', 'follow_gate']) : '보내지 않음'}</td>
-        <td><span className={`wc-chip wc-chip-${flow.active ? 'ok' : 'type'}`}>{flow.active ? '켜짐' : '꺼짐'}</span></td></tr> })}
+  }, [brandId, request, tick])
+  const canEdit = canWrite && data?.editEnabled
+  const done = message => { setEditing(null); setNotice(message); setError(''); setTick(value => value + 1) }
+  const toggle = async flow => { if (busy) return; setBusy(true); setError(''); setNotice(''); const turnOn = !flow.active; try { await request('flows/toggle', { brandId, flowId: flow.id, active: turnOn }); done(turnOn ? '규칙을 켰습니다. 조건에 맞는 댓글에 자동으로 발송됩니다.' : '규칙을 껐습니다.') } catch (e) { setError(e.message) } finally { setBusy(false) } }
+  const native = contentflowLink('/flows/')
+  return <section className="op" aria-label="댓글·DM 자동 응답 규칙">
+    <div className="iw-section-heading"><div><h2>자동 응답 규칙</h2><p>댓글이 달렸을 때 공개 답글과 DM을 각각 어떻게 보낼지 정합니다. 팔로우 확인·조건 분기·문구 여러 개가 들어간 규칙은 ContentFlow 편집기에서 다룹니다.</p></div>
+      <div className="iw-actions">{native && <a className="iw-button" href={native} target="_blank" rel="noreferrer">고급 편집기<ExternalLink size={13}/></a>}{canEdit && data.accounts.length > 0 && <button type="button" className="iw-button iw-primary" onClick={() => { setEditing('new'); setNotice('') }}>규칙 만들기</button>}</div></div>
+    {error && <p role="alert" className="iw-alert">{error}</p>}{notice && <p role="status" className="iw-notice">{notice}</p>}
+    {data && !data.liveEnabled && <p className="iw-alert" role="status">자동 발송이 서비스 설정에서 꺼져 있습니다. 규칙을 만들고 고칠 수는 있지만 켤 수 없고, 댓글 답글과 DM은 자동으로 나가지 않습니다.</p>}
+    {data && canWrite && !data.editEnabled && <p className="iw-context" role="status">이 제작 브랜드 연결은 조회 전용입니다. ContentFlow에서 "댓글 답글·DM 답장 보내기 허용"을 켠 연결 코드로 다시 연결하면 여기서 규칙을 만들고 켤 수 있습니다.</p>}
+    {editing === 'new' && <div className="wc-card op-check"><div className="wc-card-head"><h2>새 규칙</h2></div><div style={{ padding: '0 18px 12px' }}><RuleForm accounts={data.accounts} brandId={brandId} request={request} onDone={done} onCancel={() => setEditing(null)}/></div></div>}
+    <div className="iw-table-wrap"><table><thead><tr><th>규칙</th><th>계정</th><th>조건</th><th>공개 답글</th><th>DM</th><th>상태</th><th><span className="visually-hidden">작업</span></th></tr></thead><tbody>
+      {(data?.flows || []).map(flow => { const text = types => flow.steps.filter(step => types.includes(step.type)).map(step => step.text || STEP[step.type]).join(' / '); const edit = contentflowLink(flow.editUrl); const open = editing === flow.id; return [
+        <tr key={flow.id}><td><strong>{flow.name}</strong></td><td>{PLATFORM[flow.platform] || flow.platform} · {flow.accountName}</td><td>{flow.keyword ? `"${flow.keyword}" 포함 댓글` : '모든 댓글'}</td>
+          <td>{flow.repliesToComment ? text(['comment_reply']) : '보내지 않음'}</td><td>{flow.sendsDm ? text(['dm_text', 'follow_gate']) : '보내지 않음'}</td>
+          <td><span className={`wc-chip wc-chip-${flow.active ? 'ok' : 'type'}`}>{flow.active ? '켜짐' : '꺼짐'}</span></td>
+          <td><div className="iw-actions">{canEdit && <button type="button" className="iw-button" disabled={busy} onClick={() => toggle(flow)}>{flow.active ? '끄기' : '켜기'}</button>}{canEdit && flow.simple ? <button type="button" className="iw-button" aria-expanded={open} onClick={() => { setEditing(open ? null : flow.id); setNotice('') }}>{open ? '닫기' : '수정'}</button> : edit && <a className="iw-button" href={edit} target="_blank" rel="noreferrer">{flow.simple ? '열기' : '고급 편집'}<ExternalLink size={13}/></a>}</div></td></tr>,
+        open && <tr key={flow.id + ':edit'} className="op-editor-row"><td colSpan={7}><RuleForm key={flow.id} rule={flow} accounts={data.accounts} brandId={brandId} request={request} onDone={done} onCancel={() => setEditing(null)}/></td></tr>,
+      ] })}
     </tbody></table>{!data && !error && <div className="iw-empty"><p>불러오는 중…</p></div>}{data && !data.flows.length && <div className="iw-empty"><h3>자동 응답 규칙이 없습니다</h3><p>규칙이 없으면 댓글과 DM은 받은편지함에서 직접 답합니다.</p></div>}</div>
   </section>
 }
