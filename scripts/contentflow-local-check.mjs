@@ -18,7 +18,8 @@ const rows = []
 const table = () => { const q = { filters: [], select() { return q }, eq(k, v) { q.filters.push([k, v]); return q }, order() { return q }, async limit() { return { data: rows.filter(r => q.filters.every(([k, v]) => k === 'metadata->>brandId' ? r.metadata.brandId === v : r[k] === v)).slice(-1), error: null } }, async insert(row) { rows.push({ id: rows.length + 1, ...row }); return { error: null } } }; return q }
 const app = express(); app.use(express.json())
 let role = 'Manager'
-createUnifiedContent({ app, env: { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 5).toString('base64') }, workspaceId: 'ws', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member-1', role }; next() }, getClient: () => ({ from: table }),
+const provisionKey = process.env.CONTENTFLOW_PROVISION_KEY || ''
+createUnifiedContent({ app, env: { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 5).toString('base64'), CONTENTFLOW_PROVISION_KEY: provisionKey }, workspaceId: 'ws', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member-1', role }; next() }, getClient: () => ({ from: table }),
   authorizeBrand: async () => ({ brand: { id: 7, name: '점검 브랜드', brief: {} }, campaigns: [campaign] }),
   fetchImpl: (url, options) => fetch(String(url).replace(CONTENTFLOW_ORIGIN, LOCAL), options) })
 app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
@@ -124,9 +125,31 @@ try {
     const again = await fetch(ticket.replace(CONTENTFLOW_ORIGIN, LOCAL), { redirect: 'manual' }); step('티켓 재사용 거절', again.status >= 400 || !(again.headers.get('set-cookie') || '').includes('contentflow_user_session'), again.status) }
   for (const [kind, body] of [['shortform', { platform: 'instagram', package: true }], ['image', { platform: 'instagram' }], ['article', {}]]) { [s, b] = await call('drafts/' + kind, { brandId: 7, planItemId: plan.itemId, ...body }); step(`${kind} 초안: AI 키 없는 서버에서 이유를 알려줌`, s === 502 && /AI API 키/.test(b.message), s + ' ' + b.message) }
   ;[s, b] = await call('workspace?brandId=7&campaignId=camp1'); step('실패한 생성은 제작물로 남지 않음', b.data?.derivatives?.length === 0, 'derivatives ' + b.data?.derivatives?.length)
+  ;[s, b] = await call('metricool?brandId=7'); step('Metricool 자동 업로드: 설정 목록과 선택지', s === 200 && Array.isArray(b.data.configs) && b.data.options.networks.length === 6 && b.data.editEnabled === true, s + ' ' + JSON.stringify(b).slice(0, 200))
+  ;[s, b] = await call('metricool/save', { brandId: 7, name: '점검 설정', token: 'local-check-token-0', metricoolBrandId: '123', folderId: 'folder_check-1', subfolderKeyword: '', networks: ['instagram'], tone: '친근한', language: '한국어', mediaType: 'reel', keywords: '', customPrompt: '', delayHours: 2 })
+  const metricoolId = b.data?.config?.id; step('Metricool 자동 업로드: 꺼진 상태로 저장되고 토큰은 돌아오지 않음', s === 200 && b.data.config.active === false && !JSON.stringify(b).includes('local-check-token-0'), s + ' ' + JSON.stringify(b).slice(0, 200))
+  ;[s, b] = await call('metricool/delete', { brandId: 7, configId: metricoolId || 999999 }); step('Metricool 자동 업로드: 삭제', s === 200, s + ' ' + JSON.stringify(b))
+  ;[s, b] = await call('metricool/run', { brandId: 7, configId: 999999 }); step('Metricool 자동 업로드: 없는 설정은 404', s === 404, s + ' ' + JSON.stringify(b))
+  ;[s, b] = await call('accounts/connect?brandId=7'); const instagram = b.data?.accounts?.find(item => item.platform === 'instagram')
+  if (instagram) { const steps = [{ type: 'comment_reply', variants: ['감사합니다'] }, { type: 'condition', branches: [{ keyword: '가격', action: 'dm_text', variants: ['가격표입니다'] }, { keyword: '', action: 'comment_reply', variants: ['DM으로 문의주세요'] }] }]
+    ;[s, b] = await call('flows/steps', { brandId: 7, accountId: instagram.id, name: '점검 단어별 분기', steps }); const flowId = b.data?.flow?.id
+    step('자동 응답: 단어별 분기 저장', s === 200 && b.data.editable === true && JSON.stringify(b.data.steps) === JSON.stringify(steps), s + ' ' + JSON.stringify(b).slice(0, 220))
+    ;[s, b] = await call(`flows/steps?brandId=7&flowId=${flowId}`); step('자동 응답: 저장한 분기를 그대로 다시 읽음', s === 200 && JSON.stringify(b.data.steps) === JSON.stringify(steps), s + ' ' + JSON.stringify(b).slice(0, 220))
+    ;[s, b] = await call('flows/steps', { brandId: 7, flowId, name: '점검 단어별 분기', steps: [steps[1], steps[0]] }); step('자동 응답: 분기 뒤에 다른 단계를 두면 거절', s === 422, s + ' ' + JSON.stringify(b)) }
+  else step('자동 응답: 단어별 분기 저장 (Instagram 계정 필요)', false, '점검용 Instagram 계정이 없습니다')
   role = 'Analyst'
   ;[s, b] = await call('inbox?brandId=7&channel=dm'); step('Analyst 읽기 가능', s === 200)
   ;[s, b] = await call('drafts/article', { brandId: 7, planItemId: plan.itemId }); step('Analyst 생성 거절', s === 403, s)
+  // Last, because issuing a new connection replaces the one the steps above used.
+  role = 'Manager'; [s, b] = await call('provision?brandId=7'); step('연결 자동 발급: Manager에게는 목록을 주지 않음', s === 200 && b.data.available === false && !b.data.brands, s + ' ' + JSON.stringify(b))
+  role = 'Owner'
+  if (!provisionKey) { [s, b] = await call('provision', { brandId: 7, createBrand: true }); step('연결 자동 발급: 키가 없으면 꺼져 있음', s === 409, s + ' ' + JSON.stringify(b)) }
+  else { [s, b] = await call('provision?brandId=7'); step('연결 자동 발급: Owner는 제작 브랜드 목록을 봄', s === 200 && b.data.available === true && b.data.brands.length > 0, s + ' ' + JSON.stringify(b).slice(0, 200))
+    const existing = b.data?.brands?.[0]
+    ;[s, b] = await call('provision', { brandId: 7, createBrand: true, permissions: { allowGenerate: true } }); step('연결 자동 발급: 새 제작 브랜드를 만들어 연결', s === 200 && b.data.brandName === '점검 브랜드', s + ' ' + JSON.stringify(b))
+    ;[s, b] = await call('workspace?brandId=7'); step('연결 자동 발급: 새 연결로 바뀌고 허용한 기능만 켜짐', s === 200 && b.data.brandName === '점검 브랜드' && b.data.generateEnabled === true && b.data.messagesEnabled === false, s + ' ' + JSON.stringify(b).slice(0, 260))
+    ;[s, b] = await call('provision', { brandId: 7, createBrand: true }); step('연결 자동 발급: 같은 이름의 브랜드는 다시 만들지 않음', s === 409, s + ' ' + JSON.stringify(b))
+    ;[s, b] = await call('provision', { brandId: 7, targetBrandId: existing?.id, permissions: { allowMessages: true } }); step('연결 자동 발급: 기존 제작 브랜드 선택', s === 200 && b.data.brandName === existing?.name, s + ' ' + JSON.stringify(b)) }
 } catch (e) { step('스크립트 오류', false, e.stack) } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 console.log(out.filter(Boolean).length + '/' + out.length + ' passed')
 process.exit(out.every(Boolean) ? 0 : 1)

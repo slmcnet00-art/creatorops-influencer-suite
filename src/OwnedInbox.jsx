@@ -26,7 +26,7 @@ export function OwnedInbox({ brandId, channel, canWrite, request }) {
   const act = async (label, operation) => { if (busy) return; setBusy(label); setError(''); setNotice(''); try { await operation() } catch (e) { setError(e.message) } finally { setBusy('') } }
   const selected = data?.selected, thread = selected?.thread
   const canSend = canWrite && data?.replyEnabled && thread?.canReply
-  const blockedReason = !thread ? '' : !canWrite ? '답장 권한이 없는 계정입니다.' : !data?.replyEnabled ? '이 제작 브랜드 연결은 조회 전용입니다. ContentFlow에서 "댓글 답글·DM 답장 보내기 허용"을 켠 연결 코드로 다시 연결하면 여기서 보낼 수 있습니다.' : !thread.canReply ? '이 채널은 플랫폼 공식 API로 답장할 수 없습니다.' : ''
+  const blockedReason = !thread ? '' : !canWrite ? '답장 권한이 없는 계정입니다.' : !data?.replyEnabled ? '이 제작 브랜드 연결은 조회 전용입니다. 「제작 브랜드 연결」에서 "댓글 답글·DM 보내기"를 허용해 다시 연결하면 여기서 보낼 수 있습니다.' : !thread.canReply ? '이 채널은 플랫폼 공식 API로 답장할 수 없습니다.' : ''
   const send = () => act('send', async () => {
     const result = await request('inbox/reply', { brandId, threadId: thread.id, message: draft })
     if (!result.sent) throw Error(result.detail || '플랫폼에서 발송을 거절했습니다.')

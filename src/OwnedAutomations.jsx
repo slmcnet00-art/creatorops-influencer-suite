@@ -102,7 +102,7 @@ export default function OwnedAutomations({ brandId, canWrite, request }) {
       <div className="iw-actions">{canEdit && data.accounts.length > 0 && <button type="button" className="iw-button iw-primary" onClick={() => { setEditing('new'); setNotice('') }}>규칙 만들기</button>}</div></div>
     {error && <p role="alert" className="iw-alert">{error}</p>}{notice && <p role="status" className="iw-notice">{notice}</p>}
     {data && !data.liveEnabled && <p className="iw-alert" role="status">자동 발송이 서비스 설정에서 꺼져 있습니다. 규칙을 만들고 고칠 수는 있지만 켤 수 없고, 댓글 답글과 DM은 자동으로 나가지 않습니다.</p>}
-    {data && canWrite && !data.editEnabled && <p className="iw-context" role="status">이 제작 브랜드 연결은 조회 전용입니다. ContentFlow에서 "댓글 답글·DM 답장 보내기 허용"을 켠 연결 코드로 다시 연결하면 여기서 규칙을 만들고 켤 수 있습니다.</p>}
+    {data && canWrite && !data.editEnabled && <p className="iw-context" role="status">이 제작 브랜드 연결은 조회 전용입니다. 「제작 브랜드 연결」에서 "댓글 답글·DM 보내기"를 허용해 다시 연결하면 여기서 규칙을 만들고 켤 수 있습니다.</p>}
     {report && <section className="wc-card oa-rule-report" aria-label="연결 테스트 결과"><div className="wc-card-head"><h2>연결 테스트 · {report.name}</h2><span className={`wc-chip wc-chip-${report.passed ? 'ok' : 'danger'}`}>{report.passed ? '모두 통과' : '확인 필요'}</span><span className="oi-spacer"/><button type="button" className="iw-button" onClick={() => setReport(null)}>닫기</button></div>
       <div className="oc-body"><p className="iw-context">저장된 규칙을 가상의 상황에 돌려 본 결과입니다. 실제 고객에게는 아무것도 보내지 않았고, 플랫폼과의 실제 연결을 확인한 것은 아닙니다. 공개 답글·팔로우 확인·DM이 모두 들어간 구성을 기준으로 판정합니다.</p>
         <ul className="oa-rule-results">{report.results.map(row => <li key={row.label}><span className={`wc-chip wc-chip-${row.passed ? 'ok' : 'danger'}`}>{row.passed ? '통과' : '실패'}</span>{row.label}</li>)}</ul></div></section>}

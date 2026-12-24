@@ -50,7 +50,7 @@ export default function OwnedAccounts({ brandId, canWrite, request }) {
     {canWrite && connect && <section className="wc-card oc-new" aria-label="새 계정 연결">
       <div className="wc-card-head"><h2>새 계정 연결</h2></div>
       <div className="oc-body">
-        {!connect.loginAllowed ? <p className="iw-alert" role="status">지금 연결 코드는 통합 화면 로그인을 허용하지 않아 여기서 계정을 연결할 수 없습니다. ContentFlow에서 「로그인 없이 열기 허용」을 켠 연결 코드를 다시 발급해 연결 설정에 입력해주세요.</p> : <>
+        {!connect.loginAllowed ? <p className="iw-alert" role="status">지금 연결 코드는 통합 화면 로그인을 허용하지 않아 여기서 계정을 연결할 수 없습니다. 「제작 브랜드 연결」에서 "채널 계정 연결·재동의"를 허용해 다시 연결해주세요.</p> : <>
           <div className="oc-platforms">{connect.platforms.map(item => <button key={item.key} type="button" className="iw-button" disabled={!item.configured || Boolean(starting)} title={item.configured ? undefined : '이 플랫폼의 로그인 설정이 서비스에 아직 없습니다'} onClick={() => start(item.key, { platform: item.key })}>{starting === item.key ? '여는 중…' : item.label}{item.configured ? <ExternalLink size={13}/> : <small>설정 필요</small>}</button>)}</div>
           <p className="iw-context">플랫폼을 누르면 새 탭에서 그 플랫폼의 로그인·동의 화면이 열립니다. 비밀번호는 플랫폼에만 입력하며 이 화면에는 저장되지 않습니다.{connect.platforms.some(item => !item.configured) && ' 「설정 필요」로 표시된 플랫폼은 관리자가 서비스에 앱 키를 등록해야 쓸 수 있습니다.'}</p>
           <div className="oc-drive"><div><strong>Google Drive</strong><small>{connect.drive.connected ? `연결됨${connect.drive.email ? ' · ' + connect.drive.email : ''}` : '연결 안 됨'} · 예약 발행과 폴더 자동 스캔이 올릴 파일을 여기서 읽습니다.</small></div>

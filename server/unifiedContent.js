@@ -71,19 +71,56 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const [status, data] = await Promise.all([remote(req, brandId, connection, 'status'), remote(req, brandId, connection, 'workspace?'+query)])
     res.json({ data: { connected: true, ...status, ...data, connectionUrl: CONTENTFLOW_ORIGIN + '/unified/' } })
   }))
+  const pair = async (req, brandId, code, detail) => {
+    // Confirm vault configuration before consuming a one-time scope claim.
+    seal({}, env)
+    const status = await remote(req, brandId, { code }, 'status')
+    const metadata = { actorId: req.workspaceUser.id, brandId: String(brandId), encryptedConnection: seal({ code, targetBrandId: status.brandId, targetBrandName: status.brandName }, env) }
+    const { error } = await store().from('job_runs').insert({ workspace_id: workspaceId, job_name: JOB, status: 'success', detail, finished_at: new Date().toISOString(), metadata })
+    if (error) throw error
+    return { connected: true, brandName: status.brandName, expiresAt: status.expiresAt }
+  }
   app.post('/unified/connections', route(async (req, res) => {
     const { brandId, code } = req.body || {}
     userScope(req, brandId, true); await authorizeBrand(req, brandId, true)
     // The connection is shared by the brand's whole team, so only those who manage the brand set it.
     if (!['Owner', 'Admin', 'Manager'].includes(req.workspaceUser.role)) throw fail(403, '제작 브랜드 연결은 Owner·Admin·Manager만 할 수 있습니다.')
     if (typeof code !== 'string' || !/^cfu_[A-Za-z0-9_-]{40,100}$/.test(code)) throw fail(422, 'ContentFlow에서 발급한 브랜드 연결 코드를 입력해주세요.')
-    // Confirm vault configuration before consuming a one-time scope claim.
+    res.json({ data: await pair(req, brandId, code, '브랜드 단위 연결 (연결한 팀원이 직접 확인)') })
+  }))
+  // Issuing the connection from this server, so nobody has to sign in to ContentFlow for a code.
+  // Works only when both servers share CONTENTFLOW_PROVISION_KEY; limited to Owner·Admin because it can pick any brand the ContentFlow operator sees.
+  const provisionKey = () => typeof env.CONTENTFLOW_PROVISION_KEY === 'string' && env.CONTENTFLOW_PROVISION_KEY.length >= 32 ? env.CONTENTFLOW_PROVISION_KEY : ''
+  const provision = async (path, body) => {
+    let response
+    try { response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/provision/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(10_000), redirect: 'error', headers: { 'X-Provision-Key': provisionKey(), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }) }
+    catch { throw fail(502, '제작 서버에 연결하지 못했습니다. 잠시 후 다시 시도해주세요.') }
+    const data = await response.json().catch(() => ({}))
+    if (response.ok) return data
+    if ([409, 422].includes(response.status) && typeof data?.detail === 'string') throw fail(response.status, data.detail.slice(0, 300))
+    throw fail(502, response.status === 404 ? '제작 서버에서 연결 자동 발급이 꺼져 있습니다. 관리자에게 서버 설정을 확인해달라고 요청해주세요.' : response.status === 401 ? '제작 서버와 이 서버의 연결 발급 키가 서로 다릅니다. 관리자에게 서버 설정을 확인해달라고 요청해주세요.' : '제작 서버가 연결을 발급하지 못했습니다.')
+  }
+  app.get('/unified/provision', route(async (req, res) => {
+    userScope(req, req.query.brandId, false); await authorizeBrand(req, req.query.brandId, false)
+    if (!provisionKey() || !['Owner', 'Admin'].includes(req.workspaceUser.role)) return res.json({ data: { available: false, configured: Boolean(provisionKey()) } })
+    const data = await provision('brands')
+    res.json({ data: { available: true, configured: true, brands: (Array.isArray(data?.brands) ? data.brands : []).slice(0, 500).map(row => ({ id: Number(row.id), name: String(row.name).slice(0, 100) })) } })
+  }))
+  app.post('/unified/provision', route(async (req, res) => {
+    const { brandId, targetBrandId, createBrand, permissions } = req.body || {}
+    userScope(req, brandId, true)
+    const { brand } = await authorizeBrand(req, brandId, true)
+    if (!['Owner', 'Admin'].includes(req.workspaceUser.role)) throw fail(403, '제작 브랜드를 직접 고르거나 만드는 것은 Owner·Admin만 할 수 있습니다.')
+    if (!provisionKey()) throw fail(409, '이 서버에 연결 자동 발급이 설정돼 있지 않습니다.')
+    if (createBrand !== true && (!Number.isSafeInteger(targetBrandId) || targetBrandId < 1)) throw fail(422, '제작 브랜드를 선택해주세요.')
+    if (permissions !== undefined && (!permissions || typeof permissions !== 'object' || Array.isArray(permissions))) throw fail(422, '허용할 기능을 확인해주세요.')
+    const name = typeof brand?.name === 'string' ? brand.name.trim().slice(0, 100) : ''
+    if (createBrand === true && !name) throw fail(422, '브랜드 이름이 없어 제작 브랜드를 만들 수 없습니다.')
     seal({}, env)
-    const status = await remote(req, brandId, { code }, 'status')
-    const metadata = { actorId: req.workspaceUser.id, brandId: String(brandId), encryptedConnection: seal({ code, targetBrandId: status.brandId, targetBrandName: status.brandName }, env) }
-    const { error } = await store().from('job_runs').insert({ workspace_id: workspaceId, job_name: JOB, status: 'success', detail: '브랜드 단위 연결 (연결한 팀원이 직접 확인)', finished_at: new Date().toISOString(), metadata })
-    if (error) throw error
-    res.json({ data: { connected: true, brandName: status.brandName, expiresAt: status.expiresAt } })
+    const allow = Object.fromEntries(['allowGenerate', 'allowPublish', 'allowPublishNow', 'allowMessages', 'allowLogin'].map(key => [key, permissions?.[key] === true]))
+    const issued = await provision('connections', { ...(createBrand === true ? { newBrandName: name } : { brandId: targetBrandId }), ...allow })
+    if (typeof issued?.code !== 'string' || !/^cfu_[A-Za-z0-9_-]{40,100}$/.test(issued.code)) throw fail(502, '제작 서버가 연결을 발급하지 못했습니다.')
+    res.json({ data: await pair(req, brandId, issued.code, '브랜드 단위 연결 (통합 화면에서 발급)') })
   }))
   app.post('/unified/plans/dispatch', route(async (req, res) => {
     const { brandId, campaignId, planId } = req.body || {}

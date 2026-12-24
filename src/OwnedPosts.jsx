@@ -108,7 +108,7 @@ export function OwnedPosts({ brandId, canWrite, request, attentionOnly = false }
   const [status, setStatus] = useState('open'), [tick, setTick] = useState(0), [openId, setOpenId] = useState(null), [notice, setNotice] = useState(''), [creating, setCreating] = useState(false)
   const { data, error } = usePosts(brandId, attentionOnly ? 'open' : status, request, tick)
   const rows = (data?.posts || []).filter(post => !attentionOnly || post.status === 'failed' || ['yellow', 'red'].includes(post.guardian?.level))
-  const reason = post => !canWrite ? '수정 권한이 없는 계정입니다.' : !data.editEnabled ? '이 제작 브랜드 연결은 조회 전용입니다. ContentFlow에서 "예약 만들기·변경·취소 허용"을 켠 연결 코드로 다시 연결하면 여기서 만들고 고칠 수 있습니다.' : !post.editable ? '발행 중이거나 이미 발행된 콘텐츠는 바꿀 수 없습니다.' : ''
+  const reason = post => !canWrite ? '수정 권한이 없는 계정입니다.' : !data.editEnabled ? '이 제작 브랜드 연결은 조회 전용입니다. 「제작 브랜드 연결」에서 "예약 만들기·수정"을 허용해 다시 연결하면 여기서 만들고 고칠 수 있습니다.' : !post.editable ? '발행 중이거나 이미 발행된 콘텐츠는 바꿀 수 없습니다.' : ''
   return <section className="op" aria-label={attentionOnly ? '검수 확인이 필요한 예약 콘텐츠' : '예약·발행 콘텐츠'}>
     <div className="oi-toolbar">
       {!attentionOnly && <div role="group" aria-label="발행 상태" className="oi-filter">{[['open', '예약·보류'], ['done', '발행 완료']].map(([id, label]) => <button type="button" key={id} aria-pressed={status === id} onClick={() => { setStatus(id); setOpenId(null) }}>{label}</button>)}</div>}

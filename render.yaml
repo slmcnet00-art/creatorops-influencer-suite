@@ -109,5 +109,7 @@ services:
       # backup: stored AI records cannot be read without it.
       - key: LLM_OPS_ENCRYPTION_KEY
         sync: false
+      - key: CONTENTFLOW_PROVISION_KEY
+        sync: false
       - key: AUTOMATION_TRACKING_LIMIT
         value: 100

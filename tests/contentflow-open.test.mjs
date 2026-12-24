@@ -800,3 +800,41 @@ test('Metricool 자동 업로드: 조회는 보기 권한, 설정·실행은 작
     assert.equal((await (await post('toggle', { configId: 3, active: true })).json()).message, '이 브랜드에 Google Drive가 연결돼 있지 않습니다.')
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('연결 자동 발급: 서버 키가 있고 Owner·Admin일 때만 제작 브랜드를 고르거나 만들어 연결을 저장한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 103).toString('base64') }, code = 'cfu_' + 'g'.repeat(43), calls = [], rows = []
+  let role = 'Manager', issue = { status: 200, body: { code, brandId: 4, brand: '우리 브랜드' } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [], error: null } }, async insert(row) { rows.push(row); return { error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: { name: ' 우리 브랜드 ' }, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); const reply = url.endsWith('/provision/brands') ? { status: 200, body: { brands: [{ id: 4, name: '우리 브랜드', extra: 1 }] } } : url.endsWith('/provision/connections') ? issue : { status: 200, body: { brandId: 4, brandName: '우리 브랜드', expiresAt: '2027-03-01' } }
+      return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const list = async () => (await (await fetch(base + '/unified/provision?brandId=7')).json()).data
+  const post = body => fetch(base + '/unified/provision', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  try {
+    role = 'Owner'
+    assert.deepEqual(await list(), { available: false, configured: false }); assert.equal((await post({ targetBrandId: 4 })).status, 409)
+    env.CONTENTFLOW_PROVISION_KEY = 'short'; assert.equal((await list()).available, false)
+    env.CONTENTFLOW_PROVISION_KEY = 'p'.repeat(40); role = 'Manager'
+    assert.deepEqual(await list(), { available: false, configured: true }); assert.equal((await post({ targetBrandId: 4 })).status, 403)
+    assert.equal(calls.length, 0)
+    role = 'Admin'
+    assert.deepEqual(await list(), { available: true, configured: true, brands: [{ id: 4, name: '우리 브랜드' }] })
+    assert.deepEqual([calls[0].url, calls[0].options.headers['X-Provision-Key']], [CONTENTFLOW_ORIGIN + '/unified/provision/brands', 'p'.repeat(40)])
+    for (const bad of [{}, { targetBrandId: '4' }, { targetBrandId: 0 }, { targetBrandId: 4, permissions: [] }, { createBrand: 'yes' }]) assert.equal((await post(bad)).status, 422, JSON.stringify(bad))
+    assert.equal(calls.length, 1)
+    const done = await post({ targetBrandId: 4, permissions: { allowGenerate: true, allowPublish: 'yes', other: true } })
+    assert.deepEqual([done.status, (await done.json()).data], [200, { connected: true, brandName: '우리 브랜드', expiresAt: '2027-03-01' }])
+    assert.deepEqual(JSON.parse(calls[1].options.body), { brandId: 4, allowGenerate: true, allowPublish: false, allowPublishNow: false, allowMessages: false, allowLogin: false })
+    assert.deepEqual([calls[2].url, calls[2].options.headers.Authorization, calls[2].options.headers['X-Provision-Key']], [CONTENTFLOW_ORIGIN + '/unified/bridge/status', 'Bearer ' + code, undefined])
+    assert.equal(rows.length, 1); assert.equal(rows[0].metadata.brandId, '7'); assert.ok(!JSON.stringify(rows[0]).includes(code))
+    await post({ createBrand: true }); assert.equal(JSON.parse(calls[3].options.body).newBrandName, '우리 브랜드')
+    issue = { status: 409, body: { detail: '같은 이름의 제작 브랜드가 이미 있습니다.' } }
+    const taken = await post({ createBrand: true }); assert.deepEqual([taken.status, (await taken.json()).message], [409, '같은 이름의 제작 브랜드가 이미 있습니다.'])
+    for (const [status, word] of [[404, '꺼져'], [401, '서로 다릅니다'], [500, '발급하지 못했습니다']]) { issue = { status, body: { detail: 'secret detail' } }; const failed = await post({ targetBrandId: 4 }); const message = (await failed.json()).message; assert.equal(failed.status, 502); assert.ok(message.includes(word) && !message.includes('secret'), message) }
+    issue = { status: 200, body: { code: 'not-a-code' } }; assert.equal((await post({ targetBrandId: 4 })).status, 502)
+    assert.equal(rows.length, 2)
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})
