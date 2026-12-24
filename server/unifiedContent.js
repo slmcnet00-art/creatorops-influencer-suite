@@ -167,6 +167,12 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const connection = await connected(req, req.query.brandId, false)
     res.json({ data: await remote(req, req.query.brandId, connection, 'drafts/' + threadId(req.query.itemId), undefined, '제작 결과를 찾을 수 없습니다.') })
   }))
+  // Keeps a published post and its measured results as a reference for later drafts.
+  app.post('/unified/posts/winner', route(async (req, res) => {
+    const { brandId, postId } = req.body || {}
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `posts/${threadId(postId)}/winner`, {}, '발행 완료 콘텐츠를 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+  }))
   // Reads current counts of the brand's recent published posts from each platform. Nothing is posted.
   app.post('/unified/metrics/refresh', route(async (req, res) => {
     const connection = await connected(req, req.body?.brandId, true)

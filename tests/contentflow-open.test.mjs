@@ -433,3 +433,25 @@ test('아바타 제작: 읽기는 모두, 저장·음성·영상·검수는 작�
     assert.match((await (await post('avatars/voice', { planId: 5 })).json()).message, /초안 생성을 허용하지/)
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('우수 소재 저장: 작성 권한 팀원만, 지표가 없다는 사유는 그대로 전한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 59).toString('base64') }, code = 'cfu_' + 'w'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { referenceId: 4, existing: false } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = postId => fetch(base + '/unified/posts/winner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, postId }) })
+  try {
+    assert.equal((await post(2)).status, 403)
+    role = 'Marketer'
+    assert.equal((await post('2:instagram')).status, 422)
+    assert.equal(calls.length, 0)
+    const done = await post(2)
+    assert.deepEqual([done.status, (await done.json()).data, calls[0].url], [200, { referenceId: 4, existing: false }, CONTENTFLOW_ORIGIN + '/unified/bridge/posts/2/winner'])
+    reply = { status: 409, body: { detail: '보고서 원천 데이터가 없습니다. 먼저 지표를 갱신해주세요.' } }
+    assert.match((await (await post(2)).json()).message, /먼저 지표를 갱신/)
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

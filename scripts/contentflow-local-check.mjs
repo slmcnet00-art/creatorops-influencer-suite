@@ -87,6 +87,7 @@ try {
   ;[s, b] = await call('avatars?brandId=7'); step('아바타: 목록과 검수 항목 6개', s === 200 && b.data.plans.length === 1 && b.data.reviewChecks.length === 6, JSON.stringify(b).slice(0, 200))
   ;[s, b] = await call('avatars/voice', { brandId: 7, planId: avatarPlan }); step('아바타: 음성 엔진 미설정이면 사유와 함께 거절', s === 409 && /Typecast/.test(b.message), JSON.stringify(b))
   ;[s, b] = await call('avatars/video', { brandId: 7, planId: avatarPlan, voiceApproved: true }); step('아바타: 음성 확인 전에는 영상 거절', s === 409, JSON.stringify(b))
+  ;[s, b] = await call('posts/winner', { brandId: 7, postId: 999999 }); step('우수 소재: 없는 발행물은 거절', s === 404, JSON.stringify(b))
   ;[s, b] = await call('metrics/refresh', { brandId: 7 }); step('지표 새로고침: 발행 콘텐츠가 없으면 0건', s === 200 && b.data.checked === 0 && b.data.updated === 0, JSON.stringify(b))
   ;[s, b] = await call('seo/sites?brandId=7'); step('검색 순위: Google 미연결 브랜드는 안내만', s === 200 && b.data.googleConnected === false && b.data.sites.length === 0, JSON.stringify(b.data || b))
   ;[s, b] = await call('seo/rank', { brandId: 7, siteUrl: 'https://example.invalid/', days: 28, keywords: [] }); step('검색 순위: Google 미연결이면 조회 거절', s === 409 && /Google/.test(b.message), s + ' ' + b.message)

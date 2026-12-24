@@ -148,7 +148,8 @@ export function productionVersionLabel(row, campaign, selectedId) {
 export function ownedReportRows(remote = {}, campaignId) {
   const groups = productionBoard(remote, campaignId)
   const published = groups.flatMap(group => group.rows).filter(row => row.recordKind === 'post' && row.status === 'done')
-  const rows = published.map(row => ({ key:row.key, title:row.title || String(row.id), format:row.format, link:publicContentLink(row.url), metrics:productionPostMetrics(row), observedAt:performanceObservedAt(row) }))
+  const postId = row => { const id = Number(String(row.id ?? '').split(':')[0]); return Number.isInteger(id) && id > 0 ? id : null }
+  const rows = published.map(row => ({ key:row.key, postId:postId(row), title:row.title || String(row.id), format:row.format, link:publicContentLink(row.url), metrics:productionPostMetrics(row), observedAt:performanceObservedAt(row) }))
   const totals = (rows[0]?.metrics || productionPostMetrics({})).map((metric,index) => {
     const values = rows.map(row => row.metrics[index].value).filter(value => value !== null)
     return { label:metric.label, value:values.length ? values.reduce((sum,value) => sum + value,0) : null, known:values.length }
