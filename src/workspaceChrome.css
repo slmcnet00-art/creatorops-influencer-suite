@@ -230,3 +230,4 @@
 .om{margin-top:22px}.om td small{display:block;color:var(--wc-ink-3);font-weight:500}.om fieldset.op-check{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px 14px}.om fieldset legend{font-size:12px;font-weight:600;color:var(--wc-ink-2);padding:0;margin-bottom:4px}
 .om fieldset label.op-check{display:inline-flex;flex-direction:row;align-items:center;gap:6px;font-weight:500}
 .oa-rule-branches{list-style:none;margin:0;padding:0;display:grid;gap:8px}.oa-rule-branches>li{display:grid;gap:8px;padding:10px 12px;border:1px dashed var(--wc-line-2);border-radius:8px}.oa-rule-branch-head{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}.oa-rule-branch-head label:first-child{flex:1 1 220px}.oa-rule-branch-head .iw-button{padding:0 8px;min-width:0}
+.or-plan{display:grid;gap:8px;padding-top:12px;border-top:1px solid var(--wc-line)}.or-plan h4{margin:0;font-size:13px}.or-plan p{margin:0}

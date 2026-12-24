@@ -163,7 +163,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
       {remote?.connected && boardView === 'flows' && <OwnedAutomations brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'batch' && <OwnedBatches brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'avatar' && <OwnedAvatars brandId={brand.id} canWrite={canWrite} request={request}/>}
-      {remote?.connected && boardView === 'lab' && <OwnedReferences brandId={brand.id} canWrite={canWrite} request={request}/>}
+      {remote?.connected && boardView === 'lab' && <OwnedReferences brandId={brand.id} canWrite={canWrite} request={request} onPlanPick={campaign ? (ref, role) => onReference({ id: 'lab-' + ref.id, title: ref.title, url: ref.url, platform: ref.platform, creator: ref.creator, views: ref.viewCount ?? null, contentType: 'shortform', source: '레퍼런스 랩 · 내 레퍼런스' }, role) : null}/>}
       {remote?.connected && boardView === 'strategy' && <OwnedStrategy brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'autoscan' && <><OwnedAutoScan brandId={brand.id} canWrite={canWrite} request={request}/><OwnedMetricool brandId={brand.id} canWrite={canWrite} request={request}/></>}
       {remote?.connected && boardView === 'seo' && <OwnedSeo brandId={brand.id} request={request}/>}

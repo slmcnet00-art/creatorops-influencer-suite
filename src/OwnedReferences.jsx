@@ -13,7 +13,7 @@ const GUIDE = { hook_pattern: '후킹 구조', structure: '구성', 'viral_dna.e
   script_template: '스크립트 틀', visual_guide: '촬영·편집 가이드', caption_guide: '캡션 규칙', cta_guide: '행동 유도', comment_intent_map: '예상 댓글과 대응', variant_factory: '변형안', adaptation_rules: '우리 브랜드에 적용할 때 규칙', risk_notes: '주의점' }
 const count = value => value == null ? '미확인' : Number(value).toLocaleString('ko-KR')
 
-function Detail({ id, brandId, canWrite, request, onChanged }) {
+function Detail({ id, brandId, canWrite, request, onChanged, onPlanPick }) {
   const [data, setData] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(''), [confirming, setConfirming] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
@@ -39,6 +39,10 @@ function Detail({ id, brandId, canWrite, request, onChanged }) {
       <dl className="os-detail">{Object.entries(ref.guide.points).filter(([key]) => key !== 'production_prompt').map(([key, value]) => [<dt key={key}>{GUIDE[key] || key}</dt>, <dd key={key + ':v'}>{Array.isArray(value) ? value.join('\n') : value}</dd>])}</dl></section>
       : <p className="iw-context" role="status">아직 제작 가이드가 없습니다.{!hasSource ? ' 캡션·대본·메모 중 하나가 있어야 만들 수 있습니다.' : !data.analyzeEnabled ? ' 이 연결은 초안 생성을 허용하지 않아 여기서 만들 수 없습니다.' : ''}</p>}
     {error && <p role="alert" className="iw-alert">{error}</p>}
+    {ref.contentType === 'shortform' && ref.url && canWrite && onPlanPick !== undefined && <section className="or-plan" aria-label="캠페인 기획에 쓰기"><h4>캠페인 기획에 쓰기</h4>
+      {onPlanPick ? <><p className="iw-context">지금 선택한 캠페인의 숏폼 기획에서 이 영상을 형식(A) 또는 내용(B)의 기준으로 씁니다. 고르면 기획 화면으로 이동합니다.</p>
+        <div className="iw-actions"><button type="button" className="iw-button" onClick={() => onPlanPick(ref, 'A')}>A 형식으로 선택</button><button type="button" className="iw-button" onClick={() => onPlanPick(ref, 'B')}>B 내용으로 선택</button></div></>
+        : <p className="iw-context">위에서 캠페인을 먼저 선택하면 이 영상을 그 캠페인 기획의 A 형식·B 내용으로 고를 수 있습니다.</p>}</section>}
     {ref.contentType === 'shortform' && <ReferenceRemix key={id} referenceId={id} brandId={brandId} canWrite={canWrite} request={request}/>}
     {canWrite && <div className="iw-actions">
       {data.analyzeEnabled && hasSource && <button type="button" className="iw-button iw-primary" disabled={Boolean(busy)} onClick={analyze}>{busy === 'analyze' ? '가이드 만드는 중…' : ref.guide ? '가이드 다시 만들기' : '제작 가이드 만들기'}</button>}
@@ -58,7 +62,7 @@ export function OwnedReferences(props) {
   </>
 }
 
-function MyReferences({ brandId, canWrite, request }) {
+function MyReferences({ brandId, canWrite, request, onPlanPick }) {
   const [type, setType] = useState(''), [data, setData] = useState(null), [error, setError] = useState(''), [tick, setTick] = useState(0)
   const [form, setForm] = useState(null), [busy, setBusy] = useState(false), [saveError, setSaveError] = useState(''), [notice, setNotice] = useState(''), [openId, setOpenId] = useState(null)
   useEffect(() => {
@@ -103,7 +107,7 @@ function MyReferences({ brandId, canWrite, request }) {
         <tr key={row.id}><td><strong>{row.title || '제목 없음'}</strong><small>{row.creator || '만든 사람 미입력'}</small></td><td>{PLATFORM[row.platform] || row.platform}<small>{TYPE[row.contentType] || row.contentType}</small></td><td>{count(row.viewCount)}</td>
           <td><span className={`wc-chip wc-chip-${row.status === 'analyzed' ? 'ok' : 'type'}`}>{row.status === 'analyzed' ? '가이드 있음' : '저장됨'}</span></td>
           <td><button type="button" className="iw-button" aria-expanded={open} onClick={() => { setOpenId(open ? null : row.id); setNotice('') }}>{open ? '닫기' : '보기'}</button></td></tr>,
-        open && <tr key={row.id + ':detail'} className="op-editor-row"><td colSpan={5}><Detail key={row.id} id={row.id} brandId={brandId} canWrite={canWrite} request={request} onChanged={(message, close) => { if (close) setOpenId(null); setNotice(message); setTick(value => value + 1) }}/></td></tr>,
+        open && <tr key={row.id + ':detail'} className="op-editor-row"><td colSpan={5}><Detail key={row.id} id={row.id} brandId={brandId} canWrite={canWrite} request={request} onPlanPick={onPlanPick} onChanged={(message, close) => { if (close) setOpenId(null); setNotice(message); setTick(value => value + 1) }}/></td></tr>,
       ] })}
     </tbody></table>
       {!data && !error && <div className="iw-empty"><p>불러오는 중…</p></div>}
