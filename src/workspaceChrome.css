@@ -226,3 +226,4 @@
 .oa-rule-steps label{display:grid;gap:4px;font-size:12px;font-weight:600;color:var(--wc-ink-2)}.oa-rule-steps small{color:var(--wc-ink-3);font-weight:500}.oa-rule-steps input[type=number]{max-width:120px}
 .oa-rule-drop,.oa-rule-more{justify-self:start}.oa-rule-results,.oa-rule-read{list-style:none;margin:0;padding:0;display:grid;gap:6px}.oa-rule-results li{display:flex;align-items:center;gap:8px}
 .oa-rule-read li{display:grid;gap:2px}.oa-rule-read span{color:var(--wc-ink-2);white-space:pre-wrap}.oa-rule-report{margin-bottom:14px}.oa-rule-report .wc-card-head{gap:10px}
+.oc-drive{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--wc-line)}.oc-drive>div{display:grid;gap:2px}.oc-drive small{color:var(--wc-ink-3)}.oc-drive .iw-button{display:inline-flex;align-items:center;gap:6px}.oc-wordpress{padding:10px 0 0;border-top:1px solid var(--wc-line)}

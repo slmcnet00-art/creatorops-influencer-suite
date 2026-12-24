@@ -735,3 +735,31 @@ test('자동 응답 단계 편집: 조회는 보기 권한, 저장·연결 테�
     assert.deepEqual([calls.at(-1).url, calls.at(-1).options.method], [CONTENTFLOW_ORIGIN + '/unified/bridge/flows/5/test', 'POST'])
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('채널 계정 해제와 WordPress 연결: 작성 권한 팀원만, 비밀번호는 응답에 돌려주지 않는다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 101).toString('base64') }, code = 'cfu_' + 'e'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { id: 4, name: '블로그', active: true, appPassword: 'leak' } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = (path, body) => fetch(base + '/unified/accounts/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  const site = { name: ' 블로그 ', siteUrl: 'https://blog.example.com', username: 'editor', appPassword: 'abcd efgh' }
+  try {
+    assert.equal((await post('wordpress', site)).status, 403); assert.equal((await post('disconnect', { accountId: 3 })).status, 403)
+    role = 'Marketer'
+    for (const bad of [{ siteUrl: 'http://blog.example.com' }, { siteUrl: 'https://a b' }, { appPassword: '' }, { username: 'a|b' }, { name: 'a'.repeat(81) }]) assert.equal((await post('wordpress', { ...site, ...bad })).status, 422, JSON.stringify(bad))
+    assert.equal((await post('disconnect', { accountId: 'x' })).status, 422)
+    assert.equal(calls.length, 0)
+    const saved = await post('wordpress', site)
+    assert.deepEqual([saved.status, (await saved.json()).data], [200, { id: 4, name: '블로그', active: true }])
+    assert.deepEqual([calls[0].url, JSON.parse(calls[0].options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/account-wordpress', { ...site, name: '블로그' }])
+    reply = { status: 409, body: { detail: 'WordPress에 로그인하지 못했습니다.' } }
+    assert.equal((await (await post('wordpress', site)).json()).message, 'WordPress에 로그인하지 못했습니다.')
+    reply = { status: 200, body: { id: 3, active: false } }
+    assert.equal((await post('disconnect', { accountId: 3 })).status, 200)
+    assert.deepEqual([calls.at(-1).url, calls.at(-1).options.method], [CONTENTFLOW_ORIGIN + '/unified/bridge/accounts/3/disconnect', 'POST'])
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})
