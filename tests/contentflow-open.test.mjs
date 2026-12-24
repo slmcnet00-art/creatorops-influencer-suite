@@ -509,3 +509,25 @@ test('레퍼런스 라이브러리: 읽기는 모두, 저장은 작성 권한 �
     assert.deepEqual([done.status, (await done.json()).data.existing, calls.at(-1).url], [200, false, CONTENTFLOW_ORIGIN + '/unified/bridge/library/2/save'])
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('레퍼런스 주소 불러오기: 작성 권한 팀원만, https 주소만 전달한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 71).toString('base64') }, code = 'cfu_' + 'u'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { title: '세럼 루틴', viewCount: null, warnings: [] } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const look = url => fetch(base + '/unified/references/lookup?brandId=7&url=' + encodeURIComponent(url))
+  try {
+    assert.equal((await look('https://www.youtube.com/shorts/abcdefghijk')).status, 403)
+    role = 'Marketer'
+    for (const bad of ['', 'http://www.youtube.com/a', 'javascript:alert(1)', 'https://a b']) assert.equal((await look(bad)).status, 422, bad)
+    assert.equal(calls.length, 0)
+    const done = await look('https://www.youtube.com/shorts/abcdefghijk?x=1&y=2')
+    assert.deepEqual([done.status, (await done.json()).data.title, calls[0].url], [200, '세럼 루틴', CONTENTFLOW_ORIGIN + '/unified/bridge/references-lookup?url=' + encodeURIComponent('https://www.youtube.com/shorts/abcdefghijk?x=1&y=2')])
+    reply = { status: 422, body: { detail: 'YouTube·TikTok·Instagram 의 https 주소만 불러올 수 있습니다.' } }
+    assert.match((await (await look('https://example.com/a')).json()).message, /https 주소만 불러올 수/)
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

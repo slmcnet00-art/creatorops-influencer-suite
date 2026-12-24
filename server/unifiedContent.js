@@ -382,6 +382,13 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const connection = await connected(req, brandId, false)
     res.json({ data: await remote(req, brandId, connection, 'references' + (contentType ? '?contentType=' + contentType : '')) })
   }))
+  // Reads a content address's public details to pre-fill the form. ContentFlow looks up only the three video platforms.
+  app.get('/unified/references/lookup', route(async (req, res) => {
+    const url = typeof req.query.url === 'string' ? req.query.url.trim() : ''
+    if (!/^https:\/\/[^\s]{4,1990}$/.test(url)) throw fail(422, 'https:// 로 시작하는 주소를 입력해주세요.')
+    const connection = await connected(req, req.query.brandId, true)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'references-lookup?url=' + encodeURIComponent(url)) })
+  }))
   app.get('/unified/references/item', route(async (req, res) => {
     const connection = await connected(req, req.query.brandId, false)
     res.json({ data: await remote(req, req.query.brandId, connection, 'references/' + threadId(req.query.referenceId), undefined, '레퍼런스를 찾을 수 없습니다. 목록을 새로고침해주세요.') })

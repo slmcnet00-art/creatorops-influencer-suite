@@ -65,6 +65,13 @@ function MyReferences({ brandId, canWrite, request }) {
     return () => controller.abort()
   }, [brandId, request, type, tick])
   const set = key => event => setForm({ ...form, [key]: event.target.value })
+  const [lookup, setLookup] = useState({ busy: false, message: '' })
+  const fill = async () => { if (lookup.busy) return; setLookup({ busy: true, message: '' })
+    try { const found = await request(`references/lookup?brandId=${encodeURIComponent(brandId)}&url=${encodeURIComponent(form.url.trim())}`)
+      // Only empty fields are filled; what was typed stays.
+      setForm(current => current && ({ ...current, platform: found.platform, contentType: found.contentType, title: current.title || found.title, creator: current.creator || found.creator, caption: current.caption || found.caption, transcript: current.transcript || found.transcript, viewCount: current.viewCount !== '' ? current.viewCount : found.viewCount == null ? '' : String(found.viewCount) }))
+      setLookup({ busy: false, message: [found.title ? '정보를 불러왔습니다.' : '제목을 찾지 못했습니다. 직접 입력해주세요.', found.viewCount == null ? '조회수는 확인되지 않았습니다.' : '', ...found.warnings].filter(Boolean).join(' ') })
+    } catch (e) { setLookup({ busy: false, message: e.message }) } }
   const save = async event => { event.preventDefault(); if (busy) return; setBusy(true); setSaveError('')
     try { const { viewCount, ...rest } = form; await request('references', { brandId, ...rest, url: rest.url.trim(), ...(viewCount === '' ? {} : { viewCount: Math.max(0, Math.floor(Number(viewCount) || 0)) }) }); setForm(null); setNotice('레퍼런스를 저장했습니다.'); setTick(value => value + 1) } catch (e) { setSaveError(e.message) } finally { setBusy(false) } }
   return <section className="op" aria-label="레퍼런스 랩">
@@ -77,6 +84,7 @@ function MyReferences({ brandId, canWrite, request }) {
         <label>플랫폼<select value={form.platform} onChange={set('platform')}>{Object.entries(PLATFORM).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
         <label>콘텐츠 유형<select value={form.contentType} onChange={set('contentType')}>{Object.entries(TYPE).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
         <label>원본 주소<input type="url" value={form.url} maxLength={2000} placeholder="https://" pattern="https://.*" onChange={set('url')}/></label>
+        <span className="or-lookup ob-wide"><button type="button" className="iw-button" disabled={lookup.busy || !/^https:\/\/\S+$/.test(form.url.trim())} onClick={fill}>{lookup.busy ? '불러오는 중…' : '주소에서 정보 불러오기'}</button><small>{lookup.message || 'YouTube·TikTok·Instagram 주소의 제목·계정·조회수를 채웁니다. 저장 전에 확인하세요.'}</small></span>
         <label>제목<input value={form.title} maxLength={300} onChange={set('title')}/><small>주소나 제목 중 하나는 필요합니다.</small></label>
         <label>만든 사람·채널<input value={form.creator} maxLength={200} onChange={set('creator')}/></label>
         <label>조회수 (아는 경우)<input type="number" min={0} value={form.viewCount} onChange={set('viewCount')}/><small>비워두면 미확인으로 남습니다.</small></label>
