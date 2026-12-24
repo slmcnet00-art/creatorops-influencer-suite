@@ -100,3 +100,11 @@
 .od-script p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--wc-ink);max-width:none}
 .od-script p small{display:block;font-weight:600;color:var(--wc-ink-3)}
 .iw-job-footer button{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--wc-primary-ink);cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+.od-kinds{display:flex;flex-wrap:wrap;gap:8px;grid-column:1/-1}
+.od-kinds label{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:1px solid var(--wc-line);border-radius:8px;font-weight:600;cursor:pointer}
+.od-kinds label.on{border-color:var(--wc-primary);background:var(--wc-primary-soft);color:var(--wc-primary-ink)}
+.od-refs{grid-column:1/-1;display:grid;gap:6px}
+.od-refs small{color:var(--wc-ink-3)}
+.od-refs ul{margin:0;padding:0;list-style:none;display:grid;gap:4px}
+.od-refs li{display:flex;gap:8px;overflow-wrap:anywhere}
+.od-refs li b{flex:none;min-width:48px}

@@ -45,7 +45,7 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
   }
   async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/)/.test(path)) {
     const { code, connectedBy = req.workspaceUser.id } = connection
-    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(path === 'drafts/shortform' ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
+    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^drafts\/(shortform|image|article)$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
     if (!response.ok && detail && [409, 422].includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
     if (!response.ok) { await response.body?.cancel(); throw fail([401, 403, 409, 422].includes(response.status) ? response.status : 502, response.status === 409 ? '기존 전달 버전과 내용이 다릅니다. 새 기획으로 저장한 뒤 전달해주세요.' : 'ContentFlow 연결·브랜드 권한을 확인해주세요. 기존 데이터는 변경하지 않았습니다.') }
@@ -166,12 +166,24 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const connection = await connected(req, req.query.brandId, false)
     res.json({ data: await remote(req, req.query.brandId, connection, 'drafts/' + threadId(req.query.itemId), undefined, '제작 결과를 찾을 수 없습니다.') })
   }))
-  app.post('/unified/drafts/shortform', route(async (req, res) => {
-    const { brandId, planItemId, platform, tone = '친근한' } = req.body || {}
-    if (!['youtube', 'instagram', 'tiktok', 'facebook', 'threads'].includes(platform)) throw fail(422, '제작 플랫폼을 선택해주세요.')
-    if (!['친근한', '전문적인', '유머러스한', '감성적인', '직설적인'].includes(tone)) throw fail(422, '톤을 확인해주세요.')
+  app.post('/unified/drafts/:kind', route(async (req, res) => {
+    const { brandId, planItemId, platform, tone = '친근한', articleType = '블로그 포스트', wordCount = '800자' } = req.body || {}, kind = req.params.kind
+    if (!['shortform', 'image', 'article'].includes(kind)) throw fail(404, '지원하지 않는 제작 형식입니다.')
+    const options = { planItemId: Number(threadId(planItemId)) }
+    if (kind === 'article') {
+      if (!['블로그 포스트', 'SNS 장문 포스트', '뉴스레터', '카드뉴스 스크립트', '보도자료', '상품 설명글'].includes(articleType)) throw fail(422, '글 형식을 확인해주세요.')
+      if (!['300자', '500자', '800자', '1500자', '3000자'].includes(wordCount)) throw fail(422, '글 분량을 확인해주세요.')
+      Object.assign(options, { articleType, wordCount })
+    } else {
+      if (!['youtube', 'instagram', 'tiktok', 'facebook', 'threads'].includes(platform)) throw fail(422, '제작 플랫폼을 선택해주세요.')
+      options.platform = platform
+    }
+    if (kind === 'shortform') {
+      if (!['친근한', '전문적인', '유머러스한', '감성적인', '직설적인'].includes(tone)) throw fail(422, '톤을 확인해주세요.')
+      options.tone = tone
+    }
     const connection = await connected(req, brandId, true)
-    res.json({ data: await remote(req, brandId, connection, 'drafts/shortform', { planItemId: Number(threadId(planItemId)), platform, tone }, '전달된 기획을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+    res.json({ data: await remote(req, brandId, connection, 'drafts/' + kind, options, '전달된 기획을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
   }))
   // Scheduled posts of the brand's own channels and the pre-publish text check.
   app.get('/unified/posts', route(async (req, res) => {

@@ -4,23 +4,57 @@ import { contentflowLink } from '../shared/integratedWorkspace.js'
 
 const PLATFORMS = { youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok', facebook: 'Facebook', threads: 'Threads' }
 const TONES = ['친근한', '전문적인', '유머러스한', '감성적인', '직설적인']
+const ARTICLE_TYPES = ['블로그 포스트', 'SNS 장문 포스트', '뉴스레터', '카드뉴스 스크립트', '보도자료', '상품 설명글']
+const WORD_COUNTS = ['300자', '500자', '800자', '1500자', '3000자']
+const DRAFT_KINDS = {
+  shortform: { label: '숏폼 대본', result: '대본', next: '음성·영상 제작, 예약으로 이어가기', scope: '음성·영상 생성은 하지 않습니다.' },
+  image: { label: '이미지·카드뉴스 기획', result: '이미지 기획', next: '이미지 제작, 예약으로 이어가기', scope: '이미지 파일은 만들지 않고, 무엇을 어떻게 만들지와 캡션만 정리합니다.' },
+  article: { label: '글 초안', result: '글', next: '편집, 발행으로 이어가기', scope: '발행은 하지 않습니다.' },
+}
+
+const Field = ({ label, children }) => children ? <p><small>{label}</small>{children}</p> : null
 
 function Script({ script, index, total }) {
   return <article className="od-script">
     {total > 1 && <h4>대본 {index + 1}</h4>}
-    {script.thumbnailCopy && <p><small>썸네일 문구</small>{script.thumbnailCopy}</p>}
-    {script.concept && <p><small>콘셉트</small>{script.concept}</p>}
+    <Field label="썸네일 문구">{script.thumbnailCopy}</Field>
+    <Field label="콘셉트">{script.concept}</Field>
     {script.storyboard.length > 0 && <div className="iw-table-wrap"><table><thead><tr><th>시간</th><th>장면</th><th>자막·멘트</th><th>연출</th></tr></thead><tbody>{script.storyboard.map((row, i) => <tr key={i}><td>{row.time}</td><td>{row.scene}</td><td>{row.text}</td><td>{row.action}</td></tr>)}</tbody></table></div>}
-    {script.voiceoverScript && <p><small>내레이션 원고</small>{script.voiceoverScript}</p>}
-    {script.uploadText && <p><small>업로드 문구</small>{script.uploadText}</p>}
+    <Field label="내레이션 원고">{script.voiceoverScript}</Field>
+    <Field label="업로드 문구">{script.uploadText}</Field>
   </article>
 }
 
-// One panel for both ends of the step: start a script from a handed-off plan, or read one.
+function ImageBrief({ image }) {
+  return <article className="od-script">
+    <Field label="비주얼 콘셉트">{image.concept}</Field>
+    <Field label="구도·레이아웃">{image.composition}</Field>
+    <Field label="색상">{image.colorPalette}</Field>
+    <Field label="핵심 시각 요소">{image.visualElements.join(' · ')}</Field>
+    <Field label="이미지에 넣을 문구">{image.textOverlay}</Field>
+    <Field label="캡션">{image.caption}</Field>
+    <Field label="해시태그">{image.hashtags}</Field>
+    <Field label="CTA">{image.cta}</Field>
+  </article>
+}
+
+function Article({ article }) {
+  return <article className="od-script">
+    <Field label="제목">{article.title}</Field>
+    <Field label="검색 설명">{article.metaDescription}</Field>
+    <Field label="도입부">{article.intro}</Field>
+    {article.sections.map((section, i) => <Field key={i} label={section.subtitle || `본문 ${i + 1}`}>{section.content}</Field>)}
+    <Field label="마무리">{article.conclusion}</Field>
+    <Field label="태그">{article.tags}</Field>
+  </article>
+}
+
+// One panel for both ends of the step: start a draft from a handed-off plan, or read one.
 export function OwnedDraftPanel({ target, brandId, canGenerate, blockedReason, request, onClose, onCreated }) {
   const planPlatforms = (target.row.execution?.platforms || []).filter(item => PLATFORMS[item])
   const choices = planPlatforms.length ? planPlatforms : Object.keys(PLATFORMS)
-  const [platform, setPlatform] = useState(choices[0]), [tone, setTone] = useState(TONES[0])
+  const [kind, setKind] = useState('shortform'), [platform, setPlatform] = useState(choices[0]), [tone, setTone] = useState(TONES[0])
+  const [articleType, setArticleType] = useState(ARTICLE_TYPES[0]), [wordCount, setWordCount] = useState('800자')
   const [state, setState] = useState({ draft: null, busy: false, error: '' })
   const viewId = target.mode === 'view' ? target.row.itemId : null
   useEffect(() => {
@@ -34,25 +68,34 @@ export function OwnedDraftPanel({ target, brandId, canGenerate, blockedReason, r
   const generate = async event => {
     event.preventDefault(); if (state.busy) return
     setState({ draft: null, busy: true, error: '' })
-    try { const result = await request('drafts/shortform', { brandId, planItemId: Number(target.row.itemId), platform, tone }); setState({ draft: result.draft, busy: false, error: '' }); onCreated() }
+    const options = kind === 'article' ? { articleType, wordCount } : kind === 'image' ? { platform } : { platform, tone }
+    try { const result = await request('drafts/' + kind, { brandId, planItemId: Number(target.row.itemId), ...options }); setState({ draft: result.draft, busy: false, error: '' }); onCreated() }
     catch (e) { setState({ draft: null, busy: false, error: e.message }) }
   }
   const { draft } = state, native = draft && contentflowLink(draft.url)
-  return <section className="wc-card od" aria-label={target.mode === 'view' ? '숏폼 대본' : '숏폼 대본 만들기'}>
-    <div className="wc-card-head"><h2>{draft ? draft.title : target.mode === 'view' ? '숏폼 대본' : `숏폼 대본 만들기 · ${target.row.title || '기획'}`}</h2><span className="oi-spacer"/><button type="button" className="wc-icon-button" aria-label="닫기" onClick={onClose}><X size={15}/></button></div>
+  const shown = DRAFT_KINDS[draft?.kind || (target.mode === 'view' ? target.row.contentType : kind)] || DRAFT_KINDS.shortform
+  const references = (target.row.references || []).filter(item => item.title || item.url)
+  return <section className="wc-card od" aria-label={target.mode === 'view' ? shown.label : '초안 만들기'}>
+    <div className="wc-card-head"><h2>{draft ? draft.title : target.mode === 'view' ? shown.label : `초안 만들기 · ${target.row.title || '기획'}`}</h2><span className="oi-spacer"/><button type="button" className="wc-icon-button" aria-label="닫기" onClick={onClose}><X size={15}/></button></div>
     <div className="od-body">
       {target.mode === 'generate' && !draft && (canGenerate ? <form className="op-editor" onSubmit={generate}>
-        <p className="iw-context">전달한 기획의 확정 훅·필수 장면·CTA를 지켜 대본 초안 1개를 만듭니다. 조건이 빠진 결과는 저장되지 않습니다. 만들 때마다 ContentFlow 쪽 AI 사용료가 발생하며, 음성·영상 생성은 하지 않습니다.</p>
-        <label>제작 플랫폼<select value={platform} onChange={event => setPlatform(event.target.value)}>{choices.map(item => <option key={item} value={item}>{PLATFORMS[item]}</option>)}</select></label>
-        <label>톤<select value={tone} onChange={event => setTone(event.target.value)}>{TONES.map(item => <option key={item}>{item}</option>)}</select></label>
+        <div className="od-kinds" role="radiogroup" aria-label="만들 형식">{Object.entries(DRAFT_KINDS).map(([id, item]) => <label key={id} className={kind === id ? 'on' : ''}><input type="radio" name="draft-kind" checked={kind === id} disabled={state.busy} onChange={() => setKind(id)}/>{item.label}</label>)}</div>
+        <p className="iw-context">전달한 기획의 확정 훅·필수 장면·CTA를 지켜 초안 1개를 만듭니다. 조건이 빠진 결과는 저장되지 않습니다. 만들 때마다 ContentFlow 쪽 AI 사용료가 발생합니다. {DRAFT_KINDS[kind].scope}</p>
+        {references.length > 0 && <div className="od-refs"><small>이 기획에 선택된 레퍼런스</small><ul>{references.map((item, i) => <li key={i}><b>{item.role === 'A' ? 'A 형식' : item.role === 'B' ? 'B 내용' : '참고'}</b>{item.url ? <a href={item.url} target="_blank" rel="noreferrer">{item.title || item.url}</a> : item.title}</li>)}</ul><small>레퍼런스를 바꾸려면 기획 화면에서 A·B를 다시 골라 기획을 저장하고 전달하세요.</small></div>}
+        {kind !== 'article' && <label>제작 플랫폼<select value={platform} onChange={event => setPlatform(event.target.value)}>{choices.map(item => <option key={item} value={item}>{PLATFORMS[item]}</option>)}</select></label>}
+        {kind === 'shortform' && <label>톤<select value={tone} onChange={event => setTone(event.target.value)}>{TONES.map(item => <option key={item}>{item}</option>)}</select></label>}
+        {kind === 'article' && <><label>글 형식<select value={articleType} onChange={event => setArticleType(event.target.value)}>{ARTICLE_TYPES.map(item => <option key={item}>{item}</option>)}</select></label>
+          <label>분량<select value={wordCount} onChange={event => setWordCount(event.target.value)}>{WORD_COUNTS.map(item => <option key={item}>{item}</option>)}</select></label></>}
         {state.error && <p role="alert" className="iw-alert">{state.error}</p>}
-        <div className="iw-actions"><button type="submit" className="iw-button iw-primary" disabled={state.busy}>{state.busy ? '대본 만드는 중… (1~2분)' : '대본 초안 만들기'}</button></div>
+        <div className="iw-actions"><button type="submit" className="iw-button iw-primary" disabled={state.busy}>{state.busy ? '만드는 중… (1~2분)' : `${DRAFT_KINDS[kind].label} 만들기`}</button></div>
       </form> : <p className="iw-context" role="status">{blockedReason}</p>)}
       {target.mode === 'view' && !draft && (state.error ? <p role="alert" className="iw-alert">{state.error}</p> : <p className="iw-context">불러오는 중…</p>)}
       {draft && <>
-        {target.mode === 'generate' && <p role="status" className="iw-notice">대본 초안을 만들어 제작 보드에 저장했습니다.</p>}
+        {target.mode === 'generate' && <p role="status" className="iw-notice">{shown.label}을 만들어 제작 보드에 저장했습니다.</p>}
         {draft.scripts.map((script, index) => <Script key={index} script={script} index={index} total={draft.scripts.length}/>)}
-        {native && <p className="iw-context"><a href={native} target="_blank" rel="noreferrer">ContentFlow에서 열기 (음성·영상 제작, 예약으로 이어가기) <ExternalLink size={12}/></a></p>}
+        {draft.image && <ImageBrief image={draft.image}/>}
+        {draft.article && <Article article={draft.article}/>}
+        {native && <p className="iw-context"><a href={native} target="_blank" rel="noreferrer">ContentFlow에서 열기 ({shown.next}) <ExternalLink size={12}/></a></p>}
       </>}
     </div>
   </section>

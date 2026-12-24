@@ -116,6 +116,14 @@ test('숏폼 대본 생성: 작성 권한 팀원만 요청하고, 유료 호출 
     assert.equal((await make()).status, 200)
     assert.equal(calls[1].url, CONTENTFLOW_ORIGIN + '/unified/bridge/drafts/shortform')
     assert.deepEqual(JSON.parse(calls[1].options.body), { planItemId: 4, platform: 'instagram', tone: '친근한' })
+    const kind = (name, body) => fetch(base + '/unified/drafts/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, planItemId: 4, ...body }) })
+    for (const [name, bad] of [['image', {}], ['image', { platform: 'naver' }], ['article', { articleType: '논문' }], ['article', { wordCount: '9000자' }]]) assert.equal((await kind(name, bad)).status, 422)
+    assert.equal((await kind('video', { platform: 'instagram' })).status, 404)
+    assert.equal(calls.length, 2)
+    assert.equal((await kind('image', { platform: 'instagram', tone: '감성적인' })).status, 200)
+    assert.deepEqual([calls[2].url, JSON.parse(calls[2].options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/drafts/image', { planItemId: 4, platform: 'instagram' }])
+    assert.equal((await kind('article', { articleType: '뉴스레터' })).status, 200)
+    assert.deepEqual([calls[3].url, JSON.parse(calls[3].options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/drafts/article', { planItemId: 4, articleType: '뉴스레터', wordCount: '800자' }])
     reply = { status: 409, body: { detail: '같은 기획의 대본을 방금 만들었습니다. 목록을 새로고침해 확인해주세요.' } }
     assert.match((await (await make()).json()).message, /방금 만들었습니다/)
     reply = { status: 422, body: { detail: '연결 기획의 확정 훅·필수 장면·CTA가 누락돼 저장하지 않았습니다. 원본 기획으로 다시 생성해주세요.' } }
