@@ -54,6 +54,12 @@ try {
   ;[s, b] = await call('posts?brandId=7'); step('취소한 예약은 목록에서 사라짐', s === 200 && !b.data.posts.some(p => p.id === made.id), b.data?.posts?.length)
   ;[s, b] = await call('strategies', { brandId: 7, channelName: '점검 채널', platform: 'instagram', persona: '점검 화자', contentPillars: '주제1\n주제2', shortformPerDay: 1 }); step('채널 전략 저장', s === 200 && b.data.strategy?.channelName === '점검 채널' && b.data.strategy.contentPillars.length === 2, JSON.stringify(b).slice(0, 200))
   ;[s, b] = await call('strategies?brandId=7'); step('채널 전략 목록', s === 200 && b.data.strategies.some(row => row.channelName === '점검 채널' && row.shortformPerDay === 1), JSON.stringify(b).slice(0, 160))
+  ;[s, b] = await call('references', { brandId: 7, platform: 'instagram', contentType: 'shortform', url: 'https://example.invalid/reel/1', title: '점검 레퍼런스', caption: '점검 캡션' }); const savedRef = b.data?.reference
+  step('레퍼런스 저장', s === 200 && savedRef?.status === 'saved' && savedRef.viewCount === null, JSON.stringify(b).slice(0, 200))
+  ;[s, b] = await call('references?brandId=7&contentType=shortform'); step('레퍼런스 목록', s === 200 && b.data.references.some(row => row.id === savedRef.id), JSON.stringify(b).slice(0, 120))
+  ;[s, b] = await call('references/analyze', { brandId: 7, referenceId: savedRef.id }); step('레퍼런스 가이드: AI 키 없으면 사유 안내', s === 502 && /AI/.test(b.message), s + ' ' + b.message)
+  ;[s, b] = await call('references/archive', { brandId: 7, referenceId: savedRef.id }); step('레퍼런스 보관', s === 200 && b.data.archived === true, JSON.stringify(b))
+  ;[s, b] = await call('references/item?brandId=7&referenceId=' + savedRef.id); step('보관한 레퍼런스는 열리지 않음', s === 404, s)
   ;[s, b] = await call('seo/sites?brandId=7'); step('검색 순위: Google 미연결 브랜드는 안내만', s === 200 && b.data.googleConnected === false && b.data.sites.length === 0, JSON.stringify(b.data || b))
   ;[s, b] = await call('seo/rank', { brandId: 7, siteUrl: 'https://example.invalid/', days: 28, keywords: [] }); step('검색 순위: Google 미연결이면 조회 거절', s === 409 && /Google/.test(b.message), s + ' ' + b.message)
   ;[s, b] = await call('seo/naver-rank', { brandId: 7, blogUrl: 'localcheck', keywords: ['점검'] }); step('네이버 순위: 검색 키가 없으면 사유 안내', s === 409 && /네이버/.test(b.message) && !/NAVER_CLIENT/.test(b.message), s + ' ' + b.message)

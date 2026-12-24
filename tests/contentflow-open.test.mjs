@@ -214,3 +214,35 @@ test('채널 전략: 조회는 누구나, 저장은 작성 권한 팀원만 하�
     assert.deepEqual([calls[1].url, JSON.parse(calls[1].options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/strategies', { platform: 'instagram', channelName: '일상 스킨케어', persona: '언니', targetAudience: '', tone: '', contentPillars: '', series: '', commentKeyword: '', dmTemplate: '', shortformPerDay: 1, imagePerWeek: 0, articlePerWeek: 0 }])
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('레퍼런스 랩: 조회는 누구나, 저장·가이드·보관은 작성 권한 팀원만 하며 주소는 https 만 받는다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 23).toString('base64') }, code = 'cfu_' + 'r'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { references: [] } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = (path, body) => fetch(base + '/unified/references' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  const good = { platform: 'instagram', contentType: 'shortform', url: ' https://example.com/reel/1 ', title: '반쪽 비교', caption: '4시간 뒤', viewCount: 1200 }
+  try {
+    assert.equal((await fetch(base + '/unified/references?brandId=7&contentType=shortform')).status, 200)
+    assert.equal(calls[0].url, CONTENTFLOW_ORIGIN + '/unified/bridge/references?contentType=shortform')
+    assert.equal((await fetch(base + '/unified/references?brandId=7&contentType=live')).status, 422)
+    assert.equal((await fetch(base + '/unified/references/item?brandId=7&referenceId=4')).status, 200)
+    assert.equal((await fetch(base + '/unified/references/item?brandId=7&referenceId=4/analyze')).status, 422)
+    for (const [path, body] of [['', good], ['/analyze', { referenceId: 4 }], ['/archive', { referenceId: 4 }]]) assert.equal((await post(path, body)).status, 403)
+    assert.equal(calls.length, 2)
+    role = 'Marketer'
+    for (const bad of [{ platform: 'naver' }, { contentType: 'live' }, { url: 'http://example.com/a' }, { url: 'javascript:alert(1)' }, { url: '', title: ' ' }, { viewCount: 1.5 }, { transcript: 'a'.repeat(20001) }]) assert.equal((await post('', { ...good, ...bad })).status, 422, JSON.stringify(bad))
+    assert.equal(calls.length, 2)
+    assert.equal((await post('', good)).status, 200)
+    assert.deepEqual(JSON.parse(calls[2].options.body), { platform: 'instagram', contentType: 'shortform', url: 'https://example.com/reel/1', title: '반쪽 비교', creator: '', caption: '4시간 뒤', transcript: '', notes: '', viewCount: 1200 })
+    assert.equal((await post('/archive', { referenceId: 4 })).status, 200)
+    assert.equal(calls[3].url, CONTENTFLOW_ORIGIN + '/unified/bridge/references/4/archive')
+    reply = { status: 502, body: { detail: 'AI API 키가 필요합니다' } }
+    const failed = await post('/analyze', { referenceId: 4 })
+    assert.equal(failed.status, 502); assert.match((await failed.json()).message, /AI API 키가 필요합니다/)
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})
