@@ -679,3 +679,26 @@ test('채널 계정 연결: 목록은 보기 권한, 연결·재동의 주소는
     assert.equal((await (await post({ accountId: 9, feature: 'publish' })).json()).message, '채널 계정을 찾을 수 없습니다. 목록을 새로고침해주세요.')
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('빠른 분석 본문 불러오기: 작성 권한 팀원만, https 공개 주소만 제작 서버에 넘긴다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 99).toString('base64') }, code = 'cfu_' + 'c'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { title: '제목', text: '본문 '.repeat(10), truncated: false, extra: 'x' } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = url => fetch(base + '/unified/analyze/page', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, url }) })
+  try {
+    assert.equal((await post('https://example.com/a')).status, 403)
+    role = 'Marketer'
+    for (const bad of ['http://example.com/a', 'https://u:p@example.com/a', 'https://example.com:8443/a', 'javascript:alert(1)', 'example.com', 7, 'https://example.com/' + 'a'.repeat(2000)]) assert.equal((await post(bad)).status, 422, String(bad).slice(0, 40))
+    assert.equal(calls.length, 0)
+    const ok = await post(' https://example.com/글?a=1&b=2 ')
+    assert.deepEqual([ok.status, (await ok.json()).data], [200, { title: '제목', text: '본문 '.repeat(10), truncated: false }])
+    assert.deepEqual([calls[0].url, calls[0].options.method], [CONTENTFLOW_ORIGIN + '/unified/bridge/page-text?url=' + encodeURIComponent('https://example.com/%EA%B8%80?a=1&b=2'), 'GET'])
+    reply = { status: 502, body: { detail: 'x' } }
+    assert.match((await (await post('https://example.com/a')).json()).message, /본문을 읽지 못했습니다/)
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

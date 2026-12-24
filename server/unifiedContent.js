@@ -206,6 +206,16 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const connection = await connected(req, input.brandId, true)
     res.json({ data: await remote(req, input.brandId, connection, 'analyze', { kind: input.kind, title: text(input.title, 300).trim(), text: body }) })
   }))
+  // Fills the quick-analysis box from a public page. ContentFlow does the fetch and refuses internal addresses.
+  app.post('/unified/analyze/page', route(async (req, res) => {
+    const { brandId, url } = req.body || {}
+    let parsed = null
+    try { parsed = typeof url === 'string' && url.length <= 2000 ? new URL(url.trim()) : null } catch { /* rejected below */ }
+    if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) throw fail(422, 'https 로 시작하는 공개 글 주소를 입력해주세요.')
+    const connection = await connected(req, brandId, true)
+    const data = await remote(req, brandId, connection, 'page-text?url=' + encodeURIComponent(parsed.href), undefined, undefined, false).catch(error => { throw error.status === 502 ? fail(502, '주소에서 본문을 읽지 못했습니다. 로그인이 필요하거나 앱에서만 열리는 글일 수 있습니다. 내용을 직접 붙여 넣어주세요.') : error })
+    res.json({ data: { title: String(data?.title || '').slice(0, 300), text: String(data?.text || '').slice(0, 20000), truncated: data?.truncated === true } })
+  }))
   // Keyword ideas for a topic (AI suggestions, billed like a draft).
   app.post('/unified/keywords', route(async (req, res) => {
     const input = req.body || {}, topic = text(input.topic, 200).trim()
