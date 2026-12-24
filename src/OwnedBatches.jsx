@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { GenerationJobs } from './OwnedGeneration.jsx'
+import { BatchLocalize, BatchSchedule } from './OwnedBatchExtras.jsx'
 
 const TYPE = { shortform: '숏폼', image: '이미지·카드뉴스', article: '글' }
 const LEVEL = { green: ['ok', '출고 가능'], yellow: ['warn', '확인 필요'], red: ['danger', '보류'], pending: ['type', '검수 전'] }
@@ -18,7 +19,7 @@ function Detail({ id, brandId, canWrite, request, onChanged }) {
   }, [brandId, id, request])
   const [notice, setNotice] = useState('')
   const review = async (row, action) => { if (busy) return; setBusy(true); setError(''); setNotice('')
-    try { const result = await request('batches/review', { brandId, batchId: id, itemIds: [row.id], action }); setData(result); setNotice(result.blocked.length ? result.blocked[0].reason : action === 'approve' ? '승인했습니다. 예약·발행 탭에서 새 예약으로 올릴 수 있습니다.' : action === 'hold' ? '보류했습니다.' : '초안을 다시 만들었습니다.') } catch (e) { setError(e.message) } finally { setBusy(false) } }
+    try { const result = await request('batches/review', { brandId, batchId: id, itemIds: [row.id], action }); setData(result); setNotice(result.blocked.length ? result.blocked[0].reason : action === 'approve' ? '승인했습니다. 아래에서 승인한 항목을 예약으로 넘길 수 있습니다.' : action === 'hold' ? '보류했습니다.' : '초안을 다시 만들었습니다.') } catch (e) { setError(e.message) } finally { setBusy(false) } }
   const generate = async () => { if (busy) return; setBusy(true); setError(''); try { setData(await request('batches/generate', { brandId, batchId: id })); onChanged() } catch (e) { setError(e.message) } finally { setBusy(false) } }
   if (!data) return <p className="iw-context" role={error ? 'alert' : undefined}>{error || '불러오는 중…'}</p>
   const made = data.rows.some(row => row.content)
@@ -30,13 +31,15 @@ function Detail({ id, brandId, canWrite, request, onChanged }) {
         open && <tr key={row.id + ':c'}><td colSpan={7}><div className="ob-draft"><strong>{row.title}</strong><p>{row.content}</p>{row.hashtags && <small>{row.hashtags}</small>}
           {row.guardianSummary && <small>검수: {row.guardianSummary}{row.guardianFindings.length ? ' — ' + row.guardianFindings.join(' / ') : ''}</small>}
           {canWrite && <div className="iw-actions"><button type="button" className="iw-button iw-primary" disabled={busy || row.status === 'draft_approved'} onClick={() => review(row, 'approve')}>승인</button><button type="button" className="iw-button" disabled={busy || row.status === 'draft_hold'} onClick={() => review(row, 'hold')}>보류</button>{data.generateEnabled && <button type="button" className="iw-button" disabled={busy} onClick={() => review(row, 'regenerate')}>이 항목만 다시 만들기</button>}</div>}
-          <GenerationJobs itemId={row.id} brandId={brandId} canWrite={canWrite} request={request}/></div></td></tr>,
+          <GenerationJobs itemId={row.id} brandId={brandId} canWrite={canWrite} request={request}/>
+          <BatchLocalize row={row} batchId={id} brandId={brandId} canWrite={canWrite} request={request}/></div></td></tr>,
       ] })}
     </tbody></table>
     {error && <p role="alert" className="iw-alert">{error}</p>}{notice && <p role="status" className="iw-notice">{notice}</p>}
     {canWrite && (data.generateEnabled ? <div className="iw-actions"><button type="button" className="iw-button iw-primary" disabled={busy} onClick={generate}>{busy ? '초안 만드는 중…' : made ? '초안 다시 만들기' : '전체 초안 만들기'}</button></div>
       : <p className="iw-context" role="status">이 연결은 초안 생성을 허용하지 않아 여기서 초안을 만들 수 없습니다.</p>)}
-    <p className="iw-context">초안은 예약되거나 발행되지 않습니다. 쓸 항목은 예약·발행 탭에서 새 예약으로 올리세요.</p>
+    {made && <BatchSchedule data={data} brandId={brandId} canWrite={canWrite} request={request} onDone={next => setData(current => ({ ...current, batch: next.batch, rows: next.rows }))}/>}
+    <p className="iw-context">초안을 만들거나 승인하는 것만으로는 예약되거나 발행되지 않습니다.</p>
   </div>
 }
 

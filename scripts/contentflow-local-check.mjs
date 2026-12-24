@@ -77,6 +77,12 @@ try {
   ;[s, b] = await call('batches/item?brandId=7&batchId=' + madeBatch.id); const fileItem = b.data.rows[0].id
   ;[s, b] = await call('batches/review', { brandId: 7, batchId: madeBatch.id, itemIds: [fileItem], action: 'approve' }); step('대량 제작 항목 승인', s === 200 && (b.data.blocked.length === 1 || b.data.rows[0].status === 'draft_approved'), JSON.stringify(b).slice(0, 160))
   ;[s, b] = await call('batches/review', { brandId: 7, batchId: madeBatch.id, itemIds: [fileItem], action: 'hold' }); step('대량 제작 항목 보류', s === 200 && b.data.rows[0].status === 'draft_hold', JSON.stringify(b).slice(0, 120))
+  ;[s, b] = await call('batches/schedule', { brandId: 7, batchId: madeBatch.id, startAt: '2020-01-01T09:00', platformsByType: { article: ['wordpress'] } }); step('대량 제작 예약: 지난 시간은 거절', s === 422, JSON.stringify(b))
+  ;[s, b] = await call('batches/schedule', { brandId: 7, batchId: madeBatch.id, startAt: '2099-01-01T09:00', platformsByType: { article: ['wordpress'], shortform: ['instagram'], image: ['instagram'] } }); step('대량 제작 예약: 승인한 항목이 없으면 아무것도 예약하지 않음', s === 200 && b.data.scheduled.length === 0 && b.data.skipped.length > 0 && b.data.batch.status !== 'batch_scheduled', JSON.stringify(b).slice(0, 300))
+  ;[s, b] = await call(`batches/localizations?brandId=7&batchId=${madeBatch.id}`); step('국가별 버전: 목록과 국가 선택지', s === 200 && b.data.variants.length === 0 && b.data.markets.length > 1, JSON.stringify(b).slice(0, 200))
+  ;[s, b] = await call('batches/localize', { brandId: 7, batchId: madeBatch.id, itemId: fileItem, primaryLocale: 'ko-KR', targets: ['ja-JP'] }); step('국가별 버전: 보류한 항목은 거절', s === 409, JSON.stringify(b))
+  ;[s, b] = await call(`batches/item?brandId=7&batchId=${madeBatch.id}`); const openItem = b.data.rows.find(row => row.id !== fileItem && row.content)?.id
+  ;[s, b] = await call('batches/localize', { brandId: 7, batchId: madeBatch.id, itemId: openItem, primaryLocale: 'ko-KR', targets: ['ja-JP'] }); step('국가별 버전: AI 키가 없으면 번역본은 대기로 남김', s === 200 && b.data.waiting === 1 && b.data.variants.some(v => v.locale === 'ja-JP' && v.waiting), JSON.stringify(b).slice(0, 300))
   ;[s, b] = await call('generation?brandId=7&itemId=' + fileItem); step('파일 생성 내역', s === 200 && b.data.jobs.length === 0 && b.data.generateEnabled === true && Object.keys(b.data.engines).length === 3, JSON.stringify(b).slice(0, 200))
   const engineReady = b.data.engines.image.ready
   ;[s, b] = await call('generation', { brandId: 7, itemId: fileItem, contentType: 'image', prompt: '점검용 이미지', count: 1 })

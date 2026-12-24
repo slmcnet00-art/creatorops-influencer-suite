@@ -455,3 +455,32 @@ test('우수 소재 저장: 작성 권한 팀원만, 지표가 없다는 사유�
     assert.match((await (await post(2)).json()).message, /먼저 지표를 갱신/)
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('대량 제작 예약·현지화: 작성 권한 팀원만, 형식 검증 뒤 전달하고 거절 사유를 그대로 전한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 61).toString('base64') }, code = 'cfu_' + 's'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { variants: [], scheduled: [] } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = (path, body) => fetch(base + '/unified/batches/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, batchId: 3, ...body }) })
+  const plan = { startAt: '2027-01-04T09:00', platformsByType: { article: ['wordpress'] }, itemsPerDay: 2 }, local = { itemId: 5, primaryLocale: 'ko-KR', targets: ['ja-JP'] }
+  try {
+    assert.equal((await fetch(base + '/unified/batches/localizations?brandId=7&batchId=3')).status, 200)
+    assert.equal((await post('schedule', plan)).status, 403)
+    assert.equal((await post('localize', local)).status, 403)
+    role = 'Marketer'; calls.length = 0
+    for (const bad of [{ ...plan, startAt: '2027-01-04 09:00' }, { ...plan, startAt: '2027-01-04T09:00+09:00' }, { ...plan, platformsByType: {} }, { ...plan, platformsByType: { live: ['instagram'] } }, { ...plan, platformsByType: { article: [] } }, { ...plan, platformsByType: { article: ['a b'] } }, { ...plan, itemsPerDay: 0 }, { ...plan, minutesBetween: '60' }, { ...plan, batchId: 'x' }]) assert.equal((await post('schedule', bad)).status, 422, JSON.stringify(bad))
+    for (const bad of [{ ...local, itemId: '5' }, { ...local, primaryLocale: 'korea' }, { ...local, targets: ['ko-KR'] }, { ...local, targets: ['ja-JP', 'ja-JP'] }, { ...local, targets: 'ja-JP' }]) assert.equal((await post('localize', bad)).status, 422, JSON.stringify(bad))
+    assert.equal(calls.length, 0)
+    assert.equal((await post('schedule', { ...plan, extra: 1 })).status, 200)
+    assert.equal((await post('localize', local)).status, 200)
+    assert.deepEqual(calls.map(call => [call.url.replace(CONTENTFLOW_ORIGIN + '/unified/bridge/', ''), JSON.parse(call.options.body)]), [['batches/3/schedule', { startAt: '2027-01-04T09:00', platformsByType: { article: ['wordpress'] }, itemsPerDay: 2 }], ['batches/3/localize', { itemId: 5, primaryLocale: 'ko-KR', targets: ['ja-JP'] }]])
+    reply = { status: 409, body: { detail: '이미 예약으로 넘긴 배치입니다. 남은 항목은 예약 탭에서 등록해주세요.' } }
+    assert.match((await (await post('schedule', plan)).json()).message, /이미 예약으로 넘긴 배치/)
+    reply = { status: 403, body: { detail: '이 연결은 초안 생성을 허용하지 않았습니다.' } }
+    assert.match((await (await post('localize', local)).json()).message, /초안 생성을 허용하지/)
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})
