@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ExternalLink } from 'lucide-react'
 import { getAuthenticatedApiHeaders } from './backendSync.js'
 import { contentflowClickHandler } from './contentflowOpen.js'
-import { contentflowLink, ownedReportRows } from '../shared/integratedWorkspace.js'
+import { ownedReportRows } from '../shared/integratedWorkspace.js'
 
 const api = import.meta.env.VITE_CREATOROPS_API_BASE_URL || ''
 const number = (value) => (value === null || value === undefined ? '미확인' : Number(value).toLocaleString('ko-KR'))
@@ -53,6 +53,6 @@ export default function OwnedContentReport({ brand, campaign, onConnect }) {
         <th scope="row">{row.link ? <a href={row.link} target="_blank" rel="noreferrer">{row.title} <ExternalLink size={12}/></a> : row.title}</th>
         <td>{row.format}</td>{row.metrics.map((metric) => <td key={metric.label}>{number(metric.value)}</td>)}<td>{day(row.observedAt)}</td>
       </tr>)}</tbody></table></div> : <p className="client-report-empty">아직 발행 완료된 자체 콘텐츠가 없습니다.</p>}
-    {contentflowLink('/analytics/seo') && <p className="client-report-note"><a href={contentflowLink('/analytics/seo')} target="_blank" rel="noreferrer">SEO 키워드 순위 보기 <ExternalLink size={12}/></a> · 키워드 순위는 ContentFlow에서 수집하며 새 창으로 열립니다.</p>}
+    <p className="client-report-note">키워드 검색 순위는 자체 제작의 "검색 순위" 탭에서 조회합니다.</p>
   </section>
 }
