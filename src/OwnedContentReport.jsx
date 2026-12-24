@@ -77,7 +77,7 @@ export default function OwnedContentReport({ brand, campaign, canWrite = false, 
         {canWrite && <td>{row.postId == null ? '' : winner.saved[row.postId] ? <span role="status">{winner.saved[row.postId]}</span> : <button type="button" className="secondary-button compact-button" disabled={winner.busy !== null} onClick={() => saveWinner(row.postId)}>{winner.busy === row.postId ? '저장 중…' : '우수 소재로 저장'}</button>}</td>}
       </tr>)}</tbody></table></div> : <p className="client-report-empty">아직 발행 완료된 자체 콘텐츠가 없습니다.</p>}
     {winner.error && <p className="client-report-empty" role="alert">{winner.error}</p>}
-    {canWrite && Object.keys(winner.saved).length > 0 && <p className="client-report-note" role="status">저장한 우수 소재는 자체 제작의 "레퍼런스 실험실" 탭에서 가이드로 만들어 다음 초안에 쓸 수 있습니다.</p>}
+    {canWrite && Object.keys(winner.saved).length > 0 && <p className="client-report-note" role="status">저장한 우수 소재는 자체 제작의 "레퍼런스 랩" 탭에서 가이드로 만들어 다음 초안에 쓸 수 있습니다.</p>}
     {canWrite && <p className="client-report-note"><button type="button" className="secondary-button compact-button" disabled={refresh.busy} onClick={refreshMetrics}>{refresh.busy ? '지표 읽는 중… (최대 2분)' : '지표 새로고침'}</button> 각 플랫폼에서 조회수·좋아요·댓글을 다시 읽어옵니다.</p>}
     {refresh.message && <p className="client-report-note" role="status">{refresh.message}</p>}{refresh.error && <p className="client-report-empty" role="alert">{refresh.error}</p>}
     <p className="client-report-note">키워드 검색 순위는 자체 제작의 "검색 순위" 탭에서 조회합니다.</p>
