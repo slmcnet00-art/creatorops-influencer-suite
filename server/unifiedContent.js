@@ -362,6 +362,20 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     res.json({ data: await remote(req, brandId, connection, `batches/${threadId(batchId)}/generate`, {}, '배치를 찾을 수 없습니다. 목록을 새로고침해주세요.') })
   }))
   // Reference lab: the brand's saved reference content and the production guide drawn from each.
+  // The shared reference gallery and the brand's own library. Saving copies one entry into the brand's reference lab.
+  app.get('/unified/library', route(async (req, res) => {
+    const { brandId, scope = 'public', category = '', platform = '', q = '', sort = 'views', page = '1' } = req.query
+    if (!['public', 'brand'].includes(scope) || !/^[a-z_]{0,30}$/.test(category) || !['', 'youtube', 'instagram', 'tiktok'].includes(platform) || !['views', 'newest'].includes(sort) || typeof q !== 'string' || q.length > 100 || !/^\d{1,4}$/.test(page)) throw fail(422, '조회 조건을 확인해주세요.')
+    const connection = await connected(req, brandId, false)
+    const data = await remote(req, brandId, connection, 'library?' + new URLSearchParams({ scope, category, platform, q, sort, page }))
+    // A poster stored by ContentFlow is served from its own address.
+    res.json({ data: { ...data, entries: (data.entries || []).map(({ thumbnailPath, ...entry }) => ({ ...entry, thumbnail: entry.thumbnail || (/^\/studio\/reference-library\/\d+\/thumbnail$/.test(thumbnailPath || '') ? CONTENTFLOW_ORIGIN + thumbnailPath : '') })) } })
+  }))
+  app.post('/unified/library/save', route(async (req, res) => {
+    const { brandId, entryId } = req.body || {}
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `library/${threadId(entryId)}/save`, {}, '라이브러리 자료를 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+  }))
   app.get('/unified/references', route(async (req, res) => {
     const { brandId, contentType = '' } = req.query
     if (!['', 'shortform', 'image', 'article'].includes(contentType)) throw fail(422, '콘텐츠 유형을 확인해주세요.')

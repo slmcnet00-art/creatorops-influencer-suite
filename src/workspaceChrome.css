@@ -171,3 +171,24 @@
 .ob-extra{border-top:1px solid var(--wc-line);margin-top:14px;padding-top:12px}
 .ob-extra h4{margin:0 0 6px;font-size:14px}
 .ob-result{display:grid;gap:4px}.ob-result ul{margin:0;padding-left:18px}
+.ol-grid{list-style:none;margin:12px 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.ol-card{border:1px solid var(--wc-line);border-radius:12px;overflow:hidden;background:#fff;display:flex;flex-direction:column}
+.ol-thumb{position:relative;aspect-ratio:4/5;background:#eef0f3;overflow:hidden}
+.ol-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.ol-thumb-empty{position:absolute;inset:0;display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;color:#7a8394;font-size:12px}
+.ol-views{position:absolute;left:8px;bottom:8px;background:rgba(15,18,25,.82);color:#fff;border-radius:6px;padding:4px 8px;font-weight:700;font-size:15px;display:grid;line-height:1.25}
+.ol-views small{font-weight:400;font-size:10px;opacity:.85}
+.ol-body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
+.ol-body h4{margin:0;font-size:14px;line-height:1.35}
+.ol-meta,.ol-sub{margin:0;font-size:12px;color:#5b6474}
+.ol-platform{color:#1f2937}.ol-instagram{color:#b0246b}.ol-youtube{color:#c4302b}
+.ol-format{font-size:12px;color:#5b6474}.ol-format p{margin:4px 0 0}
+.ol-dates{margin:0;font-size:11.5px;color:#5b6474;display:grid;gap:2px}.ol-dates div{display:flex;gap:6px}.ol-dates dt,.ol-dates dd{margin:0}
+.ol-actions{margin-top:auto;padding-top:8px;border-top:1px solid var(--wc-line);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ol-actions a.iw-button{display:inline-flex;gap:4px;align-items:center;text-decoration:none}
+.ol-saved{font-size:12px;color:#0a7a4b;font-weight:600}
+.ol-search{display:flex;gap:6px}.ol-search input{width:170px}
+.ol-select{display:flex;gap:6px;align-items:center;font-size:12px}
+.ol-categories{flex-wrap:wrap;margin-top:10px}
+.ol-pages{display:flex;gap:12px;align-items:center;justify-content:center;margin:8px 0;font-size:13px}
+.or-view{margin-bottom:12px}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { OwnedLibrary } from './OwnedLibrary.jsx'
 
 const PLATFORM = { youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok', threads: 'Threads', facebook: 'Facebook', twitter: 'X', blog: '블로그', other: '기타' }
 const TYPE = { shortform: '숏폼', image: '이미지·카드뉴스', article: '글' }
@@ -45,7 +46,15 @@ function Detail({ id, brandId, canWrite, request, onChanged }) {
 }
 
 // The brand's reference lab: content worth learning from, and the production guide drawn from each.
-export function OwnedReferences({ brandId, canWrite, request }) {
+export function OwnedReferences(props) {
+  const [view, setView] = useState('library')
+  return <>
+    <div role="group" aria-label="레퍼런스 보기" className="oi-filter or-view">{[['library', '라이브러리'], ['mine', '내 레퍼런스']].map(([id, label]) => <button type="button" key={id} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}</div>
+    {view === 'library' ? <OwnedLibrary {...props}/> : <MyReferences {...props}/>}
+  </>
+}
+
+function MyReferences({ brandId, canWrite, request }) {
   const [type, setType] = useState(''), [data, setData] = useState(null), [error, setError] = useState(''), [tick, setTick] = useState(0)
   const [form, setForm] = useState(null), [busy, setBusy] = useState(false), [saveError, setSaveError] = useState(''), [notice, setNotice] = useState(''), [openId, setOpenId] = useState(null)
   useEffect(() => {

@@ -484,3 +484,28 @@ test('대량 제작 예약·현지화: 작성 권한 팀원만, 형식 검증 �
     assert.match((await (await post('localize', local)).json()).message, /초안 생성을 허용하지/)
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('레퍼런스 라이브러리: 읽기는 모두, 저장은 작성 권한 팀원만, 저장된 미리보기 경로만 ContentFlow 주소로 바꾼다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 67).toString('base64') }, code = 'cfu_' + 'l'.repeat(43), calls = []
+  let role = 'Analyst'
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  const entries = [{ entryId: 1, thumbnail: 'https://cdn.example.com/a.jpg', thumbnailPath: '' }, { entryId: 2, thumbnail: '', thumbnailPath: '/studio/reference-library/2/thumbnail' }, { entryId: 3, thumbnail: '', thumbnailPath: '//evil.example/x' }]
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(options.method === 'POST' ? { reference: { id: 9 }, existing: false } : { entries, total: 3, page: 1, pages: 1, categories: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const save = entryId => fetch(base + '/unified/library/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, entryId }) })
+  try {
+    for (const bad of ['scope=all', 'platform=blog', 'sort=x', 'page=abc', 'category=A%20B', 'q=' + 'a'.repeat(101)]) assert.equal((await fetch(base + '/unified/library?brandId=7&' + bad)).status, 422, bad)
+    assert.equal(calls.length, 0)
+    const listed = await (await fetch(base + '/unified/library?brandId=7&category=food&q=dip&page=2')).json()
+    assert.equal(calls[0].url, CONTENTFLOW_ORIGIN + '/unified/bridge/library?scope=public&category=food&platform=&q=dip&sort=views&page=2')
+    assert.deepEqual(listed.data.entries, [{ entryId: 1, thumbnail: 'https://cdn.example.com/a.jpg' }, { entryId: 2, thumbnail: CONTENTFLOW_ORIGIN + '/studio/reference-library/2/thumbnail' }, { entryId: 3, thumbnail: '' }])
+    assert.equal((await save(2)).status, 403)
+    role = 'Marketer'
+    assert.equal((await save('2/x')).status, 422)
+    const done = await save(2)
+    assert.deepEqual([done.status, (await done.json()).data.existing, calls.at(-1).url], [200, false, CONTENTFLOW_ORIGIN + '/unified/bridge/library/2/save'])
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})
