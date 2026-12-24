@@ -43,12 +43,12 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     // the code to the member who connected it, so calls keep presenting that member's scope.
     return { id: data[0].id, connectedBy: data[0].metadata.actorId || req.workspaceUser.id, ...unseal(data[0].metadata.encryptedConnection, env) }
   }
-  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references|autoscan|accounts\/|batches|generation\/|avatars)/.test(path)) {
+  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references|autoscan|accounts\/|batches|generation\/|avatars|keywords$)/.test(path)) {
     const { code, connectedBy = req.workspaceUser.id } = connection
-    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^(drafts\/(shortform|image|article)|(references|batches)\/\d+\/(analyze|generate|localize)|metrics\/refresh)$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
+    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^(drafts\/(shortform|image|article)|(references|batches)\/\d+\/(analyze|generate|localize)|metrics\/refresh|keywords)$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
     // A failed generation says why (no AI key, generation not allowed): pass that on instead of a generic message.
-    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$|batches\/\d+\/(generate|review|schedule|localize)$|generation\/|avatars)/.test(path) && body ? [403, 409, 422, 502] : /^(posts\/|autoscan\/save$|accounts\/)/.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
+    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$|batches\/\d+\/(generate|review|schedule|localize)$|generation\/|avatars|keywords$)/.test(path) && body ? [403, 409, 422, 502] : /^(posts\/|autoscan\/save$|accounts\/)/.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
     if (!response.ok) { await response.body?.cancel(); throw fail([401, 403, 409, 422].includes(response.status) ? response.status : 502, response.status === 409 ? '기존 전달 버전과 내용이 다릅니다. 새 기획으로 저장한 뒤 전달해주세요.' : 'ContentFlow 연결·브랜드 권한을 확인해주세요. 기존 데이터는 변경하지 않았습니다.') }
     return response.json()
   }
@@ -179,6 +179,28 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     res.json({ data: await remote(req, req.body?.brandId, connection, 'metrics/refresh', {}) })
   }))
   // Wording edits of a stored draft. ContentFlow keeps the first version and refuses an edit that drops the plan's confirmed phrases.
+  // Naver Blog has no publishing connection: the team copies the prepared post, publishes it by hand and records the address.
+  app.get('/unified/drafts/naver', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'drafts/' + threadId(req.query.itemId) + '/naver', undefined, '글 초안을 찾을 수 없습니다.') })
+  }))
+  app.post('/unified/drafts/naver/ready', route(async (req, res) => {
+    const input = req.body || {}, id = threadId(input.itemId), connection = await connected(req, input.brandId, true)
+    res.json({ data: await remote(req, input.brandId, connection, 'drafts/' + id + '/naver/ready', {}, '글 초안을 찾을 수 없습니다.') })
+  }))
+  app.post('/unified/drafts/naver/published', route(async (req, res) => {
+    const input = req.body || {}, id = threadId(input.itemId), url = text(input.url, 500).trim()
+    if (!/^https:\/\/(blog\.naver\.com|m\.blog\.naver\.com|naver\.me)\/[^\s]+$/.test(url)) throw fail(422, '발행한 네이버 블로그 글의 https 주소를 입력해주세요.')
+    const connection = await connected(req, input.brandId, true)
+    res.json({ data: await remote(req, input.brandId, connection, 'drafts/' + id + '/naver/published', { url }, '글 초안을 찾을 수 없습니다.') })
+  }))
+  // Keyword ideas for a topic (AI suggestions, billed like a draft).
+  app.post('/unified/keywords', route(async (req, res) => {
+    const input = req.body || {}, topic = text(input.topic, 200).trim()
+    if (topic.length < 2 || !['한국', '미국', '일본', '글로벌'].includes(input.market)) throw fail(422, '주제와 시장을 확인해주세요.')
+    const connection = await connected(req, input.brandId, true)
+    res.json({ data: await remote(req, input.brandId, connection, 'keywords', { topic, market: input.market }) })
+  }))
   app.post('/unified/drafts/edit', route(async (req, res) => {
     const { brandId, itemId, variant, fields } = req.body || {}
     if (!fields || typeof fields !== 'object' || Array.isArray(fields) || !Object.keys(fields).length || Object.keys(fields).length > 12) throw fail(422, '고칠 내용을 입력해주세요.')

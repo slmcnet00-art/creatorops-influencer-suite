@@ -102,6 +102,8 @@ try {
   ;[s, b] = await call('library/save', { brandId: 7, entryId: 999999 }); step('레퍼런스 라이브러리: 없는 자료 저장은 거절', s === 404, JSON.stringify(b))
   ;[s, b] = await call('library/search?brandId=7&q=' + encodeURIComponent('세럼')); step('레퍼런스 새로 찾기: 검색 키가 없으면 실행하지 못했다고 알림', s === 200 && b.data.videos.length === 0 && b.data.unavailable.length > 0, JSON.stringify(b).slice(0, 240))
   ;[s, b] = await call('references/lookup?brandId=7&url=' + encodeURIComponent('https://example.com/a')); step('레퍼런스 주소 불러오기: 허용하지 않는 주소는 거절', s === 422, JSON.stringify(b))
+  ;[s, b] = await call('keywords', { brandId: 7, topic: '수분 세럼', market: '한국' }); step('키워드 추천: AI 키 없으면 사유 안내', s === 502 && /AI/.test(b.message), s + ' ' + JSON.stringify(b))
+  ;[s, b] = await call('drafts/naver?brandId=7&itemId=999999'); step('네이버 발행: 없는 글은 404', s === 404, s + ' ' + JSON.stringify(b))
   ;[s, b] = await call('metrics/refresh', { brandId: 7 }); step('지표 새로고침: 발행 콘텐츠가 없으면 0건', s === 200 && b.data.checked === 0 && b.data.updated === 0, JSON.stringify(b))
   ;[s, b] = await call('seo/sites?brandId=7'); step('검색 순위: Google 미연결 브랜드는 안내만', s === 200 && b.data.googleConnected === false && b.data.sites.length === 0, JSON.stringify(b.data || b))
   ;[s, b] = await call('seo/rank', { brandId: 7, siteUrl: 'https://example.invalid/', days: 28, keywords: [] }); step('검색 순위: Google 미연결이면 조회 거절', s === 409 && /Google/.test(b.message), s + ' ' + b.message)

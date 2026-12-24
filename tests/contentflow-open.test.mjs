@@ -577,3 +577,34 @@ test('레퍼런스 리믹스: 조회는 보기 권한, 만들기는 작성 권�
     assert.deepEqual([refused.status, /사용 근거가 확인되지 않아/.test((await refused.json()).message)], [409, true])
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('네이버 블로그 수동 발행과 키워드 추천: 작성 권한과 주소·입력 검증을 거친다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 83).toString('base64') }, code = 'cfu_' + 'n'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { state: 'ready' } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = (path, body) => fetch(base + '/unified/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  const bridge = CONTENTFLOW_ORIGIN + '/unified/bridge/'
+  try {
+    assert.equal((await fetch(base + '/unified/drafts/naver?brandId=7&itemId=12')).status, 200)
+    assert.deepEqual([calls[0].url, calls[0].options.method], [bridge + 'drafts/12/naver', 'GET'])
+    for (const [path, body] of [['drafts/naver/ready', { itemId: 12 }], ['drafts/naver/published', { itemId: 12, url: 'https://blog.naver.com/brand/1' }], ['keywords', { topic: '수분 세럼', market: '한국' }]]) assert.equal((await post(path, body)).status, 403, path)
+    role = 'Marketer'; calls.length = 0
+    for (const bad of ['http://blog.naver.com/brand/1', 'https://blog.naver.com.evil.test/a', 'https://example.com/a', 'https://blog.naver.com/', 'https://blog.naver.com/a b']) assert.equal((await post('drafts/naver/published', { itemId: 12, url: bad })).status, 422, bad)
+    for (const bad of [{ topic: 'a', market: '한국' }, { topic: '수분 세럼', market: '화성' }, { market: '한국' }]) assert.equal((await post('keywords', bad)).status, 422, JSON.stringify(bad))
+    assert.equal((await post('drafts/naver/ready', { itemId: 'x' })).status, 422)
+    assert.equal(calls.length, 0)
+    assert.equal((await post('drafts/naver/ready', { itemId: 12 })).status, 200)
+    assert.equal((await post('drafts/naver/published', { itemId: 12, url: ' https://m.blog.naver.com/brand/223 ' })).status, 200)
+    assert.equal((await post('keywords', { topic: ' 수분 세럼 ', market: '일본' })).status, 200)
+    assert.deepEqual(calls.map(c => [c.url.replace(bridge, ''), c.options.method, JSON.parse(c.options.body)]), [['drafts/12/naver/ready', 'POST', {}], ['drafts/12/naver/published', 'POST', { url: 'https://m.blog.naver.com/brand/223' }], ['keywords', 'POST', { topic: '수분 세럼', market: '일본' }]])
+    reply = { status: 502, body: { detail: 'AI API 키가 필요합니다.' } }
+    assert.equal((await (await post('keywords', { topic: '수분 세럼', market: '한국' })).json()).message, 'AI API 키가 필요합니다.')
+    reply = { status: 409, body: { detail: '이미 발행 완료로 기록된 글입니다.' } }
+    assert.equal((await (await post('drafts/naver/ready', { itemId: 12 })).json()).message, '이미 발행 완료로 기록된 글입니다.')
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

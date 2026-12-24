@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { GenerationJobs } from './OwnedGeneration.jsx'
 import { DraftEditor } from './OwnedDraftEdit.jsx'
 import { ExternalLink, X } from 'lucide-react'
+import { KeywordIdeas, NaverPublish } from './OwnedArticleTools.jsx'
 import { contentflowLink } from '../shared/integratedWorkspace.js'
 
 const PLATFORMS = { youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok', facebook: 'Facebook', threads: 'Threads' }
@@ -124,7 +125,8 @@ export function OwnedDraftPanel({ target, brandId, canGenerate, canWrite = false
         {kind === 'shortform' && withPackage && <><label>영상 형식<select value={format} onChange={event => setFormat(event.target.value)}>{Object.entries(FORMATS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
           <label>제작 방식<select value={visualMode} onChange={event => setVisualMode(event.target.value)}>{Object.entries(VISUAL_MODES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label></>}
         {kind === 'article' && <><label>글 형식<select value={articleType} onChange={event => setArticleType(event.target.value)}>{ARTICLE_TYPES.map(item => <option key={item}>{item}</option>)}</select></label>
-          <label>분량<select value={wordCount} onChange={event => setWordCount(event.target.value)}>{WORD_COUNTS.map(item => <option key={item}>{item}</option>)}</select></label></>}
+          <label>분량<select value={wordCount} onChange={event => setWordCount(event.target.value)}>{WORD_COUNTS.map(item => <option key={item}>{item}</option>)}</select></label>
+          <KeywordIdeas brandId={brandId} request={request} topic={target.row.title || ''}/></>}
         {state.error && <p role="alert" className="iw-alert">{state.error}</p>}
         <div className="iw-actions"><button type="submit" className="iw-button iw-primary" disabled={state.busy}>{state.busy ? '만드는 중… (1~2분)' : `${DRAFT_KINDS[kind].label} 만들기`}</button></div>
       </form> : <p className="iw-context" role="status">{blockedReason}</p>)}
@@ -137,6 +139,7 @@ export function OwnedDraftPanel({ target, brandId, canGenerate, canWrite = false
         {draft.scripts.map((script, index) => <Script key={index} script={script} index={index} total={draft.scripts.length}/>)}
         {draft.image && <ImageBrief image={draft.image}/>}
         {draft.article && <Article article={draft.article}/>}
+        {draft.article && draft.itemId != null && <NaverPublish key={draft.itemId} itemId={draft.itemId} brandId={brandId} canWrite={canWrite} request={request} edited={edited}/>}
         {draft.itemId != null && <GenerationJobs itemId={draft.itemId} brandId={brandId} canWrite={canWrite} request={request}/>}
         {native && <p className="iw-context"><a href={native} target="_blank" rel="noreferrer">ContentFlow에서 열기 ({shown.next}) <ExternalLink size={12}/></a></p>}
       </>}

@@ -92,6 +92,7 @@ const states = {
   draft_approved: ['scheduled', '초안 승인'], batch_scheduled: ['scheduled', '예약 등록'],
   pending: ['scheduled', '예약 대기'], done: ['published', '발행 완료'],
   failed: ['attention', '실패'], draft_hold: ['attention', '보류'],
+  naver_publish_pending: ['scheduled', '네이버 발행 대기'], naver_published: ['published', '네이버 발행 완료'],
 }
 
 export function productionBoard(remote = {}, campaignId) {
