@@ -531,3 +531,23 @@ test('레퍼런스 주소 불러오기: 작성 권한 팀원만, https 주소만
     assert.match((await (await look('https://example.com/a')).json()).message, /https 주소만 불러올 수/)
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('레퍼런스 새로 찾기: 작성 권한 팀원만, 조건을 검증한 뒤 전달한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 73).toString('base64') }, code = 'cfu_' + 'f'.repeat(43), calls = []
+  let role = 'Analyst'
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify({ videos: [], unavailable: 'YouTube API 키가 설정되지 않았습니다.', filters: {} }), { status: 200, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const find = query => fetch(base + '/unified/library/search?brandId=7&' + query)
+  try {
+    assert.equal((await find('q=serum')).status, 403)
+    role = 'Marketer'
+    for (const bad of ['q=', 'q=' + 'a'.repeat(101), 'q=a&platform=blog', 'q=a&period=2y', 'q=a&region=kr', 'q=a&sort=x', 'q=a&minViews=-1', 'q=a&minViews=1e9']) assert.equal((await find(bad)).status, 422, bad)
+    assert.equal(calls.length, 0)
+    const done = await find('q=' + encodeURIComponent('수분 세럼') + '&platform=tiktok&region=JP&minViews=0')
+    assert.deepEqual([done.status, (await done.json()).data.unavailable, calls[0].url], [200, 'YouTube API 키가 설정되지 않았습니다.', CONTENTFLOW_ORIGIN + '/unified/bridge/reference-search?' + new URLSearchParams({ platform: 'tiktok', q: '수분 세럼', period: '', region: 'JP', sort: '', minViews: '0' })])
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

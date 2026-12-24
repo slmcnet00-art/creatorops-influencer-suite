@@ -371,6 +371,13 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     // A poster stored by ContentFlow is served from its own address.
     res.json({ data: { ...data, entries: (data.entries || []).map(({ thumbnailPath, ...entry }) => ({ ...entry, thumbnail: entry.thumbnail || (/^\/studio\/reference-library\/\d+\/thumbnail$/.test(thumbnailPath || '') ? CONTENTFLOW_ORIGIN + thumbnailPath : '') })) } })
   }))
+  // Looks for high-performing short videos. Candidates only; it uses the search provider's quota, so writing roles only.
+  app.get('/unified/library/search', route(async (req, res) => {
+    const { brandId, platform = 'youtube', period = '', region = '', sort = '', minViews = '' } = req.query, q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
+    if (!['youtube', 'instagram', 'tiktok'].includes(platform) || !q || q.length > 100 || !['', '1d', '3d', '7d', '30d'].includes(period) || !/^([A-Z]{2})?$/.test(region) || !['', 'velocity', 'viewCount', 'engagement'].includes(sort) || !/^\d{0,10}$/.test(minViews)) throw fail(422, '검색어와 조건을 확인해주세요.')
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, 'reference-search?' + new URLSearchParams({ platform, q, period, region, sort, ...(minViews === '' ? {} : { minViews }) })) })
+  }))
   app.post('/unified/library/save', route(async (req, res) => {
     const { brandId, entryId } = req.body || {}
     const connection = await connected(req, brandId, true)
