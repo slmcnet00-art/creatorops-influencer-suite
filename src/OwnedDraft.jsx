@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
 import { GenerationJobs } from './OwnedGeneration.jsx'
 import { DraftEditor } from './OwnedDraftEdit.jsx'
-import { ExternalLink, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { KeywordIdeas, NaverPublish } from './OwnedArticleTools.jsx'
-import { contentflowLink } from '../shared/integratedWorkspace.js'
 
 const PLATFORMS = { youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok', facebook: 'Facebook', threads: 'Threads' }
 const TONES = ['친근한', '전문적인', '유머러스한', '감성적인', '직설적인']
@@ -107,7 +106,7 @@ export function OwnedDraftPanel({ target, brandId, canGenerate, canWrite = false
     try { const result = await request('drafts/' + kind, { brandId, planItemId: Number(target.row.itemId), ...options }); setState({ draft: result.draft, busy: false, error: '' }); onCreated() }
     catch (e) { setState({ draft: null, busy: false, error: e.message }) }
   }
-  const { draft } = state, native = draft && contentflowLink(draft.url)
+  const { draft } = state
   const shown = DRAFT_KINDS[draft?.kind || (target.mode === 'view' ? target.row.contentType : kind)] || DRAFT_KINDS.shortform
   const references = (target.row.references || []).filter(item => item.title || item.url)
   const roles = new Set(references.map(item => item.role).filter(role => role === 'A' || role === 'B'))
@@ -141,7 +140,7 @@ export function OwnedDraftPanel({ target, brandId, canGenerate, canWrite = false
         {draft.article && <Article article={draft.article}/>}
         {draft.article && draft.itemId != null && <NaverPublish key={draft.itemId} itemId={draft.itemId} brandId={brandId} canWrite={canWrite} request={request} edited={edited}/>}
         {draft.itemId != null && <GenerationJobs itemId={draft.itemId} brandId={brandId} canWrite={canWrite} request={request}/>}
-        {native && <p className="iw-context"><a href={native} target="_blank" rel="noreferrer">ContentFlow에서 열기 ({shown.next}) <ExternalLink size={12}/></a></p>}
+        <p className="iw-context">다음 단계: 음성·이미지·영상 파일은 위의 파일 생성에서 만들고, 발행은 「예약·발행」 탭에서 예약합니다.</p>
       </>}
     </div>
   </section>
