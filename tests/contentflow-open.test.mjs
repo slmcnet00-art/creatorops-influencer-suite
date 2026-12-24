@@ -782,6 +782,9 @@ test('Metricool 자동 업로드: 조회는 보기 권한, 설정·실행은 작
   const post = (path, body) => fetch(base + '/unified/metricool/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
   const config = { name: ' 뷰티 ', token: ' metricool-token-1 ', metricoolBrandId: '123', folderId: 'folder_A-1', subfolderKeyword: '', networks: ['instagram'], tone: '친근한', language: '한국어', mediaType: 'video', delayHours: 2 }
   try {
+    reply = { status: 200, body: { review: 2, posts: 5, comment: '3', dm: -1, extra: 9 } }
+    assert.deepEqual((await (await fetch(base + '/unified/counts?brandId=7')).json()).data, { review: 2, posts: 5, comment: null, dm: null })
+    assert.equal(calls.pop().url, CONTENTFLOW_ORIGIN + '/unified/bridge/counts'); reply = { status: 200, body: { configs: [] } }
     const list = await fetch(base + '/unified/metricool?brandId=7')
     assert.deepEqual([list.status, calls[0].url], [200, CONTENTFLOW_ORIGIN + '/unified/bridge/metricool'])
     for (const [path, body] of [['save', config], ['brands', { token: config.token }], ['run', { configId: 3 }], ['delete', { configId: 3 }], ['toggle', { configId: 3, active: true }]]) assert.equal((await post(path, body)).status, 403, path)

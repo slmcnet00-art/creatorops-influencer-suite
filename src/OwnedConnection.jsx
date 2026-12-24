@@ -19,7 +19,7 @@ export default function OwnedConnection({ brand, remote, canWrite, request, onCo
     return () => controller.abort()
   }, [brand.id, brand.name, remote?.brandName, request])
   const send = async (path, body, message) => { if (busy) return; setBusy(true); setError('')
-    try { const data = await request(path, { brandId: brand.id, ...body }); setCode(''); setConfirming(false); onConnected(`${data.brandName} 브랜드를 ${message}`) } catch (e) { setError(e.message) } finally { setBusy(false) } }
+    try { const data = await request(path, { brandId: brand.id, ...body }); setCode(''); setConfirming(false); onConnected(`제작 브랜드 "${data.brandName}"을(를) ${message}`) } catch (e) { setError(e.message) } finally { setBusy(false) } }
   const issue = () => send('provision', { ...(target === 'new' ? { createBrand: true } : { targetBrandId: Number(target) }), permissions: allow }, target === 'new' ? '새로 만들어 연결했습니다.' : '연결했습니다.')
   const picked = info?.brands?.find(item => String(item.id) === target)?.name
   const nameTaken = info?.brands?.some(item => item.name === brand.name.trim())

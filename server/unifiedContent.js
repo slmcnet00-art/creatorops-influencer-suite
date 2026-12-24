@@ -369,6 +369,12 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
   // Metricool auto-upload for the brand: new videos in a Drive folder are captioned and scheduled through Metricool.
   // The Metricool token goes straight through to ContentFlow, which stores it encrypted; it never comes back.
   const token = value => { if (typeof value !== 'string' || value.trim().length < 10 || value.length > 500) throw fail(422, 'Metricool 토큰을 입력해주세요.'); return value.trim() }
+  // How much is waiting on each owned-production tab (review, schedule, comments, DMs).
+  app.get('/unified/counts', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    const data = await remote(req, req.query.brandId, connection, 'counts')
+    res.json({ data: Object.fromEntries(['review', 'posts', 'comment', 'dm'].map(key => [key, Number.isSafeInteger(data?.[key]) && data[key] >= 0 ? data[key] : null])) })
+  }))
   app.get('/unified/metricool', route(async (req, res) => {
     const connection = await connected(req, req.query.brandId, false)
     res.json({ data: await remote(req, req.query.brandId, connection, 'metricool') })
