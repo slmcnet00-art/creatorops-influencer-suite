@@ -43,12 +43,12 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     // the code to the member who connected it, so calls keep presenting that member's scope.
     return { id: data[0].id, connectedBy: data[0].metadata.actorId || req.workspaceUser.id, ...unseal(data[0].metadata.encryptedConnection, env) }
   }
-  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references|autoscan|accounts\/|batches|generation\/|avatars|keywords$|analyze$|account-(connect|wordpress)$|flow-steps$)/.test(path)) {
+  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references|autoscan|accounts\/|batches|generation\/|avatars|keywords$|analyze$|account-(connect|wordpress)$|flow-steps$|metricool)/.test(path)) {
     const { code, connectedBy = req.workspaceUser.id } = connection
-    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^(drafts\/(shortform|image|article)|(references|batches)\/\d+\/(analyze|generate|localize)|metrics\/refresh|keywords|analyze)$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
+    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^(drafts\/(shortform|image|article)|(references|batches)\/\d+\/(analyze|generate|localize)|metrics\/refresh|keywords|analyze|metricool\/\d+\/run)$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
     // A failed generation says why (no AI key, generation not allowed): pass that on instead of a generic message.
-    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$|batches\/\d+\/(generate|review|schedule|localize)$|generation\/|avatars|keywords$|analyze$)/.test(path) && body ? [403, 409, 422, 502] : /^(posts\/|autoscan\/save$|accounts\/|account-(connect|wordpress)$)/.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
+    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$|batches\/\d+\/(generate|review|schedule|localize)$|generation\/|avatars|keywords$|analyze$|metricool)/.test(path) && body ? [403, 409, 422, 502] : /^(posts\/|autoscan\/save$|accounts\/|account-(connect|wordpress)$)/.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
     if (!response.ok) { await response.body?.cancel(); throw fail([401, 403, 409, 422].includes(response.status) ? response.status : 502, response.status === 409 ? '기존 전달 버전과 내용이 다릅니다. 새 기획으로 저장한 뒤 전달해주세요.' : 'ContentFlow 연결·브랜드 권한을 확인해주세요. 기존 데이터는 변경하지 않았습니다.') }
     return response.json()
   }
@@ -328,6 +328,35 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
   // Drive folder auto-scan: new files in a folder become posts for one account. Saving leads to
   // publishing on real channels, so only writing roles reach it and ContentFlow checks its own permission.
   const folderId = value => { if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{0,200}$/.test(value)) throw fail(422, '폴더를 확인해주세요.'); return value }
+  // Metricool auto-upload for the brand: new videos in a Drive folder are captioned and scheduled through Metricool.
+  // The Metricool token goes straight through to ContentFlow, which stores it encrypted; it never comes back.
+  const token = value => { if (typeof value !== 'string' || value.trim().length < 10 || value.length > 500) throw fail(422, 'Metricool 토큰을 입력해주세요.'); return value.trim() }
+  app.get('/unified/metricool', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'metricool') })
+  }))
+  app.post('/unified/metricool/brands', route(async (req, res) => {
+    const body = { token: token(req.body?.token) }
+    const connection = await connected(req, req.body.brandId, true)
+    const data = await remote(req, req.body.brandId, connection, 'metricool/brands', body)
+    res.json({ data: { brands: (Array.isArray(data?.brands) ? data.brands : []).slice(0, 100).map(row => ({ id: String(row.id), label: String(row.label || row.id).slice(0, 120) })) } })
+  }))
+  app.post('/unified/metricool/save', route(async (req, res) => {
+    const input = req.body || {}
+    const body = { name: text(input.name, 80).trim(), token: token(input.token), metricoolBrandId: text(input.metricoolBrandId, 40).trim(), folderId: folderId(input.folderId), subfolderKeyword: text(input.subfolderKeyword, 80).trim(),
+      networks: input.networks, tone: input.tone, language: input.language, mediaType: input.mediaType, keywords: text(input.keywords, 300), customPrompt: text(input.customPrompt, 1000), delayHours: input.delayHours }
+    if (!body.name || !/^\d+$/.test(body.metricoolBrandId) || !body.folderId) throw fail(422, '이름, Metricool 브랜드, Drive 폴더를 확인해주세요.')
+    if (!Array.isArray(body.networks) || !body.networks.length || body.networks.length > 6 || body.networks.some(item => !['instagram', 'youtube', 'tiktok', 'facebook', 'threads', 'twitter'].includes(item))) throw fail(422, '올릴 채널을 하나 이상 선택해주세요.')
+    if (!Number.isInteger(body.delayHours) || body.delayHours < 1 || body.delayHours > 168 || [body.tone, body.language, body.mediaType].some(value => typeof value !== 'string' || value.length > 20)) throw fail(422, '말투·언어·영상 유형과 예약 지연 시간(1~168시간)을 확인해주세요.')
+    const connection = await connected(req, input.brandId, true)
+    res.json({ data: await remote(req, input.brandId, connection, 'metricool', body) })
+  }))
+  for (const action of ['toggle', 'delete', 'run']) app.post('/unified/metricool/' + action, route(async (req, res) => {
+    const { brandId, configId, active } = req.body || {}
+    if (action === 'toggle' && typeof active !== 'boolean') throw fail(422, '켜기·끄기를 확인해주세요.')
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `metricool/${threadId(configId)}/${action}`, action === 'toggle' ? { active } : {}, '자동 업로드 설정을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+  }))
   app.get('/unified/autoscan', route(async (req, res) => {
     const connection = await connected(req, req.query.brandId, false)
     res.json({ data: await remote(req, req.query.brandId, connection, 'autoscan') })

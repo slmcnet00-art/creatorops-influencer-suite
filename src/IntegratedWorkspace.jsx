@@ -5,6 +5,7 @@ import { SectionTabs } from './WorkspaceChrome.jsx'
 import { OwnedInbox } from './OwnedInbox.jsx'
 import OwnedAutomations from './OwnedAutomations.jsx'
 import OwnedAccounts from './OwnedAccounts.jsx'
+import OwnedMetricool from './OwnedMetricool.jsx'
 import { OwnedPosts, OwnedReview } from './OwnedPosts.jsx'
 import { OwnedDraftPanel } from './OwnedDraft.jsx'
 import { OwnedSeo } from './OwnedSeo.jsx'
@@ -164,7 +165,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
       {remote?.connected && boardView === 'avatar' && <OwnedAvatars brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'lab' && <OwnedReferences brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'strategy' && <OwnedStrategy brandId={brand.id} canWrite={canWrite} request={request}/>}
-      {remote?.connected && boardView === 'autoscan' && <OwnedAutoScan brandId={brand.id} canWrite={canWrite} request={request}/>}
+      {remote?.connected && boardView === 'autoscan' && <><OwnedAutoScan brandId={brand.id} canWrite={canWrite} request={request}/><OwnedMetricool brandId={brand.id} canWrite={canWrite} request={request}/></>}
       {remote?.connected && boardView === 'seo' && <OwnedSeo brandId={brand.id} request={request}/>}
       {remote?.connected && boardView === 'accounts' && <OwnedAccounts brandId={brand.id} canWrite={canWrite} request={request}/>}
       {(boardView === 'board' || (boardView === 'posts' && !remote?.connected)) && <>
@@ -177,7 +178,6 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
       {remote?.nextDraftCursor && <div className="iw-actions">{button(loading ? '추가 제작물 확인 중…' : '이전 제작물 계속 불러오기', () => { setLoading(true); setContinuation({scope:campaignScope,kind:'drafts',cursor:remote.nextDraftCursor,baseline:remote}) }, false, loading)}<span>이전 기록을 더 확인할 수 있습니다.</span></div>}
       {remote?.nextPostCursor && <div className="iw-actions">{button(loading ? '추가 발행 기록 확인 중…' : '이전 발행 기록 계속 불러오기', () => { setLoading(true); setContinuation({scope:campaignScope,kind:'posts',cursor:remote.nextPostCursor,baseline:remote}) }, false, loading)}</div>}
       {remote?.connected && <div className="iw-pagination">{button('이전', () => changePage(page-1), false, loading || page <= 1)}<span>{campaign ? '캠페인' : '브랜드'} 기록 {page}페이지 · 기획 최대 20개와 연결 제작물</span>{button('다음', () => changePage(page+1), false, loading || !hasMoreProductionPages(remote))}</div>}
-      <details className="iw-native-tools"><summary>ContentFlow에 남은 관리자 도구</summary><p>제작·분석·성과 기능은 모두 이 화면으로 옮겼습니다. 아래는 브랜드 구분 없이 관리자만 쓰는 도구라 ContentFlow에 남겨 두었습니다. Drive 폴더 자동 업로드는 위의 "폴더 자동 스캔" 탭에서 브랜드별로 설정하고, 채널 계정 로그인은 "채널 계정" 탭의 안내를 따릅니다.</p><div className="iw-tool-groups">{[['파일 자동화',[['Metricool 자동 업로드 (관리자 전용)','/agent/']]]].map(([name,links]) => <section key={name}><h3>{name}</h3>{links.map(([label,path]) => <NativeLink key={path} path={path}>{label}</NativeLink>)}</section>)}</div></details>
           </>}
     </>}
 

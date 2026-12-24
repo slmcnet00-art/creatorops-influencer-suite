@@ -763,3 +763,34 @@ test('채널 계정 해제와 WordPress 연결: 작성 권한 팀원만, 비밀�
     assert.deepEqual([calls.at(-1).url, calls.at(-1).options.method], [CONTENTFLOW_ORIGIN + '/unified/bridge/accounts/3/disconnect', 'POST'])
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('Metricool 자동 업로드: 조회는 보기 권한, 설정·실행은 작성 권한이며 토큰은 검증 후 그대로 넘긴다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 102).toString('base64') }, code = 'cfu_' + 'f'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { configs: [] } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = (path, body) => fetch(base + '/unified/metricool/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  const config = { name: ' 뷰티 ', token: ' metricool-token-1 ', metricoolBrandId: '123', folderId: 'folder_A-1', subfolderKeyword: '', networks: ['instagram'], tone: '친근한', language: '한국어', mediaType: 'video', delayHours: 2 }
+  try {
+    const list = await fetch(base + '/unified/metricool?brandId=7')
+    assert.deepEqual([list.status, calls[0].url], [200, CONTENTFLOW_ORIGIN + '/unified/bridge/metricool'])
+    for (const [path, body] of [['save', config], ['brands', { token: config.token }], ['run', { configId: 3 }], ['delete', { configId: 3 }], ['toggle', { configId: 3, active: true }]]) assert.equal((await post(path, body)).status, 403, path)
+    role = 'Marketer'
+    for (const bad of [{ token: 'short' }, { name: ' ' }, { metricoolBrandId: 'abc' }, { folderId: '' }, { folderId: 'a/b' }, { networks: [] }, { networks: ['wordpress'] }, { delayHours: 0 }, { delayHours: 1.5 }, { tone: 7 }]) assert.equal((await post('save', { ...config, ...bad })).status, 422, JSON.stringify(bad))
+    assert.equal((await post('toggle', { configId: 3, active: 'yes' })).status, 422); assert.equal((await post('run', { configId: 'x' })).status, 422); assert.equal((await post('brands', { token: 'x' })).status, 422)
+    assert.equal(calls.length, 1)
+    reply = { status: 200, body: { config: { id: 3 } } }
+    assert.equal((await post('save', config)).status, 200)
+    assert.deepEqual([calls[1].url, JSON.parse(calls[1].options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/metricool', { ...config, name: '뷰티', token: 'metricool-token-1', keywords: '', customPrompt: '' }])
+    await post('toggle', { configId: 3, active: true }); assert.deepEqual([calls[2].url, JSON.parse(calls[2].options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/metricool/3/toggle', { active: true }])
+    await post('run', { configId: 3 }); assert.equal(calls[3].url, CONTENTFLOW_ORIGIN + '/unified/bridge/metricool/3/run')
+    reply = { status: 200, body: { brands: [{ id: 123, label: '우리', secret: 'x' }] } }
+    assert.deepEqual((await (await post('brands', { token: config.token })).json()).data, { brands: [{ id: '123', label: '우리' }] })
+    reply = { status: 409, body: { detail: '이 브랜드에 Google Drive가 연결돼 있지 않습니다.' } }
+    assert.equal((await (await post('toggle', { configId: 3, active: true })).json()).message, '이 브랜드에 Google Drive가 연결돼 있지 않습니다.')
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})
