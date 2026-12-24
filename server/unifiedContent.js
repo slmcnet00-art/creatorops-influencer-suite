@@ -167,7 +167,7 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     res.json({ data: await remote(req, req.query.brandId, connection, 'drafts/' + threadId(req.query.itemId), undefined, '제작 결과를 찾을 수 없습니다.') })
   }))
   app.post('/unified/drafts/:kind', route(async (req, res) => {
-    const { brandId, planItemId, platform, tone = '친근한', articleType = '블로그 포스트', wordCount = '800자' } = req.body || {}, kind = req.params.kind
+    const { brandId, planItemId, platform, tone = '친근한', articleType = '블로그 포스트', wordCount = '800자', format = 'problem', visualMode = 'mixed' } = req.body || {}, kind = req.params.kind
     if (!['shortform', 'image', 'article'].includes(kind)) throw fail(404, '지원하지 않는 제작 형식입니다.')
     const options = { planItemId: Number(threadId(planItemId)) }
     if (kind === 'article') {
@@ -181,6 +181,12 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     if (kind === 'shortform') {
       if (!['친근한', '전문적인', '유머러스한', '감성적인', '직설적인'].includes(tone)) throw fail(422, '톤을 확인해주세요.')
       options.tone = tone
+      // The shooting package adds a cut list, preparation checklist, proof scenes and DM drafts.
+      if (req.body?.package === true) {
+        if (!['template', 'before_after', 'meme', 'information', 'problem', 'story', 'caption'].includes(format)) throw fail(422, '영상 형식을 확인해주세요.')
+        if (!['food', 'avatar', 'text', 'mixed'].includes(visualMode)) throw fail(422, '제작 방식을 확인해주세요.')
+        Object.assign(options, { package: true, format, visualMode })
+      }
     }
     const connection = await connected(req, brandId, true)
     res.json({ data: await remote(req, brandId, connection, 'drafts/' + kind, options, '전달된 기획을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
