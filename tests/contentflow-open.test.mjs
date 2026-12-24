@@ -551,3 +551,29 @@ test('레퍼런스 새로 찾기: 작성 권한 팀원만, 조건을 검증한 �
     assert.deepEqual([done.status, (await done.json()).data.unavailable, calls[0].url], [200, 'YouTube API 키가 설정되지 않았습니다.', CONTENTFLOW_ORIGIN + '/unified/bridge/reference-search?' + new URLSearchParams({ platform: 'tiktok', q: '수분 세럼', period: '', region: 'JP', sort: '', minViews: '0' })])
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })
+
+test('레퍼런스 리믹스: 조회는 보기 권한, 만들기는 작성 권한과 형식 검증을 거친다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 79).toString('base64') }, code = 'cfu_' + 'x'.repeat(43), calls = []
+  let role = 'Analyst', reply = { status: 200, body: { remix: { itemId: 9 }, remixes: [] } }
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({ brand: {}, campaigns: [] }),
+    fetchImpl: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(reply.body), { status: reply.status, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  const post = body => fetch(base + '/unified/references/remix', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId: 7, ...body }) })
+  const good = { referenceId: 4, template: 'commentary', rightsBasis: 'owned_upload', rightsCertified: true, platform: 'instagram', topic: ' 세럼 ' }
+  try {
+    assert.equal((await fetch(base + '/unified/references/remix?brandId=7&referenceId=4')).status, 200)
+    assert.equal(calls.pop().url, CONTENTFLOW_ORIGIN + '/unified/bridge/references/4/remix')
+    assert.equal((await post(good)).status, 403)
+    role = 'Marketer'
+    for (const bad of [{ ...good, referenceId: 'x' }, { ...good, template: 'a b' }, { ...good, rightsBasis: 'Owned' }, { ...good, platform: 'blog' }, { ...good, rightsCertified: 'yes' }, { ...good, evidenceUrl: 'http://a' }]) assert.equal((await post(bad)).status, 422, JSON.stringify(bad))
+    assert.equal(calls.length, 0)
+    assert.equal((await post(good)).status, 200)
+    assert.deepEqual([calls[0].url, JSON.parse(calls[0].options.body)], [CONTENTFLOW_ORIGIN + '/unified/bridge/references/4/remix', { template: 'commentary', rightsBasis: 'owned_upload', rightsCertified: true, platform: 'instagram', topic: '세럼', ctaKeyword: '', evidenceNote: '', evidenceUrl: '' }])
+    reply = { status: 409, body: { detail: '사용 근거가 확인되지 않아 만들지 않았습니다. 확인 체크와 증빙을 다시 봐주세요.' } }
+    const refused = await post({ ...good, rightsCertified: false })
+    assert.deepEqual([refused.status, /사용 근거가 확인되지 않아/.test((await refused.json()).message)], [409, true])
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})

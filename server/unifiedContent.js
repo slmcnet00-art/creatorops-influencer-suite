@@ -396,6 +396,18 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const connection = await connected(req, req.query.brandId, true)
     res.json({ data: await remote(req, req.query.brandId, connection, 'references-lookup?url=' + encodeURIComponent(url)) })
   }))
+  // Remix: a production plan built on a reference. ContentFlow's rights rule decides whether one may be made.
+  app.get('/unified/references/remix', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'references/' + threadId(req.query.referenceId) + '/remix', undefined, '레퍼런스를 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+  }))
+  app.post('/unified/references/remix', route(async (req, res) => {
+    const input = req.body || {}, id = threadId(input.referenceId), evidenceUrl = text(input.evidenceUrl, 2000).trim()
+    if (!/^[a-z0-9_-]{1,60}$/.test(input.template) || !/^[a-z_]{1,40}$/.test(input.rightsBasis) || !['instagram', 'youtube', 'tiktok'].includes(input.platform) || typeof input.rightsCertified !== 'boolean') throw fail(422, '리믹스 방식과 사용 근거를 확인해주세요.')
+    if (evidenceUrl && !/^https:\/\/[^\s]+$/.test(evidenceUrl)) throw fail(422, '증빙 주소는 https:// 로 시작해야 합니다.')
+    const connection = await connected(req, input.brandId, true)
+    res.json({ data: await remote(req, input.brandId, connection, 'references/' + id + '/remix', { template: input.template, rightsBasis: input.rightsBasis, rightsCertified: input.rightsCertified, platform: input.platform, topic: text(input.topic, 200).trim(), ctaKeyword: text(input.ctaKeyword, 40).trim(), evidenceNote: text(input.evidenceNote, 1000).trim(), evidenceUrl }, '레퍼런스를 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+  }))
   app.get('/unified/references/item', route(async (req, res) => {
     const connection = await connected(req, req.query.brandId, false)
     res.json({ data: await remote(req, req.query.brandId, connection, 'references/' + threadId(req.query.referenceId), undefined, '레퍼런스를 찾을 수 없습니다. 목록을 새로고침해주세요.') })

@@ -56,6 +56,9 @@ try {
   ;[s, b] = await call('strategies?brandId=7'); step('채널 전략 목록', s === 200 && b.data.strategies.some(row => row.channelName === '점검 채널' && row.shortformPerDay === 1), JSON.stringify(b).slice(0, 160))
   ;[s, b] = await call('references', { brandId: 7, platform: 'instagram', contentType: 'shortform', url: 'https://example.invalid/reel/1', title: '점검 레퍼런스', caption: '점검 캡션' }); const savedRef = b.data?.reference
   step('레퍼런스 저장', s === 200 && savedRef?.status === 'saved' && savedRef.viewCount === null, JSON.stringify(b).slice(0, 200))
+  if (savedRef?.id) { const remix = { brandId: 7, referenceId: savedRef.id, template: 'commentary', rightsBasis: 'owned_upload', platform: 'instagram' }
+    ;[s, b] = await call('references/remix', { ...remix, rightsCertified: false }); step('리믹스: 사용 근거 확인이 없으면 만들지 않음', s === 409, JSON.stringify(b))
+    ;[s, b] = await call('references/remix', { ...remix, rightsCertified: true }); step('리믹스: 근거를 확인하면 제작안 생성', s === 200 && b.data.remix.storyboard.length > 2 && b.data.remix.renderReady === false && b.data.remixes.length === 1, JSON.stringify(b).slice(0, 200)) }
   ;[s, b] = await call('references?brandId=7&contentType=shortform'); step('레퍼런스 목록', s === 200 && b.data.references.some(row => row.id === savedRef.id), JSON.stringify(b).slice(0, 120))
   ;[s, b] = await call('references/analyze', { brandId: 7, referenceId: savedRef.id }); step('레퍼런스 가이드: AI 키 없으면 사유 안내', s === 502 && /AI/.test(b.message), s + ' ' + b.message)
   ;[s, b] = await call('references/archive', { brandId: 7, referenceId: savedRef.id }); step('레퍼런스 보관', s === 200 && b.data.archived === true, JSON.stringify(b))

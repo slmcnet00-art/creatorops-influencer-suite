@@ -194,3 +194,4 @@
 .or-view{margin-bottom:12px}
 .or-lookup{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
 .or-search{margin-bottom:12px}
+.or-remix{margin:14px 0;padding-top:12px;border-top:1px solid var(--wc-line,#e5e7eb)}.or-remix-list{list-style:none;padding:0;margin:8px 0;display:grid;gap:8px}.or-remix-list>li{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.or-remix-body{flex-basis:100%}

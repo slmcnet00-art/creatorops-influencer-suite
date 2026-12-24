@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { OwnedLibrary } from './OwnedLibrary.jsx'
 import { ReferenceSearch } from './OwnedReferenceSearch.jsx'
+import { ReferenceRemix } from './OwnedReferenceRemix.jsx'
 
 const PLATFORM = { youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok', threads: 'Threads', facebook: 'Facebook', twitter: 'X', blog: '블로그', other: '기타' }
 const TYPE = { shortform: '숏폼', image: '이미지·카드뉴스', article: '글' }
@@ -37,6 +38,7 @@ function Detail({ id, brandId, canWrite, request, onChanged }) {
       <dl className="os-detail">{Object.entries(ref.guide.points).filter(([key]) => key !== 'production_prompt').map(([key, value]) => [<dt key={key}>{GUIDE[key] || key}</dt>, <dd key={key + ':v'}>{Array.isArray(value) ? value.join('\n') : value}</dd>])}</dl></section>
       : <p className="iw-context" role="status">아직 제작 가이드가 없습니다.{!hasSource ? ' 캡션·대본·메모 중 하나가 있어야 만들 수 있습니다.' : !data.analyzeEnabled ? ' 이 연결은 초안 생성을 허용하지 않아 여기서 만들 수 없습니다.' : ''}</p>}
     {error && <p role="alert" className="iw-alert">{error}</p>}
+    {ref.contentType === 'shortform' && <ReferenceRemix key={id} referenceId={id} brandId={brandId} canWrite={canWrite} request={request}/>}
     {canWrite && <div className="iw-actions">
       {data.analyzeEnabled && hasSource && <button type="button" className="iw-button iw-primary" disabled={Boolean(busy)} onClick={analyze}>{busy === 'analyze' ? '가이드 만드는 중…' : ref.guide ? '가이드 다시 만들기' : '제작 가이드 만들기'}</button>}
       <span className="oi-spacer"/>
