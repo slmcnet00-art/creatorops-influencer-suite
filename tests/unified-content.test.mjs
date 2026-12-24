@@ -21,6 +21,8 @@ test('shared handoff preserves the selected version, A/B and confirmed condition
   assert.ok(payload.text.includes(input.brand.mustKeep)); assert.equal(payload.brand.confirmedHook,input.brand.confirmedHook)
   assert.ok(!JSON.stringify(payload).includes('secret-contact')); assert.ok(!JSON.stringify(payload).includes('secret-key'))
   assert.throws(()=>handoffPayload({id:1},{name:'x'}),e=>e.status===422)
+  // A plan made with one reference, or none, is handed over as it is.
+  for (const kept of [1,0]) { const record=campaign.shortformPlans[0], one={...campaign,guideReferences:[],shortformPlans:[{...record,input:{...record.input,references:record.input.references.slice(0,kept)}}]}; assert.equal(handoffPayload(one,{name:'브랜드',brief:{}}).references.length,kept) }
 })
 test('connection binding separates workspace, brand and exact authenticated actor',()=>{
   assert.match(connectionScope('workspace',1,'actor'),/^[a-f0-9]{64}$/)
