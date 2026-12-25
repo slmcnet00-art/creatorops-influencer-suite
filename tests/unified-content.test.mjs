@@ -120,9 +120,6 @@ test('자체 채널 댓글·DM은 연결된 브랜드로만 조회하고, 답장
     assert.equal(calls[0].options.method,'GET')
     assert.equal(calls[0].options.headers['X-Workspace-Scope'],connectionScope('workspace','7','manager-1'))
     assert.equal((await fetch(base+'/unified/inbox?brandId=7&channel=email')).status,422)
-    assert.equal((await fetch(base+'/unified/inbox?brandId=7&channel=comment&status=automated')).status,200)
-    assert.equal(calls.at(-1).url,CONTENTFLOW_ORIGIN+'/unified/bridge/inbox?channel=comment&status=automated')
-    assert.equal((await fetch(base+'/unified/inbox?brandId=7&status=spam')).status,422)
     assert.equal((await fetch(base+'/unified/inbox?brandId=7&threadId=../flows')).status,422)
     // A read-only teammate cannot make the brand account speak.
     assert.equal((await post('/unified/inbox/reply',{brandId:7,threadId:12,message:'안녕하세요'})).status,403)
@@ -138,6 +135,9 @@ test('자체 채널 댓글·DM은 연결된 브랜드로만 조회하고, 답장
     assert.equal((await post('/unified/inbox/status',{brandId:7,threadId:12,status:'resolved'})).status,200)
     assert.equal((await fetch(base+'/unified/flows?brandId=7')).status,200)
     assert.equal(calls.at(-1).url,CONTENTFLOW_ORIGIN+'/unified/bridge/flows')
+    const automated=await fetch(base+'/unified/inbox?brandId=7&channel=comment&status=automated')
+    assert.equal(automated.status,200);assert.equal(calls.at(-1).url,CONTENTFLOW_ORIGIN+'/unified/bridge/inbox?channel=comment&status=automated')
+    assert.equal((await fetch(base+'/unified/inbox?brandId=7&status=spam')).status,422)
     remoteStatus=404
     const gone=await post('/unified/inbox/reply',{brandId:7,threadId:99,message:'안녕하세요'})
     assert.equal(gone.status,404);assert.match((await gone.json()).message,/대화를 찾을 수 없습니다/)
