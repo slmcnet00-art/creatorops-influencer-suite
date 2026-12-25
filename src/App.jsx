@@ -1,3 +1,18 @@
+import { buildFollowUpItem, followUpEligibility, followUpNumber, hasDuplicateSentOutreach, outreachIdempotencyKey } from './outreachFollowUp.js'
+import { adminConfigForWorkspace, policiesForWorkspace } from './adminConfigStorage.js'
+import { removeCampaignRecords, removePoolOutreach, tsvCell } from './workspaceCleanup.js'
+import { derivedSyncWarning, saveFailureStatus } from './saveStatus.js'
+import { keepConfirmedTerms, OPERATOR_CONFIRMED_SOURCE, outreachIsSent, planOutreachRebuild } from './outreachRebuild.js'
+import { applyRefreshResults, kstDayKey } from './trackingSchedule.js'
+import { dedupeExternalReportRows as dedupeExternalRows, reportRowsForBrand, reportRowsForCampaign, resolveReportUploadTarget, resolveTrackingRowCampaign, stampReportScope, getPayloadValue, parseMetricNumber, parseRatePercent, rateColumnIsFraction } from './externalReportParsing.js'
+import { NO_BRAND_ID, stripSeedRecords } from './operationalWorkspace.js'
+import { operatorMessage } from './apiErrorCopy.js'
+import { NavGroup, SectionTabs, WorkspaceTopBar } from './WorkspaceChrome.jsx'
+import { useOwnedWaiting } from './useOwnedSnapshot.js'
+import { creatorOutreachState } from '../shared/campaignProgress.js'
+import { parseMoney } from '../shared/money.js'
+import { clearGmailAuth, gmailAuthForUser, readGmailAuth, writeGmailAuth } from './gmailAuthStore.js'
+import { briefContextHints } from './briefAutoSetup.js'
 import DocumentReferenceCollector from './DocumentReferenceCollector.jsx'
 import { selectCampaignReference, attachDocumentReference } from '../shared/contentWorkflow.js'
 import ReferencePlanningActions from './ReferencePlanningActions.jsx'
@@ -30,7 +45,7 @@ import CreatorAccountGroupBadge from './CreatorAccountGroupBadge.jsx'
 import { creatorAudience } from '../shared/creatorProfilePresentation.js'
 import { campaignContactMessage, contactProductLabel, CONTACT_TEMPLATE_PRESETS, contactPresetId, withContactPreset } from '../shared/campaignContact.js'
 import { creatorGroupBrandId, creatorGroupsForBrand, normalizeCreatorGroups } from '../shared/creatorGroups.js'
-import { BRAND_SCOPED_ARRAY_KEYS, mergeBrandWorkspaceSnapshots } from '../shared/brandWorkspaceSnapshots.js'
+import { BRAND_SCOPED_ARRAY_KEYS, OWNER_REQUIRED_KEYS, mergeBrandWorkspaceSnapshots } from '../shared/brandWorkspaceSnapshots.js'
 import { referencedBrandCreatorIds } from '../shared/brandCreatorReferences.js'
 import { canWriteBrandWorkspace } from './workspacePermissions.js'
 import { buildReportXlsx, campaignWorkbookSheets } from './reportWorkbook.js'
@@ -49,7 +64,7 @@ import { reviewCampaignGuides } from '../shared/guideClaimReview.js'
 import { planCampaignBudget } from './campaignBudget.js'
 import { buildCandidateEvidence, validateCandidateAssessments, applyCandidateAssessments } from '../shared/evidenceRanking.js'
 import CampaignBudgetPanel from './CampaignBudgetPanel.jsx'
-import { nextDiscoveryId, discoverySelectionKey, matchesDiscoverySelection } from './discoveryIdentity.js'
+import { mergeRediscoveredCreator, nextDiscoveryId, discoverySelectionKey, matchesDiscoverySelection } from './discoveryIdentity.js'
 import { campaignGenerationInput, generationSourceInput, emptyBrandBrief } from '../shared/campaignGenerationInput.js'
 import { hasTrackingDestination, trackingLogTimestamp, invalidatePlaceholderTrackingLogs } from './trackingDestination.js'
 import { resolveCampaignBudget, buildNewCampaignAllocation } from './campaignCreationDefaults.js'
@@ -77,7 +92,6 @@ import {
   Download,
   Eye,
   Film,
-  ExternalLink,
   FileText,
   Filter,
   FolderOpen,
@@ -201,7 +215,6 @@ async function readSpreadsheet(file, options) {
 
 const STORE_KEY = 'creatorops.workspace.v2'
 const TRACKING_DAILY_REFRESH_KEY = 'creatorops.tracking.lastDailyRefresh'
-const GMAIL_AUTH_STORE_KEY = 'creatorops.gmailAuth.v1'
 const GMAIL_OAUTH_STATE_KEY = 'creatorops.gmailOAuthState.v1'
 const GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send'
 const DEFAULT_OUTREACH_MESSAGE_TYPE = 'gifted_seeding'
@@ -361,6 +374,9 @@ function formatApiRouteFailure(path, response, payload = {}, fallbackText = '') 
     fallbackText ||
     response?.statusText ||
     ''
+  // A known cause is shown as the action to take, not as a generic status hint.
+  const known = operatorMessage(upstreamMessage)
+  if (known) return known
   const detail = upstreamMessage ? ` (${String(upstreamMessage).replace(/\s+/g, ' ').slice(0, 180)})` : ''
   return `${path} · ${status || 'network'}: ${statusHints[status] || 'API 요청에 실패했습니다.'}${detail}`
 }
@@ -1693,16 +1709,6 @@ function buildContactPlan(creator, channelId, message = '', campaignName = '') {
   }
 }
 
-function hasDuplicateSentOutreach(item, outreach = []) {
-  if (!item?.creatorId || !item?.campaignId) return false
-  return outreach.some((candidate) =>
-    candidate.id !== item.id &&
-    candidate.creatorId === item.creatorId &&
-    candidate.campaignId === item.campaignId &&
-    (candidate.sentAt || candidate.status === '발송 완료'),
-  )
-}
-
 function buildOutreachTimeline(item = {}) {
   const events = [
     {
@@ -1750,6 +1756,7 @@ function normalizeCreator(creator) {
     profileUrl: creator.profileUrl ?? fallback?.profileUrl ?? '',
     preferredContactChannel: creator.preferredContactChannel ?? fallback?.preferredContactChannel,
     isDemo: creator.isDemo ?? fallback?.isDemo ?? false,
+    topics: Array.isArray(creator.topics) ? creator.topics : Array.isArray(fallback?.topics) ? fallback.topics : [],
   }
   return { ...nextCreator, preferredContactChannel: getRecommendedContactChannelId(nextCreator) }
 }
@@ -1832,6 +1839,37 @@ function formatActivityType(type = '') {
   return labels[normalized] ?? '기록'
 }
 
+// Connected to the team database (or started empty on purpose), the app holds operator data only.
+const OPERATIONAL_START = getBackendConfig().hasSupabase || import.meta.env.VITE_START_EMPTY === 'true'
+const seedRecordIndex = {
+  brandNames: defaultDemoBrandNames,
+  emptyBrief: emptyBrandBrief(defaultBrandBrief),
+  ids: {
+    campaigns: defaultDemoCampaignIds,
+    creators: defaultDemoCreatorIds,
+    creatorGroups: defaultDemoCreatorGroupIds,
+    outreach: defaultDemoOutreachIds,
+    recruitedPool: defaultDemoRecruitedPoolIds,
+    quotes: defaultDemoQuoteIds,
+    fulfillmentRecords: defaultDemoFulfillmentIds,
+    trackedPosts: defaultDemoTrackedPostIds,
+    recommendations: defaultDemoRecommendationIds,
+    activities: new Set(defaultWorkspace.activities.map((item) => item.id)),
+  },
+}
+const noBrandPlaceholder = {
+  id: NO_BRAND_ID,
+  name: '브랜드 없음',
+  owner: '',
+  color: '#94a3b8',
+  brief: { ...emptyBrandBrief(defaultBrandBrief), brandName: '' },
+}
+
+function loadWorkspace(saved) {
+  const workspace = normalizeWorkspace(saved)
+  return OPERATIONAL_START ? stripSeedRecords(workspace, seedRecordIndex) : workspace
+}
+
 function normalizeWorkspace(saved) {
   const isVerificationCreator = (creator) =>
     creator?.handle === '@open.metric.test' || creator?.name === '오픈메트릭 테스트'
@@ -1853,10 +1891,10 @@ function normalizeWorkspace(saved) {
           ? normalizeBrand({ ...brand, brief: { ...brand.brief, ...saved.brandBrief } }, index)
           : normalizeBrand(brand, index),
       )
-  const normalizedCampaigns = (saved?.campaigns?.length ? saved.campaigns : defaultWorkspace.campaigns).map((campaign) =>
+  const normalizedCampaigns = (Array.isArray(saved?.campaigns) ? saved.campaigns : defaultWorkspace.campaigns).map((campaign) =>
     normalizeCampaign(campaign, normalizedBrands),
   )
-  const normalizedCreators = (saved?.creators?.length
+  const normalizedCreators = (Array.isArray(saved?.creators)
     ? saved.creators.filter((creator) => !isVerificationCreator(creator) && !isLowQualitySavedCreator(creator))
     : defaultWorkspace.creators
   ).map((creator) => normalizeCreator(creator))
@@ -1914,7 +1952,7 @@ function normalizeWorkspace(saved) {
         rawIds: item.rawIds ?? item.dataContract?.rawIds ?? [],
         metricIds: item.metricIds ?? item.dataContract?.metricIds ?? [],
       })),
-    recommendations: saved?.recommendations?.length ? saved.recommendations : defaultWorkspace.recommendations,
+    recommendations: Array.isArray(saved?.recommendations) ? saved.recommendations : defaultWorkspace.recommendations,
     outreach: normalizedOutreach,
     recruitedPool: saved?.recruitedPool ?? defaultWorkspace.recruitedPool,
     quotes: saved?.quotes ?? defaultWorkspace.quotes,
@@ -1938,7 +1976,7 @@ function normalizeWorkspace(saved) {
     contentTemplates: Array.isArray(saved?.contentTemplates) ? saved.contentTemplates : defaultWorkspace.contentTemplates,
     operationalAlerts: Array.isArray(saved?.operationalAlerts) ? saved.operationalAlerts : defaultWorkspace.operationalAlerts,
     adminConfig: {
-      policies: Array.isArray(saved?.adminConfig?.policies) ? saved.adminConfig.policies : [],
+      policies: policiesForWorkspace(Array.isArray(saved?.adminConfig?.policies) ? saved.adminConfig.policies : []),
       automations: Array.isArray(saved?.adminConfig?.automations) ? saved.adminConfig.automations : [],
       updatedAt: saved?.adminConfig?.updatedAt ?? null,
       source: saved?.adminConfig?.source ?? 'local',
@@ -1992,8 +2030,9 @@ function buildBrandScopedWorkspace(workspace, brandId) {
     const campaignId = item.campaignId ?? item.campaign_id
     return campaignId == null || campaignIds.has(String(campaignId))
   }
+  const hasOwner = (item) => item && typeof item === 'object' && (item.brandId ?? item.brand_id ?? item.campaignId ?? item.campaign_id) != null
   const scoped = (key) =>
-    (workspace[key] ?? []).filter(belongsToBrand).map((item) =>
+    (workspace[key] ?? []).filter((item) => (!OWNER_REQUIRED_KEYS.has(key) || hasOwner(item)) && belongsToBrand(item)).map((item) =>
       item && typeof item === 'object' && item.brandId == null && item.brand_id == null ? { ...item, brandId } : item,
     )
   const creatorIds = referencedBrandCreatorIds({ brandId, creators: workspace.creators, campaigns,
@@ -2012,7 +2051,7 @@ function buildBrandScopedWorkspace(workspace, brandId) {
 }
 
 function mergeBrandCloudWorkspaces(workspace, snapshots = []) {
-  return normalizeWorkspace(mergeBrandWorkspaceSnapshots(workspace, snapshots))
+  return loadWorkspace(mergeBrandWorkspaceSnapshots(workspace, snapshots))
 }
 
 function usePersistentState(key, fallback) {
@@ -2020,9 +2059,9 @@ function usePersistentState(key, fallback) {
     try {
       const cached = initialWorkspaceCache(key)
       const saved = cached ? null : window.localStorage.getItem(key)
-      return normalizeWorkspace(cached || (saved ? JSON.parse(saved) : fallback))
+      return loadWorkspace(cached || (saved ? JSON.parse(saved) : fallback))
     } catch {
-      return normalizeWorkspace(fallback)
+      return loadWorkspace(fallback)
     }
   })
 
@@ -3755,6 +3794,8 @@ function normalizeContentReference(item) {
 }
 
 function isLowQualitySavedReference(item) {
+  // A monitored brand is saved with its homepage, not a post URL; content rules do not apply to it.
+  if ((item.referenceKind || item.trackingType) === 'brand') return false
   const platform = item.platform || inferPlatformFromUrl(item.url)
   if (['Instagram', 'TikTok'].includes(platform) && !isValidReferenceContentUrl(item.url, platform)) return true
 
@@ -4639,60 +4680,18 @@ function exportExcelWorkbook(filename, sheets) {
 }
 
 
-function normalizeRawKey(value) {
-  return String(value ?? '').toLowerCase().replace(/[^\u3131-\u318e\uac00-\ud7a3a-z0-9]+/gi, '')
-}
-
-function getPayloadValue(payload = {}, aliases = []) {
-  const entries = Object.entries(payload)
-  const normalizedAliases = aliases.map(normalizeRawKey).filter(Boolean)
-  const exact = entries.find(([key]) => normalizedAliases.includes(normalizeRawKey(key)))
-  if (exact) return exact[1]
-  const fuzzy = entries.find(([key]) =>
-    normalizedAliases.some((alias) => {
-      const normalizedKey = normalizeRawKey(key)
-      return normalizedKey && (normalizedKey.includes(alias) || alias.includes(normalizedKey))
-    }),
-  )
-  return fuzzy?.[1]
-}
-
-function parseMetricNumber(value) {
-  if (value === null || value === undefined || value === '') return 0
-  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
-  const raw = String(value).trim()
-  if (!raw || raw === '-' || raw.toLowerCase() === 'n/a') return 0
-  const lower = raw.toLowerCase()
-  const multiplier = raw.includes('\uc5b5')
-    ? 100000000
-    : raw.includes('\ub9cc')
-      ? 10000
-      : /m|million/.test(lower)
-        ? 1000000
-        : /k|thousand/.test(lower)
-          ? 1000
-          : 1
-  const number = Number(raw.replace(/,/g, '').replace(/[^0-9.-]/g, ''))
-  return Number.isFinite(number) ? number * multiplier : 0
-}
-
-function parseRatePercent(value) {
-  if (value === null || value === undefined || value === '') return 0
-  if (typeof value === 'number') return Math.abs(value) <= 1 ? value * 100 : value
-  const parsed = Number(String(value).replace(/,/g, '').replace(/[^0-9.-]/g, ''))
-  return Number.isFinite(parsed) ? parsed : 0
-}
-
+// Content links first: a sheet with both a channel link and a video link must yield the video.
 const REPORT_URL_ALIASES = [
-  'url',
-  'link',
   'content url',
   'video url',
   'post url',
-  'profile url',
-  'channel url',
   'content_link',
   'video_link',
+  'permalink',
+  'url',
+  'link',
+  'profile url',
+  'channel url',
   'profile_link',
   '\ub9c1\ud06c',
   '\uc601\uc0c1\ub9c1\ud06c',
@@ -4734,34 +4733,24 @@ function externalRowUrl(payload = {}) {
   return String(getPayloadValue(payload, REPORT_URL_ALIASES) ?? '').trim()
 }
 
+const RATE_ALIASES = ['er', 'engagement rate', 'engagement_rate', 'engagement', '\ucc38\uc5ec\uc728', '\uc778\uac8c\uc774\uc9c0\uba3c\ud2b8']
+
 function dedupeExternalReportRows(rows = []) {
-  const seen = new Set()
-  return rows.filter((row) => {
-    const payload = row?.payload ?? {}
-    const key = [
-      row?.rawSourceId,
-      row?.normalizedType,
-      externalRowUrl(payload),
-      getPayloadValue(payload, REPORT_CREATOR_ALIASES),
-      getPayloadValue(payload, REPORT_TITLE_ALIASES),
-      row?.sheetName,
-      row?.rowIndex,
-    ]
-      .filter(Boolean)
-      .map((value) => String(value).trim())
-      .join('|')
-    if (!key) return true
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
+  return dedupeExternalRows(rows, {
+    urlOf: externalRowUrl,
+    creatorOf: (payload) => getPayloadValue(payload, REPORT_CREATOR_ALIASES),
+    titleOf: (payload) => getPayloadValue(payload, REPORT_TITLE_ALIASES),
   })
 }
 
 function normalizeImportedExternalRows({ sheets = [], profile, fileName, importedAt }) {
   return dedupeExternalReportRows(
-    sheets.flatMap((sheet) =>
-      sheet.rows.map((row) => ({
+    sheets.flatMap((sheet) => {
+      // Decided once per sheet so a 0.8% cell is not mistaken for the fraction 0.8.
+      const rateIsFraction = rateColumnIsFraction(sheet.rows.map((row) => getPayloadValue(row.payload ?? {}, RATE_ALIASES)))
+      return sheet.rows.map((row) => ({
         ...row,
+        rateIsFraction,
         id: [profile.rawSourceId || 'RAW-EXT-CUSTOM', sheet.sheetName, row.rowIndex, importedAt].join('-'),
         rawSourceId: profile.rawSourceId,
         reportType: profile.reportType,
@@ -4770,8 +4759,8 @@ function normalizeImportedExternalRows({ sheets = [], profile, fileName, importe
         fileName,
         sheetName: sheet.sheetName,
         importedAt,
-      })),
-    ),
+      }))
+    }),
   )
 }
 
@@ -4790,7 +4779,7 @@ function normalizeExternalVideoRow(row) {
   const comments = parseMetricNumber(getPayloadValue(payload, ['comments', 'comment count', '\ub313\uae00']))
   const shares = parseMetricNumber(getPayloadValue(payload, ['shares', 'share count', '\uacf5\uc720']))
   const saves = parseMetricNumber(getPayloadValue(payload, ['saves', 'collects', 'bookmarks', '\uc800\uc7a5']))
-  const explicitRate = parseRatePercent(getPayloadValue(payload, ['engagement rate', 'er', 'engagement', '\ucc38\uc5ec\uc728', '\uc778\uac8c\uc774\uc9c0\uba3c\ud2b8']))
+  const explicitRate = parseRatePercent(getPayloadValue(payload, RATE_ALIASES), row?.rateIsFraction)
   return {
     id: row?.id,
     rawSourceId: row?.rawSourceId || 'RAW-EXT-MON-VIDEO-001',
@@ -4834,7 +4823,7 @@ function normalizeExternalBrandInfluencerRow(row) {
     language: String(getPayloadValue(payload, ['language', '\uc5b8\uc5b4']) ?? ''),
     averageViews,
     totalViews,
-    engagementRate: parseRatePercent(getPayloadValue(payload, ['engagement rate', 'er', '\ucc38\uc5ec\uc728', '\uc778\uac8c\uc774\uc9c0\uba3c\ud2b8'])),
+    engagementRate: parseRatePercent(getPayloadValue(payload, RATE_ALIASES), row?.rateIsFraction),
     videos: parseMetricNumber(getPayloadValue(payload, ['videos', 'content count', 'mentions', 'video count', '\uc601\uc0c1\uc218', '\ucf58\ud150\uce20\uc218', '\uc5b8\uae09\ub7c9'])),
     lastVideo: String(getPayloadValue(payload, ['last video', 'latest upload', 'last upload', '\ucd5c\uc2e0\uc601\uc0c1', '\ucd5c\uc2e0\uc5c5\ub85c\ub4dc']) ?? ''),
     price: String(getPayloadValue(payload, ['price', 'cost', 'estimated budget', '\ub2e8\uac00', '\ube44\uc6a9', '\uc608\uc0c1\uc608\uc0b0']) ?? ''),
@@ -4846,10 +4835,7 @@ function rowsToTsv(rows) {
     .map((row) =>
       row
         .map((cell) =>
-          String(cell ?? '')
-            .replaceAll('\t', ' ')
-            .replaceAll('\r', ' ')
-            .replaceAll('\n', ' '),
+          tsvCell(cell),
         )
         .join('\t'),
     )
@@ -5032,40 +5018,15 @@ function buildAutoBriefSetup(rawText) {
   const product = productSection.split(/\r?\n/).find(Boolean) || '캠페인 제품'
   const targets = parseInfluencerTargets(targetSection || text)
   const platforms = uniqueList(targets.map((target) => target.platform)).filter((item) => platformOptions.includes(item))
-  const categoryHints = [
-    text.includes('펫') || text.includes('강아지') || text.includes('반려견') || text.includes('켄넬') ? '펫' : '',
-    text.includes('공동구매') ? '공동구매' : '',
-    text.includes('리뷰') || text.includes('비교') ? '리뷰' : '',
-    text.includes('여행') || text.includes('차량') ? '아웃도어' : '',
-  ]
+  const hints = briefContextHints(text, product === '캠페인 제품' ? '' : product)
+  const categoryHints = hints.categories
   const categories = uniqueList(categoryHints).filter((item) => categoryOptions.includes(item))
   const minFollowers = Math.min(...targets.map((target) => target.minFollowers).filter(Boolean))
   const maxFollowers = Math.max(...targets.map((target) => target.maxFollowers).filter(Boolean))
   const hasFollowerRange = Number.isFinite(minFollowers) && Number.isFinite(maxFollowers)
   const priceMatch = text.match(/[₩￦]\s*[\d,]+/)
-  const hasTravelUseCase = /IATA|항공|비행기|좌석|차량|안전벨트/i.test(text)
-  const hasAnxietyUseCase = /분리불안|자발적으로|거부|환불|강아지가/i.test(text)
-  const hasProofUseCase = /검증|그래프|측정|규격|비포애프터|Day\s*\d+/i.test(text)
-  const keywordHints = [
-    product,
-    '반려견 이동장',
-    text.includes('켄넬') ? '켄넬' : '',
-    hasTravelUseCase ? 'IATA 항공 규격' : '',
-    hasTravelUseCase ? '차량 안전벨트 고정' : '',
-    hasTravelUseCase ? '비행기 좌석 아래 수납' : '',
-    hasAnxietyUseCase ? '분리불안' : '',
-    hasAnxietyUseCase ? '펫 퍼스펙티브' : '',
-    hasProofUseCase ? '행동 검증' : '',
-    text.includes('사이즈') ? '견체중별 사이즈' : '',
-    priceMatch ? `${priceMatch[0].replace(/\s/g, '')} 가격 우위` : '',
-    text.includes('환불') ? '30일 환불 약속' : '',
-  ]
-  const exclusions = [
-    text.includes('거명') ? '경쟁사 실명 거명' : '',
-    /IATA|항공/i.test(text) ? '항공사 승인 과장' : '',
-    text.includes('분리불안') ? '의학적 치료 효능 과장' : '',
-    '안전 보장 단정',
-  ]
+  const keywordHints = hints.keywords
+  const exclusions = hints.exclusions
   const targetSummary = targets
     .map((target) => {
       const range = target.minFollowers && target.maxFollowers
@@ -5096,7 +5057,7 @@ function buildAutoBriefSetup(rawText) {
       maxPrice: defaultBrandBrief.maxPrice,
     },
     discovery: {
-      query: joinKeywords(['펫', '강아지', '반려견', '켄넬', product, '펫스타그램', '펫 채널']),
+      query: joinKeywords(hints.discoveryTerms),
       platform: '전체',
       category: categories[0] ?? '전체',
       filters: {
@@ -5152,8 +5113,8 @@ function clampNumber(value, min, max) {
 
 function buildBriefDiscoveryCreators(setup, existingCreators = []) {
   const targetFallbacks = [
-    { platform: 'YouTube', label: 'YouTube', count: 3, minFollowers: 50000, maxFollowers: 500000, persona: '펫 채널', raw: 'YouTube 펫 채널' },
-    { platform: 'Instagram', label: 'Instagram', count: 5, minFollowers: 5000, maxFollowers: 30000, persona: '펫스타그램', raw: 'Instagram 펫스타그램' },
+    { platform: 'YouTube', label: 'YouTube', count: 3, minFollowers: 50000, maxFollowers: 500000, persona: '리뷰 채널', raw: 'YouTube 리뷰 채널' },
+    { platform: 'Instagram', label: 'Instagram', count: 5, minFollowers: 5000, maxFollowers: 30000, persona: '리뷰 계정', raw: 'Instagram 리뷰 계정' },
   ]
   const targets = setup.targets.length ? setup.targets : targetFallbacks
   const existingByKey = new Map(existingCreators.filter((creator) => creator.discoveryKey).map((creator) => [creator.discoveryKey, creator]))
@@ -5170,11 +5131,7 @@ function buildBriefDiscoveryCreators(setup, existingCreators = []) {
     'https://images.unsplash.com/photo-1548199973-03cce0bbc87b?auto=format&fit=crop&w=160&q=80',
     'https://images.unsplash.com/photo-1537151608828-ea2b11777ee8?auto=format&fit=crop&w=160&q=80',
   ]
-  const nameTemplates = {
-    YouTube: ['펫 이동장 리뷰 채널', '강아지 여행 브이로그', '반려견 안전 이동 채널', '소형견 케어 채널'],
-    Instagram: ['펫스타그램 이동생활', '소형견 데일리그램', '반려견 여행그램', '강아지 켄넬핏', '펫용품 실사용그램'],
-    TikTok: ['펫 숏폼 셀러', '강아지 생활템 리뷰어', '반려견 공동구매 셀러'],
-  }
+  const nameTemplates = {}
   let serial = 0
 
   return targets.flatMap((target) => {
@@ -5217,7 +5174,7 @@ function buildBriefDiscoveryCreators(setup, existingCreators = []) {
         ...(existing ?? {}),
         id: existing?.id ?? createId(),
         name: existing?.name ?? `${templates[index % templates.length]} ${String(index + 1).padStart(2, '0')}`,
-        handle: existing?.handle ?? `@${target.platform.toLowerCase()}.pet.discovery${String(index + 1).padStart(2, '0')}`,
+        handle: existing?.handle ?? `@${target.platform.toLowerCase()}.brief.discovery${String(index + 1).padStart(2, '0')}`,
         avatar: existing?.avatar ?? avatarPool[(serial - 1) % avatarPool.length],
         platform: target.platform,
         profileUrl: existing?.profileUrl ?? '',
@@ -7721,6 +7678,10 @@ function AppContent() {
   })
   const [aiPolicyStatus, setAiPolicyStatus] = useState([])
   const [authSession, setAuthSession] = useState(null)
+  // Save and watch effects follow who is signed in, not the session object, which is replaced on
+  // every token refresh and would otherwise trigger a save with no change.
+  const authUserId = authSession?.user?.id || ''
+  const authUserEmail = authSession?.user?.email || ''
   const [authReady, setAuthReady] = useState(!backendConfig.hasSupabase)
   const [workspaceAccess, setWorkspaceAccess] = useState(null)
   const [workspaceAccessError, setWorkspaceAccessError] = useState('')
@@ -7731,6 +7692,8 @@ function AppContent() {
   const [authEmail, setAuthEmail] = useState('')
   const [cloudWorkspaceLoaded, setCloudWorkspaceLoaded] = useState(!backendConfig.hasSupabase)
   const syncPendingRef = useRef({ full: false, brand: false })
+  const saveRetryCountRef = useRef(0)
+  const [saveRetryTick, setSaveRetryTick] = useState(0)
   const latestWorkspaceRef = useRef(workspace)
   useEffect(() => { latestWorkspaceRef.current = workspace }, [workspace])
   const [cloudWorkspaceUserId, setCloudWorkspaceUserId] = useState('')
@@ -7774,13 +7737,10 @@ function AppContent() {
   const [candidatePoolQuery, setCandidatePoolQuery] = useState('')
   const [candidatePoolPage, setCandidatePoolPage] = useState(1)
   const [selectedOutreachIds, setSelectedOutreachIds] = useState([])
-  const [gmailAuth, setGmailAuth] = useState(() => {
-    try {
-      return JSON.parse(window.localStorage.getItem(GMAIL_AUTH_STORE_KEY) || 'null')
-    } catch {
-      return null
-    }
-  })
+  const [storedGmailAuth, setGmailAuth] = useState(() => readGmailAuth(window.localStorage))
+  // A stored Gmail grant is usable only by the CreatorOps user who connected it.
+  const gmailOwnerId = backendConfig.hasSupabase ? authSession?.user?.id || 'signed-out' : ''
+  const gmailAuth = useMemo(() => gmailAuthForUser(storedGmailAuth, gmailOwnerId), [storedGmailAuth, gmailOwnerId])
   const [gmailClock, setGmailClock] = useState(() => Date.now())
   const [gmailSending, setGmailSending] = useState(false)
   const [outreachJob, setOutreachJob] = useState(null)
@@ -8029,6 +7989,7 @@ function AppContent() {
     return { type: 'raw', id: rawId || 'RAW-INT-CRM-001' }
   })
   const [dataRoomImportStatus, setDataRoomImportStatus] = useState('외부 보고서 업로드 대기')
+  const [dataRoomImportCampaignId, setDataRoomImportCampaignId] = useState('')
   const [dataRoomApiEvents, setDataRoomApiEvents] = useState([])
   const [dataRoomApiStatus, setDataRoomApiStatus] = useState({
     ok: false,
@@ -8183,7 +8144,7 @@ function AppContent() {
     accessibleBrands.find((brand) => brand.id === activeBrandId) ??
     accessibleBrands[0] ??
     brands[0] ??
-    defaultBrands[0]
+    (OPERATIONAL_START ? noBrandPlaceholder : defaultBrands[0])
   const brandBrief = activeBrand?.brief ?? defaultBrandBrief
   const brandCampaigns = useMemo(
     () => campaigns.filter((campaign) => campaign.brandId === activeBrand.id),
@@ -8222,9 +8183,14 @@ function AppContent() {
     [activeRecommendations, selectedCampaign],
   )
   const budgetCreators = creators
+  // Budget planning always works from recorded spend, not the campaign's stored placeholder.
+  const budgetCampaign = useMemo(
+    () => selectedCampaign ? { ...selectedCampaign, spend: getActualSpend(selectedCampaign, fulfillmentRecords, creatorOperations) } : selectedCampaign,
+    [selectedCampaign, fulfillmentRecords, creatorOperations],
+  )
   const selectedCampaignRecommendations = useMemo(
-    () => selectedCampaign ? planCampaignBudget(selectedCampaign, campaignRecommendationPool, budgetCreators).items : campaignRecommendationPool,
-    [selectedCampaign, campaignRecommendationPool, budgetCreators],
+    () => budgetCampaign ? planCampaignBudget(budgetCampaign, campaignRecommendationPool, budgetCreators).items : campaignRecommendationPool,
+    [budgetCampaign, campaignRecommendationPool, budgetCreators],
   )
   const aiRecommendationApiState = useMemo(() => {
     const routeResult = apiTestStatus.results.find((item) => item.key === 'openai')
@@ -8485,6 +8451,11 @@ function AppContent() {
         : activeRecruitedPool,
     [activeRecruitedPool, selectedCampaign],
   )
+  const navMissingContact = useMemo(
+    () => (integratedEntry && selectedCampaign ? getCreatorsByIds(creators, selectedCampaign.creatorIds || []).filter(creator => creatorOutreachState(creator, { outreach: selectedCampaignOutreach, recruited: selectedCampaignRecruitedPool }).label === '연락처 없음').length : 0),
+    [creators, selectedCampaign, selectedCampaignOutreach, selectedCampaignRecruitedPool],
+  )
+  const navOwnedWaiting = useOwnedWaiting(activeBrand?.id, integratedEntry && accessibleSectionIds.includes('references'), `${activeSection}:${unifiedTab}`)
   const selectedCampaignReferences = useMemo(
     () =>
       contentReferences.filter(
@@ -8540,7 +8511,8 @@ function AppContent() {
       category: group.latestItem?.category || '저장 브랜드',
       country: group.countries[0] || activeBrand.country || 'KR',
       platform: group.platforms[0] || 'All',
-      creators: Math.max(group.items.length * 37, Number(group.latestItem?.accountFollowers || 0)),
+      // Only a stored figure is shown; there is no way to derive a creator count from saved items.
+      creators: Number(group.latestItem?.accountFollowers || 0) || null,
       contents: group.items.length,
       views: group.views,
       engagement: group.views ? ((group.likes + group.comments + group.shares) / group.views) * 100 : 0,
@@ -8550,7 +8522,8 @@ function AppContent() {
       items: group.items,
     }))
     const existingNames = new Set(monitoredRows.map((row) => row.name.toLowerCase()))
-    const topRows = defaultBrandInsightRows
+    // The shipped ranking is sample content; a connected workspace shows only brands it monitors.
+    const topRows = (OPERATIONAL_START ? [] : defaultBrandInsightRows)
       .filter((row) => !existingNames.has(row.name.toLowerCase()))
       .map((row) => ({ ...row, source: 'top', items: [] }))
 
@@ -8937,7 +8910,7 @@ function AppContent() {
 
   useEffect(() => {
     if (!trackedPosts.length) return undefined
-    const today = new Date().toISOString().slice(0, 10)
+    const today = kstDayKey()
     if (window.localStorage.getItem(TRACKING_DAILY_REFRESH_KEY) === today) return undefined
 
     // Claim today's automatic refresh before the request starts so multiple tabs
@@ -8948,7 +8921,12 @@ function AppContent() {
       if (trackingRefreshInFlightRef.current) return
       trackingRefreshInFlightRef.current = true
       // eslint-disable-next-line react-hooks/immutability
-      Promise.resolve(refreshTracking({ mode: 'daily-auto' })).finally(() => {
+      Promise.resolve(refreshTracking({ mode: 'daily-auto' })).then((succeeded) => {
+        // A failed attempt releases today's claim so the next visit retries.
+        if (succeeded === false && window.localStorage.getItem(TRACKING_DAILY_REFRESH_KEY) === today) {
+          window.localStorage.removeItem(TRACKING_DAILY_REFRESH_KEY)
+        }
+      }).finally(() => {
         trackingRefreshInFlightRef.current = false
       })
     }, 250)
@@ -9121,17 +9099,17 @@ function AppContent() {
   )
   const externalVideoReportRows = useMemo(
     () =>
-      dedupeExternalReportRows(externalReportRows.filter(isExternalVideoRawRow))
+      dedupeExternalReportRows(reportRowsForCampaign(externalReportRows, selectedCampaign?.id).filter(isExternalVideoRawRow))
         .map(normalizeExternalVideoRow)
         .filter((row) => row.url || row.views || row.title !== 'Untitled content'),
-    [externalReportRows],
+    [externalReportRows, selectedCampaign?.id],
   )
   const externalBrandInfluencerRows = useMemo(
     () =>
-      dedupeExternalReportRows(externalReportRows.filter(isExternalBrandInfluencerRawRow))
+      dedupeExternalReportRows(reportRowsForBrand(externalReportRows, activeBrand.id).filter(isExternalBrandInfluencerRawRow))
         .map(normalizeExternalBrandInfluencerRow)
         .filter((row) => row.creatorName || row.profileUrl || row.totalViews || row.followers),
-    [externalReportRows],
+    [externalReportRows, activeBrand.id],
   )
   const fallbackTrackedReportRows = useMemo(
     () =>
@@ -9199,7 +9177,8 @@ function AppContent() {
         ...recommendationRows.map((record) => record.creatorId),
         ...assignedCreatorIds,
       ].filter(Boolean))
-      const outreachRows = selectedCampaignOutreach.filter((record) => recordMarket(record) === market.country)
+      // Reminders are extra mail to an already contacted creator, not another contact.
+      const outreachRows = selectedCampaignOutreach.filter((record) => recordMarket(record) === market.country && !followUpNumber(record))
       const responseRows = outreachRows.filter((record) => (
         record.responseAt || String(record.status || '').includes('응답') || String(record.status || '').includes('섭외')
       ))
@@ -10355,10 +10334,10 @@ function AppContent() {
   }, [backendConfig.hasSupabase])
 
   const refreshDataRoomApiStatus = useCallback(async () => {
-    const result = await loadDataRoomApiStatus()
+    const result = await loadDataRoomApiStatus(authSession?.access_token)
     setDataRoomApiStatus(result)
     return result
-  }, [])
+  }, [authSession?.access_token])
 
   useEffect(() => {
     const isDataRoomRoute = window.location.pathname.toLowerCase().startsWith('/admin')
@@ -10366,7 +10345,7 @@ function AppContent() {
     let cancelled = false
 
     async function loadRecentApiEvents() {
-      const statusResult = await loadDataRoomApiStatus()
+      const statusResult = await loadDataRoomApiStatus(authSession?.access_token)
       if (!cancelled) setDataRoomApiStatus(statusResult)
       if (!backendConfig.hasSupabase) return
       try {
@@ -10391,12 +10370,21 @@ function AppContent() {
     return () => {
       cancelled = true
     }
-  }, [backendConfig.hasSupabase, visibleSection])
+  }, [authSession?.access_token, backendConfig.hasSupabase, visibleSection])
 
   const handleExternalReportImport = async (event) => {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
+
+    // The file is attached to the campaign chosen next to the upload button, never to whichever
+    // campaign happens to be open elsewhere in the app.
+    const target = resolveReportUploadTarget(campaigns, dataRoomImportCampaignId)
+    if (!target.ok) {
+      setDataRoomImportStatus(target.message)
+      showToast(target.message)
+      return
+    }
 
     const profile = detectExternalReportProfile(file.name)
     setDataRoomImportStatus(`${file.name} 파싱 중...`)
@@ -10405,9 +10393,12 @@ function AppContent() {
       const sheets = await readExternalReportWorkbook(file, profile)
       const rowCount = sheets.reduce((total, sheet) => total + sheet.rows.length, 0)
       const importedAt = new Date().toISOString()
-      const localRows = normalizeImportedExternalRows({ sheets, profile, fileName: file.name, importedAt })
+      const localRows = stampReportScope(normalizeImportedExternalRows({ sheets, profile, fileName: file.name, importedAt }), target.scope)
+      // Saving is per brand, so the target campaign's brand becomes the open one; otherwise rows
+      // uploaded for another brand would never reach that brand's saved data.
       updateWorkspace((current) => ({
         ...current,
+        activeBrandId: target.scope.brandId,
         externalReportRows: dedupeExternalReportRows([...(current.externalReportRows ?? []), ...localRows]).slice(-12000),
       }))
       if (!rowCount) {
@@ -10427,7 +10418,7 @@ function AppContent() {
 
       if (result.status === 'imported') {
         setDataRoomImportStatus(`${profile.sourceName} 적재 완료 · ${result.sheetCount}개 시트 / ${result.rowCount}행`)
-        showToast(`데이터룸에 ${result.rowCount}개 raw row를 적재했어요.`)
+        showToast(`데이터룸에 ${result.rowCount}개 raw row를 적재했어요. '${target.campaign.name}' 캠페인 리포트에만 반영됩니다.`)
       } else if (result.status === 'auth_required') {
         setDataRoomImportStatus('팀 공유 DB 로그인 후 외부 리포트를 적재할 수 있어요.')
         showToast(result.message)
@@ -10590,7 +10581,7 @@ function AppContent() {
         const nextCreators = [...(current.creators ?? [])]
         const nextTrackedPosts = [...(current.trackedPosts ?? [])]
         let nextUtmTrackingLogs = current.utmTrackingLogs ?? []
-        const nextExternalReportRows = dedupeExternalReportRows([...(current.externalReportRows ?? []), ...rawRows]).slice(-12000)
+        const nextExternalReportRows = dedupeExternalReportRows([...(current.externalReportRows ?? []), ...stampReportScope(rawRows, { brandId: activeBrand.id, campaignId: selectedCampaign?.id })]).slice(-12000)
         const seenUrls = new Set(nextTrackedPosts.map((post) => String(post.url || '').trim().toLowerCase()).filter(Boolean))
 
         payloads.forEach((payload, index) => {
@@ -10605,10 +10596,7 @@ function AppContent() {
           }
 
           const campaignName = String(getPayloadValue(payload, ['campaign_name', 'campaign', 'campaign name', '캠페인', '캠페인명']) ?? '').trim()
-          const targetCampaign =
-            currentCampaigns.find((campaign) => campaignName && campaign.name === campaignName) ||
-            currentCampaigns.find((campaign) => campaign.id === selectedCampaign?.id) ||
-            currentCampaigns[0]
+          const targetCampaign = resolveTrackingRowCampaign(currentCampaigns, { brandId: activeBrand.id, campaignName, selectedCampaignId: selectedCampaign?.id })
 
           if (!targetCampaign) {
             skippedCount += 1
@@ -10657,11 +10645,11 @@ function AppContent() {
               fakeRisk: 0,
               cpm: 0,
               price: 0,
-              audience: '??? ?? ???? ??',
+              audience: '대량등록 후보 · 검증 필요',
               city: '',
               lastPost: nowLabel(),
-              status: '?? ??',
-              topics: [activeBrand.category || '???', platform],
+              status: '신규 등록',
+              topics: [activeBrand.category || '미분류', platform],
               source: 'Content tracking bulk upload',
               sourceUrl: url,
               rawSourceId: BULK_TRACKING_RAW_SOURCE_ID,
@@ -10676,9 +10664,9 @@ function AppContent() {
             campaignId: targetCampaign.id,
             creatorId,
             platform,
-            title: String(getPayloadValue(payload, ['content_title', 'title', 'video title', '콘텐츠 제목', '제목']) || '???? ???').trim(),
+            title: String(getPayloadValue(payload, ['content_title', 'title', 'video title', '콘텐츠 제목', '제목']) || '대량등록 콘텐츠').trim(),
             url,
-            status: views || likes || comments || shares || saves ? '?? ???' : '?? ?? ??',
+            status: views || likes || comments || shares || saves ? '추적 중' : '자동 갱신 대기',
             publishedAt: String(getPayloadValue(payload, ['published_at', 'published', 'date', '업로드일', '게시일']) || nowLabel()).trim(),
             views,
             likes,
@@ -10688,7 +10676,7 @@ function AppContent() {
             conversions,
             rawSourceId: BULK_TRACKING_RAW_SOURCE_ID,
             rawRowId: rawRow?.id,
-            metricsSource: '???? ???',
+            metricsSource: '대량등록 업로드',
             lastChecked: nowLabel(),
           }
           nextTrackedPosts.unshift(nextPost)
@@ -10719,14 +10707,14 @@ function AppContent() {
             externalReportRows: nextExternalReportRows,
           },
           'tracking',
-          '??? ?? URL ' + importedCount + '? ?? ??',
+          '콘텐츠 추적 URL ' + importedCount + '건 대량 등록',
         )
       })
 
-      setDataRoomImportStatus('??? ?? ???? raw ' + rawRows.length + '? ?? ? ?? ?? ' + importedCount + '?')
-      showToast('??? ?? ' + importedCount + '?? ??????. ??/?? ' + skippedCount + '?? ????, ???? raw? ??????.')
+      setDataRoomImportStatus('콘텐츠 추적 대량등록 raw ' + rawRows.length + '건 저장 · 추적 등록 ' + importedCount + '건')
+      showToast('콘텐츠 추적 ' + importedCount + '건을 등록했습니다. 중복·누락·캠페인명 불일치 ' + skippedCount + '건은 제외했고, 데이터룸 raw에 저장했습니다.')
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '??? ?? ????? ??????.')
+      showToast(error instanceof Error ? error.message : '콘텐츠 추적 대량등록에 실패했습니다.')
     }
   }
 
@@ -10782,6 +10770,7 @@ function AppContent() {
       const rows = await readSpreadsheet(file)
       const sourceRows = buildExternalRowsFromSheet(rows, 'creator_group_bulk')
       const payloads = sourceRows.map((row) => row.payload)
+      const bulkRateIsFraction = rateColumnIsFraction(payloads.map((payload) => getPayloadValue(payload, ['engagement_rate', 'engagement', '참여율'])))
       if (!payloads.length) {
         showToast('후보 정보가 포함된 행을 찾지 못했습니다.')
         return
@@ -10803,7 +10792,7 @@ function AppContent() {
           metrics: {
             followers: parseMetricNumber(getPayloadValue(payload, ['followers', 'subscribers', 'fans', '팔로워', '구독자'])),
             averageViews: parseMetricNumber(getPayloadValue(payload, ['average_views', 'average views', 'avg views', '평균 조회수'])),
-            engagement: parseRatePercent(getPayloadValue(payload, ['engagement_rate', 'engagement', '참여율'])),
+            engagement: parseRatePercent(getPayloadValue(payload, ['engagement_rate', 'engagement', '참여율']), bulkRateIsFraction),
           },
         }
       })
@@ -10814,7 +10803,7 @@ function AppContent() {
 
       updateWorkspace((current) => {
         const nextCreators = [...(current.creators ?? [])]
-        const nextExternalReportRows = dedupeExternalReportRows([...(current.externalReportRows ?? []), ...rawRows]).slice(-12000)
+        const nextExternalReportRows = dedupeExternalReportRows([...(current.externalReportRows ?? []), ...stampReportScope(rawRows, { brandId: activeBrand.id, campaignId: selectedCampaign?.id })]).slice(-12000)
         const groupMap = new Map((current.creatorGroups ?? []).map((group) => [String(group.name || '').toLowerCase(), { ...group, creatorIds: [...(group.creatorIds ?? [])] }]))
 
         payloads.forEach((payload, index) => {
@@ -10830,9 +10819,9 @@ function AppContent() {
           const platform = String(getPayloadValue(payload, ['platform', 'channel', '플랫폼', '채널']) || inferPlatformFromUrl(profileUrl) || 'Instagram')
           const followers = parseMetricNumber(getPayloadValue(payload, ['followers', 'subscribers', 'fans', '팔로워', '구독자']))
           const averageViews = parseMetricNumber(getPayloadValue(payload, ['average_views', 'average views', 'avg views', '평균 조회수']))
-          const engagement = parseRatePercent(getPayloadValue(payload, ['engagement_rate', 'engagement', '참여율']))
+          const engagement = parseRatePercent(getPayloadValue(payload, ['engagement_rate', 'engagement', '참여율']), bulkRateIsFraction)
           const country = String(getPayloadValue(payload, ['country', '국가']) || activeBrand.country || 'KR').trim()
-          const category = String(getPayloadValue(payload, ['category', '카테고리']) || activeBrand.category || '???').trim()
+          const category = String(getPayloadValue(payload, ['category', '카테고리']) || activeBrand.category || '미분류').trim()
           const email = String(getPayloadValue(payload, ['email', 'contact_email', '이메일']) || '').trim()
 
           let creator = nextCreators.find((item) => {
@@ -10863,10 +10852,10 @@ function AppContent() {
               fakeRisk: 0,
               cpm: 0,
               price: 0,
-              audience: String(getPayloadValue(payload, ['memo', 'note', '메모', '비고']) || '???? ?? ??'),
+              audience: String(getPayloadValue(payload, ['memo', 'note', '메모', '비고']) || '대량등록 후보 · 검증 필요'),
               city: '',
               lastPost: nowLabel(),
-              status: '??? ??',
+              status: '신규 등록',
               topics: [category, platform],
               source: 'Creator group bulk upload',
               sourceUrl: profileUrl,
@@ -10879,9 +10868,9 @@ function AppContent() {
             importedCreators += 1
           }
 
-          const groupName = String(getPayloadValue(payload, ['group_name', 'group name', 'list name', '그룹명', '리스트명']) || activeBrand.name + ' ?? ??').trim()
+          const groupName = String(getPayloadValue(payload, ['group_name', 'group name', 'list name', '그룹명', '리스트명']) || activeBrand.name + ' 후보 그룹').trim()
           const groupKey = groupName.toLowerCase()
-          const groupType = String(getPayloadValue(payload, ['group_type', 'group type', 'type', '그룹 유형', '유형']) || '????').trim()
+          const groupType = String(getPayloadValue(payload, ['group_type', 'group type', 'type', '그룹 유형', '유형']) || '일반').trim()
           const currentGroup = groupMap.get(groupKey)
 
           if (currentGroup) {
@@ -10896,10 +10885,10 @@ function AppContent() {
               name: groupName,
               brandId: activeBrand.id,
               campaignId: selectedCampaign?.id,
-              description: String(getPayloadValue(payload, ['memo', 'note', 'description', '메모', '설명']) || '?????? ??? ?? ??'),
+              description: String(getPayloadValue(payload, ['memo', 'note', 'description', '메모', '설명']) || '대량등록으로 생성한 후보 그룹'),
               platform,
               type: groupType,
-              owner: currentAccount?.name || '?? ???',
+              owner: currentAccount?.name || '운영 담당자',
               creatorIds: [creator.id],
               rawSourceId: BULK_CREATOR_GROUP_RAW_SOURCE_ID,
               rawRowIds: [rawRow?.id].filter(Boolean),
@@ -10923,14 +10912,14 @@ function AppContent() {
             externalReportRows: nextExternalReportRows,
           },
           'group',
-          '?? ?? ???? ' + importedCreators + '? ??',
+          '후보 그룹 대량등록 ' + importedCreators + '명 반영',
         )
       })
 
-      setDataRoomImportStatus('?? ?? ???? raw ' + rawRows.length + '? ?? ? ?? ?? ' + importedCreators + '? ??')
-      showToast('?? ???? ???????. ?? ' + importedCreators + '?, ?? ?? ' + importedGroups + '?, ?? ' + skippedRows + '?. ???? raw? ??????.')
+      setDataRoomImportStatus('후보 그룹 대량등록 raw ' + rawRows.length + '건 저장 · 후보 등록 ' + importedCreators + '명 반영')
+      showToast('후보 그룹 대량등록을 완료했습니다. 후보 ' + importedCreators + '명, 신규 그룹 ' + importedGroups + '개, 제외 ' + skippedRows + '행. 데이터룸 raw에 저장했습니다.')
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '?? ?? ????? ??????.')
+      showToast(error instanceof Error ? error.message : '후보 그룹 대량등록에 실패했습니다.')
     }
   }
 
@@ -11019,7 +11008,7 @@ function AppContent() {
           setCloudWorkspaceUserId(authSession.user.id)
           cloudVersionRef.current = result.updatedAt || ''
           skipNextCloudSaveRef.current = true
-          setWorkspace(normalizeWorkspace(result.workspace))
+          setWorkspace(loadWorkspace(result.workspace))
           setCloudSyncStatus({
             mode: 'cloud',
             label: '팀 공유 DB 연결됨',
@@ -11058,8 +11047,8 @@ function AppContent() {
   }, [authSession?.user?.id, backendConfig.hasSupabase, backendConfig.workspaceId, setWorkspace])
 
   useEffect(() => {
-    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authSession || !canManagePermissions) return undefined
-    if (cloudHydratedUserRef.current !== authSession.user?.id) return undefined
+    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authUserId || !canManagePermissions) return undefined
+    if (cloudHydratedUserRef.current !== authUserId) return undefined
 
     return watchCloudWorkspace(
       (event) => {
@@ -11071,7 +11060,7 @@ function AppContent() {
 
         cloudVersionRef.current = event.updatedAt || ''
         skipNextCloudSaveRef.current = true
-        setWorkspace(normalizeWorkspace(event.workspace))
+        setWorkspace(loadWorkspace(event.workspace))
         setCloudSyncStatus((current) => ({
           ...current,
           mode: 'cloud',
@@ -11082,28 +11071,24 @@ function AppContent() {
       },
       { after: cloudVersionRef.current, getAcknowledgedVersion: () => cloudVersionRef.current, isSaving: () => syncPendingRef.current.full || syncPendingRef.current.brand, intervalMs: 10000 },
     )
-  }, [authSession, backendConfig.hasSupabase, canManagePermissions, cloudWorkspaceLoaded, setWorkspace])
+  }, [authUserId, backendConfig.hasSupabase, canManagePermissions, cloudWorkspaceLoaded, setWorkspace])
 
   useEffect(() => {
-    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authSession || !canManagePermissions) return undefined
-    if (cloudHydratedUserRef.current !== authSession.user?.id) return undefined
+    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authUserId || !canManagePermissions) return undefined
+    if (cloudHydratedUserRef.current !== authUserId) return undefined
     if (skipNextCloudSaveRef.current) {
       skipNextCloudSaveRef.current = false
       return undefined
     }
 
     syncPendingRef.current.full = true
+    let retryTimer = 0
     const timeout = window.setTimeout(async () => {
-      if (cloudConflictRef.current || cloudHydratedUserRef.current !== authSession?.user?.id) return
+      if (cloudConflictRef.current || cloudHydratedUserRef.current !== authUserId) return
       try {
         const result = await saveCloudWorkspace(workspace, { expectedUpdatedAt: cloudVersionRef.current })
-        if (result.status === 'auth_required' || result.status === 'forbidden') {
-          setCloudSyncStatus({
-            mode: result.status === 'forbidden' ? 'error' : 'auth',
-            label: '팀 공유 DB 로그인 필요',
-            detail: result.message || '공유 워크스페이스에 저장하려면 먼저 로그인하세요.',
-            updatedAt: '',
-          })
+        if (['auth_required', 'forbidden', 'invalid'].includes(result.status)) {
+          setCloudSyncStatus(saveFailureStatus(result))
           return
         }
         if (result.status === 'conflict') {
@@ -11126,6 +11111,7 @@ function AppContent() {
         }
         cloudVersionRef.current = result.updatedAt || cloudVersionRef.current
         if (result.status === 'saved' && latestWorkspaceRef.current === workspace) syncPendingRef.current.full = false
+        saveRetryCountRef.current = 0
         setCloudSyncStatus((current) => ({
           ...current,
           mode: 'cloud',
@@ -11133,6 +11119,8 @@ function AppContent() {
           detail: `워크스페이스 ${backendConfig.workspaceId}에 최신 운영 데이터를 저장했습니다.`,
           updatedAt: new Date().toISOString(),
         }))
+        const derivedWarning = derivedSyncWarning(result)
+        if (derivedWarning) setCloudSyncStatus((current) => ({ ...current, mode: 'error', label: '일부 테이블 동기화 실패', detail: derivedWarning }))
       } catch (error) {
         setCloudSyncStatus({
           mode: 'error',
@@ -11140,17 +11128,24 @@ function AppContent() {
           detail: error instanceof Error ? error.message : '팀 공유 DB 저장 권한과 테이블 정책을 확인해주세요.',
           updatedAt: '',
         })
+        // A failed save (network drop, server restart) is tried again without waiting for the next
+        // edit: after 15s, 30s, 60s, then every 2 minutes, up to 8 times.
+        if (saveRetryCountRef.current < 8) {
+          const delay = Math.min(15_000 * 2 ** saveRetryCountRef.current, 120_000)
+          saveRetryCountRef.current += 1
+          retryTimer = window.setTimeout(() => setSaveRetryTick((tick) => tick + 1), delay)
+        }
       }
     }, 900)
 
-    return () => window.clearTimeout(timeout)
-  }, [authSession, backendConfig.hasSupabase, backendConfig.workspaceId, canManagePermissions, cloudWorkspaceLoaded, setWorkspace, workspace])
+    return () => { window.clearTimeout(timeout); window.clearTimeout(retryTimer) }
+  }, [authUserId, backendConfig.hasSupabase, backendConfig.workspaceId, canManagePermissions, cloudWorkspaceLoaded, saveRetryTick, setWorkspace, workspace])
 
   useEffect(() => {
-    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authSession || !workspaceAccess) return undefined
-    if (cloudHydratedUserRef.current !== authSession.user?.id) return undefined
+    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authUserId || !workspaceAccess) return undefined
+    if (cloudHydratedUserRef.current !== authUserId) return undefined
     let cancelled = false
-    const hydrationScope = `${authSession.user?.id || authSession.user?.email || 'member'}:${backendConfig.workspaceId}`
+    const hydrationScope = `${authUserId || authUserEmail || 'member'}:${backendConfig.workspaceId}`
 
     async function hydrateBrandCloudWorkspaces() {
       const result = await loadBrandCloudWorkspaces()
@@ -11210,12 +11205,12 @@ function AppContent() {
       cancelled = true
       stopWatching()
     }
-  }, [authSession, backendConfig.hasSupabase, backendConfig.workspaceId, cloudWorkspaceLoaded, setWorkspace, workspaceAccess])
+  }, [authUserEmail, authUserId, backendConfig.hasSupabase, backendConfig.workspaceId, cloudWorkspaceLoaded, setWorkspace, workspaceAccess])
 
   useEffect(() => {
-    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authSession || !workspaceAccess) return undefined
-    if (cloudHydratedUserRef.current !== authSession.user?.id) return undefined
-    const hydrationScope = `${authSession.user?.id || authSession.user?.email || 'member'}:${backendConfig.workspaceId}`
+    if (!backendConfig.hasSupabase || !cloudWorkspaceLoaded || !authUserId || !workspaceAccess) return undefined
+    if (cloudHydratedUserRef.current !== authUserId) return undefined
+    const hydrationScope = `${authUserId || authUserEmail || 'member'}:${backendConfig.workspaceId}`
     if (brandCloudHydratedScope !== hydrationScope) return undefined
     const brandId = workspace.activeBrandId
     if (!brandId) return undefined
@@ -11228,7 +11223,7 @@ function AppContent() {
 
     syncPendingRef.current.brand = true
     const timeout = window.setTimeout(async () => {
-      if (cloudConflictRef.current || cloudHydratedUserRef.current !== authSession?.user?.id) return
+      if (cloudConflictRef.current || cloudHydratedUserRef.current !== authUserId) return
       try {
       const payload = buildBrandScopedWorkspace(workspace, brandId)
       const result = await saveBrandCloudWorkspace(brandId, payload, {
@@ -11240,7 +11235,10 @@ function AppContent() {
         return
       }
       if (cloudConflictRef.current) return
-      if (result.status !== 'saved') throw new Error(result.message || '브랜드 공유 저장을 확인하지 못했습니다.')
+      if (result.status !== 'saved') {
+        setCloudSyncStatus(saveFailureStatus(result, '브랜드'))
+        return
+      }
       if (result.status === 'saved') {
         const localPayload = buildBrandScopedWorkspace(latestWorkspaceRef.current, brandId)
         const merged = mergeSnapshotChanges(payload, localPayload, result.payload || payload)
@@ -11267,7 +11265,7 @@ function AppContent() {
     }, 1000)
 
     return () => window.clearTimeout(timeout)
-  }, [authSession, backendConfig.hasSupabase, backendConfig.workspaceId, brandCloudHydratedScope, cloudWorkspaceLoaded, setWorkspace, workspace, workspaceAccess])
+  }, [authUserEmail, authUserId, backendConfig.hasSupabase, backendConfig.workspaceId, brandCloudHydratedScope, cloudWorkspaceLoaded, setWorkspace, workspace, workspaceAccess])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -11298,7 +11296,8 @@ function AppContent() {
       return undefined
     }
 
-    let cancelled = false
+    // The one-time code and state are already consumed above, so this exchange runs exactly once
+    // and its result is always applied, even if the session token refreshes while it is in flight.
     async function exchangeGoogleCode() {
       try {
         const response = await fetch(apiBaseUrl + '/oauth/google/token', {
@@ -11314,7 +11313,7 @@ function AppContent() {
         const nextAuth = {
           accessToken: payload.data?.accessToken,
           refreshToken: payload.data?.refreshToken || '',
-          expiresAt: payload.data?.expiresAt || gmailClock + Math.max(Number(payload.data?.expiresIn || 3600) - 60, 60) * 1000,
+          expiresAt: payload.data?.expiresAt || Date.now() + Math.max(Number(payload.data?.expiresIn || 3600) - 60, 60) * 1000,
           connectedAt: new Date().toISOString(),
           scope: payload.data?.scope || '',
         }
@@ -11322,21 +11321,16 @@ function AppContent() {
         if (!String(nextAuth.scope).split(/\s+/).includes(GMAIL_SEND_SCOPE)) {
           throw new Error('Gmail 메일 발송 권한이 승인되지 않았습니다. 다시 연결하고 Gmail 발송 권한을 체크해주세요.')
         }
-        if (cancelled) return
-        window.localStorage.setItem(GMAIL_AUTH_STORE_KEY, JSON.stringify(nextAuth))
-        setGmailAuth(nextAuth)
+        setGmailAuth(writeGmailAuth(window.localStorage, nextAuth, authSession?.user?.id))
         showToast('Gmail 계정이 연결되었습니다. 이제 선택한 이메일 제안을 발송할 수 있어요.')
       } catch (exchangeError) {
-        if (!cancelled) showToast(exchangeError instanceof Error ? exchangeError.message : 'Gmail 연결에 실패했습니다.')
+        showToast(exchangeError instanceof Error ? exchangeError.message : 'Gmail 연결에 실패했습니다.')
       }
     }
 
     exchangeGoogleCode()
-
-    return () => {
-      cancelled = true
-    }
-  }, [authSession?.access_token, backendConfig.apiBaseUrl, backendConfig.hasSupabase, gmailClock])
+    return undefined
+  }, [authSession?.access_token, authSession?.user?.id, backendConfig.apiBaseUrl, backendConfig.hasSupabase])
 
 
   const updateWorkspace = (mutator) => {
@@ -11358,7 +11352,8 @@ function AppContent() {
 
     const syncAiPolicyStatus = async () => {
       try {
-        const response = await fetch(`${apiBaseUrl}/ai/policy-status`, { cache: 'no-store' })
+        if (!authSession?.access_token) return
+        const response = await fetch(`${apiBaseUrl}/ai/policy-status`, { cache: 'no-store', headers: { Authorization: `Bearer ${authSession.access_token}` } })
         if (!response.ok) throw new Error('AI policy status sync failed')
         const result = await response.json()
         if (cancelled) return
@@ -11511,6 +11506,9 @@ function AppContent() {
   const disconnectAuth = async () => {
     try {
       await signOut()
+      // The Gmail send grant must not outlive the CreatorOps session on this browser.
+      clearGmailAuth(window.localStorage)
+      setGmailAuth(null)
       setAuthSession(null)
     } catch (error) {
       showToast(error instanceof Error ? error.message : '로그아웃에 실패했어요.')
@@ -12305,7 +12303,7 @@ function AppContent() {
 
     const removeIdSet = new Set(ids)
     const removedOutreachIds = activeOutreach
-      .filter((item) => removeIdSet.has(item.creatorId))
+      .filter((item) => removeIdSet.has(item.creatorId) && !outreachIsSent(item))
       .map((item) => item.id)
     const removedOutreachIdSet = new Set(removedOutreachIds)
 
@@ -12315,9 +12313,7 @@ function AppContent() {
           ...current,
           shortlist: current.shortlist.filter((id) => !removeIdSet.has(id)),
           candidatePoolEvidence: (current.candidatePoolEvidence ?? []).filter((item) => !removeIdSet.has(item.creatorId)),
-          outreach: current.outreach.filter(
-            (item) => !(removeIdSet.has(item.creatorId) && activeCampaignIdSet.has(item.campaignId)),
-          ),
+          outreach: removePoolOutreach(current.outreach, removeIdSet, activeCampaignIdSet),
         },
         'shortlist',
         `Removed ${ids.length} creators from pre-outreach pool and message list`,
@@ -12986,7 +12982,7 @@ function AppContent() {
         const existingByKey = new Map(current.creators.map((creator) => [keyFor(creator), creator]))
         const mergedCreators = discoveredCreators.map((creator) => {
           const existing = existingByKey.get(keyFor(creator))
-          const nextCreator = existing ? { ...existing, ...creator, actualPrice: getCreatorRateSummary(existing).actualPrice || null, id: existing.id, isDemo: false, isSynthetic: false } : creator
+          const nextCreator = existing ? { ...mergeRediscoveredCreator(existing, creator), actualPrice: getCreatorRateSummary(existing).actualPrice || null, isDemo: false, isSynthetic: false } : creator
           return nextCreator
         })
         const mergedKeys = new Set(mergedCreators.map(keyFor))
@@ -13219,7 +13215,7 @@ function AppContent() {
         return
       }
       const assessed = enrichmentResult.recommendations
-      const finalRanked = selectedCampaign ? planCampaignBudget(selectedCampaign, assessed, budgetCreators).items : assessed.filter(row => row.aiDecision === 'recommend').slice(0, getCampaignRecommendationTarget(selectedCampaign))
+      const finalRanked = budgetCampaign ? planCampaignBudget(budgetCampaign, assessed, budgetCreators).items : assessed.filter(row => row.aiDecision === 'recommend').slice(0, getCampaignRecommendationTarget(selectedCampaign))
       const enrichmentLabel = ` · AI 평가 ${enrichmentResult.enrichedCount}/${rankedPool.length}명 · 예산 내 ${finalRanked.length}명`
 
       updateWorkspace((current) => {
@@ -14099,17 +14095,7 @@ function AppContent() {
     updateWorkspace((current) =>
       appendActivity(
         {
-          ...current,
-          campaigns: current.campaigns.filter((campaign) => campaign.id !== campaignId),
-          recommendations: current.recommendations.filter((item) => item.campaignId !== campaignId),
-          outreach: current.outreach.filter((item) => item.campaignId !== campaignId),
-          recruitedPool: current.recruitedPool.filter((item) => item.campaignId !== campaignId),
-          fulfillmentRecords: current.fulfillmentRecords.filter((item) => item.campaignId !== campaignId),
-          trackedPosts: current.trackedPosts.filter((item) => item.campaignId !== campaignId),
-          utmTrackingLogs: (current.utmTrackingLogs ?? []).filter((item) => item.campaignId !== campaignId),
-          shortLinkClickLogs: (current.shortLinkClickLogs ?? []).filter((item) => item.campaignId !== campaignId),
-          orderAttributionLogs: (current.orderAttributionLogs ?? []).filter((item) => item.campaignId !== campaignId),
-          couponRedemptionLogs: (current.couponRedemptionLogs ?? []).filter((item) => item.campaignId !== campaignId),
+          ...removeCampaignRecords(current, campaignId),
         },
         'campaign',
         `${target.name} 캠페인 삭제`,
@@ -14137,10 +14123,11 @@ function AppContent() {
     return { subject, body: message }
   }
 
-  const prepareCampaignContacts = (contactPatch, channel) => {
+  const prepareCampaignContacts = (contactPatch, channel, onlyCreatorIds = null) => {
     if (!selectedCampaign || !canWriteBrandWorkspace(normalizeRole(currentAccount?.role))) return
     const campaign = { ...selectedCampaign, ...contactPatch }
-    const records = getCreatorsByIds(creators, campaign.creatorIds || []).filter(creator => !outreach.some(item => item.campaignId === campaign.id && item.creatorId === creator.id)).map(creator => {
+    const only = onlyCreatorIds ? new Set(onlyCreatorIds.map(String)) : null
+    const records = getCreatorsByIds(creators, campaign.creatorIds || []).filter(creator => (!only || only.has(String(creator.id))) && !outreach.some(item => item.campaignId === campaign.id && item.creatorId === creator.id)).map(creator => {
       const marketCountry = resolveCampaignRecordMarket(campaign, creator.country, creator.searchCountry)
       const language = getCampaignMarketForCountry(campaign, marketCountry).language
       const draft = previewCampaignContact(creator, campaign, language, channel)
@@ -15644,7 +15631,9 @@ function AppContent() {
         url: uploadedUrl,
         thumbnailUrl: effectiveDraft.thumbnailUrl || '',
         status: hasManualMetrics ? '\uCD94\uC801 \uC911' : '\uC790\uB3D9 \uAC31\uC2E0 \uB300\uAE30',
-        publishedAt: nowLabel(),
+        // The real publish date is unknown at registration; a refresh fills it in when the platform provides it.
+        publishedAt: '',
+        registeredAt: new Date().toISOString(),
         views: String(effectiveDraft.views ?? '').trim() === '' ? null : Number(effectiveDraft.views),
         likes: String(effectiveDraft.likes ?? '').trim() === '' ? null : Number(effectiveDraft.likes),
         comments: String(effectiveDraft.comments ?? '').trim() === '' ? null : Number(effectiveDraft.comments),
@@ -15723,7 +15712,8 @@ function AppContent() {
     const campaignId = resolveRecordId(brandCampaigns, fulfillmentDraft.campaignId) || selectedCampaign?.id
     const creatorId = resolveRecordId(creators, fulfillmentDraft.creatorId) || selectedCreator?.id
     const creator = creators.find((item) => item.id === creatorId)
-    const paymentAmount = Number(String(fulfillmentDraft.paymentAmount || '').replace(/[^\d]/g, '')) || 0
+    // Blank means "not recorded", which reports show as 연결 필요 rather than a confirmed 0원.
+    const paymentAmount = parseMoney(fulfillmentDraft.paymentAmount)
     const recipient = fulfillmentDraft.recipient.trim() || creator?.name || ''
 
     if (!campaignId || !recipient) {
@@ -15764,7 +15754,7 @@ function AppContent() {
           fulfillmentRecords: [nextRecord, ...(current.fulfillmentRecords ?? [])],
         },
         'fulfillment',
-        `${recipient} 배송/수동 정산 기록 저장 · ${won(paymentAmount)}`,
+        `${recipient} 배송/수동 정산 기록 저장 · ${paymentAmount == null ? '지급액 미입력' : won(paymentAmount)}`,
       ),
     )
     setFulfillmentDraft(createEmptyFulfillmentDraft())
@@ -15833,29 +15823,13 @@ function AppContent() {
           appendActivity(
             {
               ...current,
-              trackedPosts: current.trackedPosts.map((post) => {
-                const next = refreshedById.get(post.id)
-                if (!next || next.lastRefreshStatus !== 'refreshed') {
-                  return {
-                    ...post,
-                    ...(next?.thumbnailUrl ? { thumbnailUrl: next.thumbnailUrl, thumbnailCollectedAt: next.thumbnailCollectedAt, thumbnailSource: next.thumbnailSource } : {}),
-                    lastRefreshStatus: next?.lastRefreshStatus || post.lastRefreshStatus,
-                    metricsSource: next?.message || post.metricsSource || '수동 확인 필요',
-                    lastChecked: nowLabel(),
-                  }
-                }
-                return {
-                  ...recordContentMetrics(post, next),
-                  metricsSource: next.source || '공식 API 갱신',
-                  lastChecked: nowLabel(),
-                }
-              }),
+              trackedPosts: applyRefreshResults(current.trackedPosts, refreshedById, { checkedLabel: nowLabel(), onRefreshed: recordContentMetrics }),
             },
             'tracking',
             isAuto ? '콘텐츠 성과 일일 공식 API 갱신' : '콘텐츠 성과 공식 API 즉시 갱신',
           ),
         )
-        window.localStorage.setItem(TRACKING_DAILY_REFRESH_KEY, new Date().toISOString().slice(0, 10))
+        window.localStorage.setItem(TRACKING_DAILY_REFRESH_KEY, kstDayKey())
         if (!isAuto) {
           showToast(`성과 데이터 ${refreshed.length}건을 갱신했어요. Instagram/TikTok은 수동 확인이 필요할 수 있어요.`)
         }
@@ -15880,17 +15854,17 @@ function AppContent() {
   const rebuildOutreachForMessageType = (item, messageType, templatePreset) => {
     const creator = creators.find((candidate) => candidate.id === item.creatorId)
     const sourceCampaign = campaigns.find((candidate) => candidate.id === item.campaignId)
-    if (!creator || !sourceCampaign) return item
+    if (!creator || !sourceCampaign || outreachIsSent(item)) return item
     const campaign = withContactPreset(sourceCampaign, templatePreset || item.templatePreset || sourceCampaign.contactTemplatePreset)
     const campaignBrief = buildCampaignDiscoveryBrief(brandBrief, campaign)
-    const commercialTerms = buildOutreachCommercialTerms(messageType, creator, campaign)
+    const commercialTerms = keepConfirmedTerms(item.commercialTerms, buildOutreachCommercialTerms(messageType, creator, campaign))
     return {
       ...item,
       messageType,
       commercialTerms,
       templatePreset: contactPresetId(campaign.contactTemplatePreset),
       subject: buildOutreachSubject(messageType, campaign, item.marketCountry, creator),
-      message: buildTypedProposalMessage(creator, campaignBrief, campaign, messageType, item.marketCountry, '', null, item.channel === 'email' ? 'email' : 'dm'),
+      message: buildTypedProposalMessage(creator, campaignBrief, campaign, messageType, item.marketCountry, '', commercialTerms, item.channel === 'email' ? 'email' : 'dm'),
       manualEdited: false,
       messageUpdatedAt: nowLabel(),
     }
@@ -15901,7 +15875,13 @@ function AppContent() {
       showToast('메시지 유형을 적용할 후보를 먼저 선택해주세요.')
       return
     }
-    const selectedIds = new Set(selectedOutreachIds)
+    const plan = planOutreachRebuild(outreach, selectedOutreachIds)
+    if (!plan.rebuildIds.length) {
+      showToast('선택한 건은 모두 이미 발송되어 메시지를 바꿀 수 없어요.')
+      return
+    }
+    if (plan.manualEdited && !window.confirm(`직접 수정한 메시지 ${plan.manualEdited}건이 템플릿 내용으로 바뀝니다. 계속할까요?`)) return
+    const selectedIds = new Set(plan.rebuildIds)
     const type = getOutreachMessageType(bulkOutreachMessageType)
     updateWorkspace((current) =>
       appendActivity(
@@ -15915,12 +15895,17 @@ function AppContent() {
         `선택 메시지 ${selectedIds.size}건에 ${type.label} 템플릿 적용`,
       ),
     )
-    showToast(`선택한 ${selectedIds.size}건을 '${type.label}' 메시지로 업데이트했어요.`)
+    showToast(`선택한 ${selectedIds.size}건을 '${type.label}' 메시지로 업데이트했어요.${plan.skippedSent ? ` 이미 발송된 ${plan.skippedSent}건은 그대로 두었어요.` : ''}`)
   }
 
   const updateOutreachMessageType = (itemId, messageType, templatePreset) => {
     const type = getOutreachMessageType(messageType)
     const currentItem = activeOutreach.find((item) => item.id === itemId)
+    if (currentItem && outreachIsSent(currentItem)) {
+      showToast('이미 발송된 메시지는 바꿀 수 없어요.')
+      return
+    }
+    if (currentItem?.manualEdited && !window.confirm('직접 수정한 메시지가 템플릿 내용으로 바뀝니다. 계속할까요?')) return
     const rebuiltItem = currentItem ? rebuildOutreachForMessageType(currentItem, type.id, templatePreset) : null
     updateWorkspace((current) =>
       appendActivity(
@@ -15972,24 +15957,30 @@ function AppContent() {
   }
 
   const applyOutreachFixedOfferAmount = (itemId) => {
-    const amount = Number(String(outreachOfferAmountDraft || '').replace(/[^\d]/g, ''))
+    const amount = parseMoney(outreachOfferAmountDraft) ?? 0
     if (!amount) {
       showToast('B급 고정 제안 금액을 원화 기준으로 입력해주세요.')
       return
     }
     const item = activeOutreach.find((candidate) => candidate.id === itemId)
     const creator = creators.find((candidate) => candidate.id === item?.creatorId)
-    const campaign = campaigns.find((candidate) => candidate.id === item?.campaignId)
-    if (!item || !creator || !campaign || item.messageType !== 'paid_seeding_b') return
+    const sourceCampaign = campaigns.find((candidate) => candidate.id === item?.campaignId)
+    if (!item || !creator || !sourceCampaign || item.messageType !== 'paid_seeding_b') return
+    if (outreachIsSent(item)) {
+      showToast('이미 발송된 메시지의 금액은 바꿀 수 없어요.')
+      return
+    }
+    // Keep the template preset and channel this message was written for.
+    const campaign = withContactPreset(sourceCampaign, item.templatePreset || sourceCampaign.contactTemplatePreset)
 
     const commercialTerms = {
       ...buildOutreachCommercialTerms(item.messageType, creator, campaign),
       pricingMode: 'fixed_guide',
       fixedOfferAmountKrw: amount,
-      guideSource: '운영자 수동 확정 금액',
+      guideSource: OPERATOR_CONFIRMED_SOURCE,
     }
     const campaignBrief = buildCampaignDiscoveryBrief(brandBrief, campaign)
-    const subject = buildOutreachSubject(item.messageType, campaign, item.marketCountry)
+    const subject = buildOutreachSubject(item.messageType, campaign, item.marketCountry, creator)
     const message = buildTypedProposalMessage(
       creator,
       campaignBrief,
@@ -15998,6 +15989,7 @@ function AppContent() {
       item.marketCountry,
       '',
       commercialTerms,
+      item.channel === 'email' ? 'email' : 'dm',
     )
     const eventTime = nowLabel()
     updateWorkspace((current) =>
@@ -16051,8 +16043,7 @@ function AppContent() {
       expiresAt: payload.data.expiresAt || gmailClock + Math.max(Number(payload.data.expiresIn || 3600) - 60, 60) * 1000,
       scope: payload.data.scope || gmailAuth.scope || '',
     }
-    window.localStorage.setItem(GMAIL_AUTH_STORE_KEY, JSON.stringify(nextAuth))
-    setGmailAuth(nextAuth)
+    setGmailAuth(writeGmailAuth(window.localStorage, nextAuth, authSession?.user?.id))
     return nextAuth.accessToken
   }
 
@@ -16082,7 +16073,7 @@ function AppContent() {
   }
 
   const disconnectGmail = () => {
-    window.localStorage.removeItem(GMAIL_AUTH_STORE_KEY)
+    clearGmailAuth(window.localStorage)
     setGmailAuth(null)
     showToast('Gmail 연결을 해제했습니다.')
   }
@@ -16222,7 +16213,7 @@ function AppContent() {
     if (!deliverableItems.length) {
       showToast(locallyCampaignExcluded || locallyGloballySuppressed
         ? '선택한 이메일이 캠페인 제외 또는 전체 수신 거부 상태여서 발송을 차단했습니다.'
-        : '이미 발송된 동일 캠페인·크리에이터 조합입니다. 중복 발송을 차단했습니다.')
+        : '이미 발송된 메일입니다. 다시 연락하려면 메시지 상세에서 \'후속 메일 작성\'을 사용하세요.')
       return
     }
 
@@ -16274,7 +16265,7 @@ function AppContent() {
               to: getCreatorContactEmail(creator),
               subject: item.subject || buildOutreachSubject(item.messageType, campaign, item.marketCountry),
               message: item.message,
-              idempotencyKey: `${item.campaignId}:${item.creatorId}:email`,
+              idempotencyKey: outreachIdempotencyKey(item),
             }
           }),
         },
@@ -16301,7 +16292,7 @@ function AppContent() {
     }
 
     if (failures.some((failure) => Number(failure.httpStatus) === 401)) {
-      window.localStorage.removeItem(GMAIL_AUTH_STORE_KEY)
+      clearGmailAuth(window.localStorage)
       setGmailAuth(null)
     }
 
@@ -16564,6 +16555,32 @@ function AppContent() {
       ),
     )
     showToast('응답 메모와 로그를 저장했어요.')
+  }
+
+  const createOutreachFollowUp = (itemId) => {
+    const original = outreach.find((item) => item.id === itemId)
+    const eligibility = followUpEligibility(original, outreach)
+    if (!eligibility.allowed) {
+      showToast(eligibility.reason)
+      return
+    }
+    const creator = creators.find((candidate) => candidate.id === original.creatorId)
+    const campaign = campaigns.find((candidate) => candidate.id === original.campaignId)
+    const followUp = buildFollowUpItem(original, {
+      id: createId(),
+      number: eligibility.number,
+      creatorName: creator?.name || '',
+      language: campaign ? getCampaignMarketForCountry(campaign, original.marketCountry).language : 'ko',
+      createdAt: nowLabel(),
+    })
+    updateWorkspace((current) =>
+      appendActivity({ ...current, outreach: current.outreach.flatMap((item) => item.id === original.id ? [item, followUp] : [item]) }, 'outreach', `${creator?.name || '크리에이터'} 후속 메일 ${eligibility.number}차 초안 생성`),
+    )
+    setOutreachSubjectDraft(followUp.subject)
+    setOutreachMessageDraft(followUp.message)
+    setOutreachOfferAmountDraft('')
+    setModal({ type: 'outreachDetail', itemId: followUp.id })
+    showToast(`후속 메일 ${eligibility.number}차 초안을 만들었어요. 내용을 확인한 뒤 발송하세요.`)
   }
 
   const openOutreachDetail = (itemId) => {
@@ -17472,6 +17489,28 @@ function AppContent() {
   const activeContentGuidePolicy = getActiveAiPolicyStatus(aiPolicyStatus, 'content-guide')
   const activeCreatorRecommendationPolicy = getActiveAiPolicyStatus(aiPolicyStatus, 'creator-recommendation')
 
+  const saveCreatorEmail = (creatorId, email) => {
+    updateWorkspace((current) => ({
+      ...current,
+      creators: current.creators.map((creator) => (String(creator.id) === String(creatorId) ? { ...creator, contactEmail: email, contactEmailSource: '운영자 입력' } : creator)),
+    }))
+    showToast('이메일을 저장했어요.')
+  }
+  const collaborationTab = visibleSection === 'discovery' ? 'discovery' : visibleSection === 'messages' ? 'messages' : 'collaboration'
+  const collaborationTabs = (
+    <SectionTabs label="인플루언서 협업 화면" active={collaborationTab} tabs={[
+      { id: 'discovery', label: '발굴' },
+      { id: 'collaboration', label: '후보·섭외', count: selectedCampaign?.creatorIds?.length ?? null },
+      { id: 'messages', label: '메시지', count: selectedCampaign ? selectedCampaignOutreach.length : null },
+      { id: 'guides', label: '가이드', disabled: !selectedCampaign, title: '캠페인의 가이드 화면으로 이동합니다' },
+      { id: 'tracking', label: '업로드 추적', count: selectedCampaign ? selectedCampaignTrackedPosts.length : null, disabled: !selectedCampaign, title: '캠페인의 업로드 추적 화면으로 이동합니다' },
+    ]} onSelect={(id) => {
+      if (id === 'collaboration') { setUnifiedTab('collaboration'); setActiveSection('unified') }
+      else if (id === 'guides') openCampaign(selectedCampaign, 'strategy')
+      else if (id === 'tracking') openCampaign(selectedCampaign, 'tracking')
+      else jumpTo(id)
+    }}/>
+  )
   const currentPath = window.location.pathname
   const isAdminPath = currentPath.startsWith('/admin')
   const isYouTubeApiReviewPath = currentPath === '/youtube-api-review'
@@ -17567,6 +17606,12 @@ function AppContent() {
             scopes={dataRoomScopes}
             importStatus={dataRoomImportStatus}
             onImportExternalReport={handleExternalReportImport}
+            importCampaignId={dataRoomImportCampaignId}
+            importCampaignOptions={campaigns.map((campaign) => ({
+              id: String(campaign.id),
+              label: `${brands.find((brand) => String(brand.id) === String(campaign.brandId))?.name || '브랜드 미지정'} · ${campaign.name}`,
+            }))}
+            onImportCampaignChange={setDataRoomImportCampaignId}
             onDownloadExternalReportTemplate={downloadExternalReportTemplate}
             apiStatus={dataRoomApiStatus}
             onRefreshApiStatus={refreshDataRoomApiStatus}
@@ -17594,7 +17639,7 @@ function AppContent() {
         onUpdateAdminConfig={(nextAdminConfig) =>
           updateWorkspace((current) => ({
             ...current,
-            adminConfig: nextAdminConfig,
+            adminConfig: adminConfigForWorkspace(nextAdminConfig),
           }))
         }
         onUpdateAccountRole={updateAdminAccountRole}
@@ -17647,16 +17692,18 @@ function AppContent() {
         </div>
 
         {integratedEntry ? <nav className="nav-list iw-main-nav" aria-label="주요 메뉴">
-          {canAccessSection('dashboard') && <NavButton active={visibleSection === 'unified' && ['home','brand','connection'].includes(unifiedTab)} icon={<LayoutDashboard size={18}/>} label="통합 홈" onClick={() => {setUnifiedTab('home');setActiveSection('unified')}}/>}
-          {canAccessSection('campaigns') && <NavButton active={visibleSection === 'campaigns'} icon={<Target size={18}/>} label="캠페인" onClick={() => jumpTo('campaigns')}/>}
+          {canAccessSection('dashboard') && <NavButton active={visibleSection === 'unified' && ['home','brand','connection'].includes(unifiedTab)} icon={<LayoutDashboard size={18}/>} label="홈" onClick={() => {setUnifiedTab('home');setActiveSection('unified')}}/>}
+          <NavGroup>준비</NavGroup>
+          {canAccessSection('campaigns') && <NavButton active={visibleSection === 'campaigns'} icon={<Target size={18}/>} label="캠페인" count={brandCampaigns.length} countLabel="이 브랜드의 캠페인" onClick={() => jumpTo('campaigns')}/>}
           {canAccessSection('references') && <NavButton active={visibleSection === 'references' && referenceMode !== 'studio'} icon={<ImageIcon size={18}/>} label="레퍼런스" onClick={() => {setReferenceMode('content');jumpTo('references')}}/>}
-          {canAccessSection('references') && <NavButton active={(visibleSection === 'unified' && unifiedTab === 'plan') || (visibleSection === 'references' && referenceMode === 'studio')} icon={<ClipboardList size={18}/>} label="콘텐츠 기획·전략" onClick={() => {setUnifiedTab('plan');setActiveSection('unified')}}/>}
-          {canAccessSection('discovery') && <NavButton active={(visibleSection === 'unified' && unifiedTab === 'collaboration') || visibleSection === 'discovery'} icon={<UsersRound size={18}/>} label="인플루언서 협업" onClick={() => {setUnifiedTab('collaboration');setActiveSection('unified')}}/>}
-          {canAccessSection('references') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'owned'} icon={<Film size={18}/>} label="자체 콘텐츠 제작" onClick={() => {setUnifiedTab('owned');setActiveSection('unified')}}/>}
-          {canAccessSection('messages') && <NavButton active={visibleSection === 'messages'} icon={<MessageSquare size={18}/>} label="메시지" onClick={() => jumpTo('messages')}/>}
-          {canAccessSection('report') && <NavButton active={visibleSection === 'report'} icon={<BarChart3 size={18}/>} label="성과 리포트" onClick={() => jumpTo('report')}/>}
-          {canAccessSection('groups') && <NavButton active={visibleSection === 'groups'} icon={<FolderOpen size={18}/>} label="저장한 크리에이터" onClick={() => jumpTo('groups')}/>}
-          <a className="iw-original-link" href="/" target="_blank" rel="noreferrer">기존 CreatorOps 열기 <ExternalLink size={13}/></a>
+          {canAccessSection('references') && <NavButton active={(visibleSection === 'unified' && unifiedTab === 'plan') || (visibleSection === 'references' && referenceMode === 'studio')} icon={<ClipboardList size={18}/>} label="기획·전략" onClick={() => {setUnifiedTab('plan');setActiveSection('unified')}}/>}
+          <NavGroup>실행</NavGroup>
+          {canAccessSection('discovery') && <NavButton active={(visibleSection === 'unified' && unifiedTab === 'collaboration') || ['discovery','messages'].includes(visibleSection)} icon={<UsersRound size={18}/>} label="인플루언서 협업" count={navMissingContact} countLabel="연락처가 없어 섭외가 막힌 사람" alert onClick={() => {setUnifiedTab('collaboration');setActiveSection('unified')}}/>}
+          {canAccessSection('references') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'owned'} icon={<Film size={18}/>} label="자체 제작" count={navOwnedWaiting} countLabel="검수·댓글·DM 대기" onClick={() => {setUnifiedTab('owned');setActiveSection('unified')}}/>}
+          <NavGroup>성과</NavGroup>
+          {canAccessSection('report') && <NavButton active={visibleSection === 'report'} icon={<BarChart3 size={18}/>} label="리포트" onClick={() => jumpTo('report')}/>}
+          <NavGroup>자산</NavGroup>
+          {canAccessSection('groups') && <NavButton active={visibleSection === 'groups'} icon={<FolderOpen size={18}/>} label="크리에이터 풀" onClick={() => jumpTo('groups')}/>}
           <button className={`nav-item mobile-settings-nav ${visibleSection === 'settings' ? 'active' : ''}`} type="button" aria-label="설정" onClick={() => jumpTo('settings')}><Settings size={18}/></button>
         </nav> : <>
         <nav className="nav-list" aria-label="주요 메뉴">
@@ -17725,7 +17772,11 @@ function AppContent() {
         </>}
 
         <div className="sidebar-bottom-actions">
-          <div className="sidebar-bottom-button-row">
+          {integratedEntry ? <nav className="nav-list sidebar-bottom-nav" aria-label="설정 메뉴">
+            <NavButton active={visibleSection === 'settings'} icon={<Settings size={18}/>} label="설정" onClick={() => jumpTo('settings')}/>
+            {hasAdminRouteAccess && <NavButton active={false} icon={<ShieldCheck size={18}/>} label="관리자" onClick={() => window.location.assign('/admin')}/>}
+            <button className="sidebar-practice-link" type="button" onClick={openPracticeTour}>사용법 둘러보기</button>
+          </nav> : <div className="sidebar-bottom-button-row">
             <button
               className={`sidebar-settings-button ${visibleSection === 'settings' ? 'active' : ''}`}
               type="button"
@@ -17739,7 +17790,7 @@ function AppContent() {
               <ClipboardList size={16} />
               <span>프랙티스</span>
             </button>
-          </div>
+          </div>}
           <div className="legal-links" aria-label="Legal links">
             <a href="/privacy" target="_blank" rel="noreferrer">개인정보</a>
             <span>·</span>
@@ -17752,6 +17803,8 @@ function AppContent() {
       </aside>
 
       <main className="workspace">
+        {integratedEntry && <WorkspaceTopBar brands={accessibleBrands} brand={activeBrand} onBrand={switchBrand} onAddBrand={canManagePermissions ? () => setModal({ type: 'brand' }) : undefined}
+          campaigns={brandCampaigns} campaign={selectedCampaign} onCampaign={value => setSelectedCampaignId(resolveRecordId(brandCampaigns, value))} syncStatus={cloudSyncStatus}/>}
         {workspaceCacheError && <p role="alert" className="workspace-help">{workspaceCacheError}</p>}
         {!(integratedEntry && visibleSection === 'unified') && <header className="topbar" id="dashboard">
           <div>
@@ -17766,7 +17819,8 @@ function AppContent() {
           </div>
         </header>}
 
-        {['discovery', 'messages'].includes(visibleSection) && (
+        {integratedEntry && ['discovery', 'messages'].includes(visibleSection) && collaborationTabs}
+        {!integratedEntry && ['discovery', 'messages'].includes(visibleSection) && (
           <section className="campaign-context-bar" aria-label="현재 작업 캠페인">
             <div className="campaign-context-main">
               <span className="mini-label">현재 캠페인</span>
@@ -17814,6 +17868,9 @@ function AppContent() {
           canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} canReadContent={canAccessSection('references')} canReport={canAccessSection('report')}
           strategyBusy={campaignGenerationProgress}
           onViewChange={integratedEntry ? setUnifiedTab : undefined}
+          hasGlobalContext={integratedEntry} collaborationTabs={collaborationTabs} outreach={selectedCampaignOutreach} onSaveContact={saveCreatorEmail}
+          onPrepareOutreach={canAccessSection('messages') && canWriteBrandWorkspace(normalizeRole(currentAccount?.role)) ? ids => { prepareCampaignContacts({}, 'email', ids); jumpTo('messages') } : undefined}
+          onTracking={() => selectedCampaign && openCampaign(selectedCampaign, 'tracking')}
           collaborators={getCreatorsByIds(creators, selectedCampaign?.creatorIds || [])}
           recruited={selectedCampaignRecruitedPool} trackedPosts={selectedCampaignTrackedPosts}
           onDiscovery={canAccessSection('discovery') ? () => jumpTo('discovery') : undefined}
@@ -18007,6 +18064,17 @@ function AppContent() {
                 </div>
               </div>
             </section>
+            {backendConfig.hasSupabase ? (
+              <section className="panel settings-main-panel">
+                <div className="panel-heading">
+                  <div>
+                    <span className="mini-label">팀 권한</span>
+                    <h2>팀 계정 및 권한</h2>
+                  </div>
+                </div>
+                <p className="settings-admin-note">팀원 초대, 역할, 브랜드별 접근 권한은 관리자 화면에서 관리합니다. <a href="/admin">관리자 화면 열기</a></p>
+              </section>
+            ) : (
             <section className="panel settings-main-panel">
               <div className="panel-heading">
                 <div>
@@ -18387,6 +18455,7 @@ function AppContent() {
                 </div>
               </details>
             </section>
+            )}
           </section>
         )}
 
@@ -18670,7 +18739,7 @@ function AppContent() {
                 원천 raw: 후보 프로필, 채널 수치, 콘텐츠 성과, 외부 리포트, 캠페인 전략/가이드
               </small>
             </details>
-            <CampaignBudgetPanel campaign={selectedCampaign} recommendations={activeRecommendations} creators={budgetCreators} />
+            <CampaignBudgetPanel campaign={budgetCampaign} recommendations={activeRecommendations} creators={budgetCreators} />
             {selectedCampaignRecommendations.length > 0 && (
               <div className="recommendation-selection-bar">
                 <div>
@@ -19043,14 +19112,14 @@ function AppContent() {
                 <input type="number" min="1" max="1000" step="1" disabled={realDiscoverySearching} value={realDiscoveryDraft.maxResults} onChange={event => setRealDiscoveryDraft(current => ({ ...current, maxResults: event.target.value }))} />
               </label>}
               <div className="real-discovery-actions">
-                <button
+                {!OPERATIONAL_START && <button
                   className="secondary-button compact-button"
                   type="button"
                   onClick={() => showDemoDiscoveryCandidates('수동 데모 보기')}
                 >
                   데모 후보 보기
-                </button>
-                <button
+                </button>}
+                {!OPERATIONAL_START && <button
                   className="secondary-button compact-button"
                   type="button"
                   onClick={() => {
@@ -19059,7 +19128,7 @@ function AppContent() {
                   }}
                 >
                   {showExampleCreators ? '예시 숨김' : '예시 보기'}
-                </button>
+                </button>}
               </div>
             </div>
 
@@ -19982,7 +20051,7 @@ function AppContent() {
                             <strong>{row.name}</strong>
                             <small>{row.url}</small>
                           </span>
-                          <span>{compactNumber(row.creators)}</span>
+                          <span>{row.creators == null ? '미확인' : compactNumber(row.creators)}</span>
                           <span>{compactNumber(row.contents)}</span>
                           <span>{compactNumber(row.views)}</span>
                           <span>{row.budget}</span>
@@ -20030,7 +20099,7 @@ function AppContent() {
                     </div>
                   </div>
                   <div className="brand-insight-kpis">
-                    <Stat label="관련 인플루언서 수" value={compactNumber(selectedBrandInsight.creators)} />
+                    <Stat label="관련 인플루언서 수" value={selectedBrandInsight.creators == null ? '미확인' : compactNumber(selectedBrandInsight.creators)} />
                     <Stat label="언급된 영상 수" value={compactNumber(selectedBrandInsight.contents)} />
                     <Stat label="총 노출량" value={compactNumber(selectedBrandInsight.views)} />
                     <Stat label="평균 참여율" value={percent(selectedBrandInsight.engagement)} />
@@ -20062,7 +20131,7 @@ function AppContent() {
                         </article>
                         <article>
                           <span>현재 적재량</span>
-                          <p>관련 콘텐츠 {compactNumber(selectedBrandInsight.contents)}개, 추정 관련 크리에이터 {compactNumber(selectedBrandInsight.creators)}명, 총 조회 {compactNumber(selectedBrandInsight.views)}를 집계했습니다.</p>
+                          <p>관련 콘텐츠 {compactNumber(selectedBrandInsight.contents)}개, 관련 크리에이터 {selectedBrandInsight.creators == null ? '미확인' : `${compactNumber(selectedBrandInsight.creators)}명`}, 총 조회 {compactNumber(selectedBrandInsight.views)}를 집계했습니다.</p>
                         </article>
                         <article>
                           <span>데이터룸 연결</span>
@@ -21169,7 +21238,7 @@ function AppContent() {
                   <p>전략을 생성하면 아래에서 전략 전체 보기와 전략 PPT·전략 엑셀 다운로드를 사용할 수 있습니다.</p>
                   <p>확인 필요 표시가 있는 기능·지원 언어·보상 조건은 확인 전 촬영하거나 확정하지 마세요.</p>
                   <button type="button" className="secondary-button compact-button" onClick={() => reviewAndSaveCampaignGuides(activeCampaignForModal)}>가이드 문구 검수·저장</button>
-                  <CampaignBudgetPanel campaign={activeCampaignForModal} recommendations={activeRecommendations} creators={budgetCreators} />
+                  <CampaignBudgetPanel campaign={activeCampaignForModal ? { ...activeCampaignForModal, spend: getActualSpend(activeCampaignForModal, fulfillmentRecords, creatorOperations) } : activeCampaignForModal} recommendations={activeRecommendations} creators={budgetCreators} />
                   <p>캠페인 생성 때 입력한 브랜드/제품 raw를 기준으로 섭외 방향, 후보 우선순위, 메시지 전략을 생성합니다.</p>
                   <PolicyFreshnessNote
                     activePolicy={activeCampaignStrategyPolicy}
@@ -21593,45 +21662,36 @@ function AppContent() {
                   hidden
                   onChange={handleTrackingBulkUpload}
                 />
-                <button className="primary-button compact-button" type="button" title="콘텐츠 추적 단일 추가" onClick={() => setModal({ type: 'tracking' })}>
+                <button className="secondary-button compact-button" type="button" title="콘텐츠 추적 단일 추가" onClick={() => setModal({ type: 'tracking' })}>
                   <Plus size={15} />
                   콘텐츠 추가
-                </button>
-                <span className="report-action-divider" aria-hidden="true" />
-                <button className="secondary-button compact-button" type="button" title="콘텐츠 추적 대량 등록 양식 다운로드" onClick={downloadTrackingBulkTemplate}>
-                  <Download size={15} />
-                  대량 양식
-                </button>
-                <button className="secondary-button compact-button" type="button" title="콘텐츠 추적 내역 일괄 업로드" onClick={() => trackingBulkInputRef.current?.click()}>
-                  <Plus size={15} />
-                  대량 업로드
                 </button>
                 <button className="secondary-button compact-button" type="button" title="성과 데이터 즉시 갱신" onClick={refreshTracking}>
                   <RefreshCw size={15} /> 성과 갱신
                 </button>
-                <button className="secondary-button compact-button" type="button" title="성과 보고서 다운로드" onClick={exportPerformanceReport}>
+                <details className="wc-more">
+                  <summary className="secondary-button compact-button" title="대량 등록과 검토 기록">더보기</summary>
+                  <div className="wc-more-menu">
+                    <button type="button" onClick={downloadTrackingBulkTemplate}><Download size={15} /> 대량 등록 양식 받기</button>
+                    <button type="button" onClick={() => trackingBulkInputRef.current?.click()}><Plus size={15} /> 대량 업로드</button>
+                    <button type="button" onClick={() => {
+                      updateWorkspace((current) => appendActivity(current, 'report', '리포트 검토 완료'))
+                      showToast('리포트 검토 완료 상태로 저장했어요.')
+                    }}><CheckCircle2 size={15} /> 검토 완료로 기록</button>
+                  </div>
+                </details>
+                <button className="primary-button compact-button" type="button" title="성과 보고서 다운로드" onClick={exportPerformanceReport}>
                   <Download size={15} /> 보고서 다운로드
-                </button>
-                <button
-                  className="secondary-button compact-button"
-                  type="button"
-                  title="리포트 검토"
-                  onClick={() => {
-                    updateWorkspace((current) => appendActivity(current, 'report', '리포트 검토 완료'))
-                    showToast('리포트 검토 완료 상태로 저장했어요.')
-                  }}
-                >
-                  <CheckCircle2 size={15} /> 검토 완료
                 </button>
               </div>
             </div>
 
-            <label className="report-campaign-picker">리포트 캠페인
+            {!integratedEntry && <label className="report-campaign-picker">리포트 캠페인
               <select aria-label="리포트 캠페인" value={selectedCampaign?.id ?? ''} onChange={event => setSelectedCampaignId(brandCampaigns.find(campaign => String(campaign.id) === event.target.value)?.id)}>
                 {!brandCampaigns.length && <option value="">캠페인 없음</option>}
                 {brandCampaigns.map(campaign => <option key={campaign.id} value={campaign.id}>{campaign.name}</option>)}
               </select>
-            </label>
+            </label>}
             <CampaignReport
               activeTab={reportTab}
               onTabChange={setReportTab}
@@ -21650,9 +21710,12 @@ function AppContent() {
               onStrategy={() => selectedCampaign && openCampaign(selectedCampaign, 'strategy')}
               onOperations={() => selectedCampaign && openCampaign(selectedCampaign, 'operations')}
               onTracking={() => selectedCampaign && openCampaign(selectedCampaign, 'tracking')}
+              showOwned={canAccessSection('references')}
+              canWriteOwned={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))}
+              onConnectOwned={() => { setUnifiedTab('connection'); setActiveSection('unified') }}
             >
             <details className="campaign-report-legacy"><summary>성과 학습·재사용 승인 및 원천 상세</summary>
-            <p>아래 기존 운영 상세에는 브랜드 전체 원천 기록이 포함될 수 있습니다. 선택 캠페인의 비교는 위 5개 탭을 기준으로 확인하세요.</p>
+            <p>아래 기존 운영 상세에는 브랜드 전체 원천 기록이 포함될 수 있습니다. 선택 캠페인의 비교는 위 탭을 기준으로 확인하세요.</p>
             {!selectedCampaign?.archiveReport && <>
             <section className="campaign-market-report">
               <div className="campaign-market-report-head">
@@ -23696,7 +23759,7 @@ function AppContent() {
                   <p>전략을 생성하면 아래에서 전략 전체 보기와 전략 PPT·전략 엑셀 다운로드를 사용할 수 있습니다.</p>
                   <p>확인 필요 표시가 있는 기능·지원 언어·보상 조건은 확인 전 촬영하거나 확정하지 마세요.</p>
                   <button type="button" className="secondary-button compact-button" onClick={() => reviewAndSaveCampaignGuides(activeCampaignForModal)}>가이드 문구 검수·저장</button>
-                  <CampaignBudgetPanel campaign={activeCampaignForModal} recommendations={activeRecommendations} creators={budgetCreators} />
+                  <CampaignBudgetPanel campaign={activeCampaignForModal ? { ...activeCampaignForModal, spend: getActualSpend(activeCampaignForModal, fulfillmentRecords, creatorOperations) } : activeCampaignForModal} recommendations={activeRecommendations} creators={budgetCreators} />
                 <p>캠페인 생성 때 입력한 브랜드/제품 raw를 기준으로 섭외 방향, 후보 우선순위, 메시지 전략을 생성합니다.</p>
                 <PolicyFreshnessNote
                   activePolicy={activeCampaignStrategyPolicy}
@@ -23928,7 +23991,7 @@ function AppContent() {
                     {activeOutreachDetailPlan?.shortLabel ?? '수동'}
                   </span>
                 </div>
-                <strong>💌 {activeOutreachDetailCreator?.name ?? '크리에이터'}에게 보낼 제안 메시지</strong>
+                <strong>💌 {activeOutreachDetailCreator?.name ?? '크리에이터'}에게 보낼 {followUpNumber(activeOutreachDetail) ? `후속 메일 ${followUpNumber(activeOutreachDetail)}차` : '제안 메시지'}</strong>
                 <p>{activeOutreachDetailCampaign?.name ?? '캠페인 없음'} · {activeOutreachDetail.createdAt} · {activeOutreachDetailPlan?.label ?? '연락 채널 확인'}</p>
                 <div className="outreach-contact-summary">
                   <span>연락 이메일</span>
@@ -24041,6 +24104,11 @@ function AppContent() {
                       <ArrowUpRight size={14} />
                       채널 열기
                     </a>
+                  )}
+                  {activeOutreachDetailEmail && followUpEligibility(activeOutreachDetail, outreach).allowed && (
+                    <button className="secondary-button compact-button" type="button" onClick={() => createOutreachFollowUp(activeOutreachDetail.id)}>
+                      후속 메일 작성
+                    </button>
                   )}
                   {activeOutreachDetailEmail && (
                     <>
@@ -24234,11 +24302,12 @@ function modalTitle(type) {
   }[type]
 }
 
-function NavButton({ active, icon, label, onClick }) {
+function NavButton({ active, icon, label, onClick, count = null, countLabel = '', alert = false }) {
   return (
-    <button className={`nav-item ${active ? 'active' : ''}`} type="button" title={label} onClick={onClick}>
+    <button className={`nav-item ${active ? 'active' : ''}`} type="button" title={count ? `${label} · ${countLabel} ${count}` : label} onClick={onClick}>
       {icon}
       <span>{label}</span>
+      {count > 0 && <b className={`nav-count${alert ? ' nav-count-alert' : ''}`} aria-label={`${countLabel} ${count}`}>{count > 99 ? '99+' : count}</b>}
     </button>
   )
 }
@@ -25044,7 +25113,7 @@ function FulfillmentItem({ item, creator, campaign, onAdvance }) {
         </div>
         <div className="fulfillment-amount">
           <span>결제금액</span>
-          <strong>{won(item.paymentAmount)}</strong>
+          <strong>{item.paymentAmount == null ? '지급액 미입력' : won(item.paymentAmount)}</strong>
         </div>
       </div>
 

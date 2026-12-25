@@ -7,7 +7,7 @@ test('large creator pools keep the screen data and show a warning when browser s
   const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
   const callbacks = [], changes = []
   let serial = 0
-  const context = vm.createContext({ normalizeWorkspace: value => value, useState: initial => { const id = serial++; return [typeof initial === 'function' ? initial() : initial, value => changes.push({ id, value })] }, useEffect: callback => callbacks.push(callback), queueMicrotask, initialWorkspaceCache: () => undefined, persistWorkspaceCache: async () => { throw new Error('QuotaExceededError') },
+  const context = vm.createContext({ normalizeWorkspace: value => value, loadWorkspace: value => value, useState: initial => { const id = serial++; return [typeof initial === 'function' ? initial() : initial, value => changes.push({ id, value })] }, useEffect: callback => callbacks.push(callback), queueMicrotask, initialWorkspaceCache: () => undefined, persistWorkspaceCache: async () => { throw new Error('QuotaExceededError') },
     window: { setTimeout: fn => { queueMicrotask(fn); return 1 }, clearTimeout() {}, localStorage: { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError') } } } })
   vm.runInContext(source.slice(source.indexOf('function usePersistentState('), source.indexOf('function nowLabel(')), context)
   const [workspace] = context.usePersistentState('workspace', { creators: [{ id: 1 }] })

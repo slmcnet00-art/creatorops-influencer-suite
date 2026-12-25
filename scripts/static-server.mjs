@@ -23,6 +23,8 @@ function resolvePath(urlPath) {
   const safePath = normalize(decoded).replace(/^(\.\.[/\\])+/, '')
   const candidate = join(root, safePath)
   if (existsSync(candidate) && statSync(candidate).isFile()) return candidate
+  // /privacy and /terms are standalone pages, as on the static host.
+  if (existsSync(`${candidate}.html`) && statSync(`${candidate}.html`).isFile()) return `${candidate}.html`
   return join(root, 'index.html')
 }
 

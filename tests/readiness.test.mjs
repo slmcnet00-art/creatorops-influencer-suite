@@ -12,6 +12,7 @@ const completeEnv = {
   GOOGLE_SEARCH_CX: 'google-cx-value',
   BRAVE_SEARCH_API_KEY: 'brave-secret-value',
   OPENAI_API_KEY: 'openai-secret-value',
+  LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
   OPENAI_MODEL: 'gpt-4.1-mini',
   SUPABASE_URL: 'https://example.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'supabase-secret-value',
@@ -132,4 +133,11 @@ test('profile search readiness falls back to Google CSE only when Brave is not c
   assert.equal(profileSearch.state, 'ready')
   assert.ok(requests.some((request) => request.url.includes('googleapis.com/customsearch')))
   assert.ok(requests.every((request) => !request.url.includes('search.brave.com')))
+})
+
+test('AI 연동은 암호화 키가 없으면 준비되지 않은 것으로 표시된다', async () => {
+  const { getConfigurationReadiness } = await import('../server/readiness.js')
+  const openai = (env) => getConfigurationReadiness(env).find((item) => item.key === 'openai')
+  assert.equal(openai({ OPENAI_API_KEY: 'k' }).configured, false)
+  assert.equal(openai({ OPENAI_API_KEY: 'k', LLM_OPS_ENCRYPTION_KEY: 'x' }).configured, true)
 })

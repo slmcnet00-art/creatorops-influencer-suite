@@ -42,6 +42,8 @@ import { createCompanyOs } from './companyOs.js'
 import { createLlmOps } from './llmOps.js'
 import { createOsWebhooks } from './osWebhooks.js'
 import { matchesSecret, updateSettings } from './integrationStore.js'
+import { fetchPinned } from './pinnedFetch.js'
+import { assertApiRole, createBoundedMap, createRateLimiter, publicErrorBody, secretsEqual } from './apiGuards.js'
 import cors from 'cors'
 import express from 'express'
 import JSZip from 'jszip'
@@ -64,6 +66,8 @@ import {
   aggregateOperationalMetrics,
   AUTOMATED_METRIC_DEFINITIONS,
   normalizeOperationJobName,
+  selectPostsForRefresh,
+  mapWithConcurrency,
 } from './operationsJobs.js'
 import { getYouTubeRetentionCutoff, sanitizeStaleYouTubeApiData } from './youtubeRetention.js'
 import {
@@ -86,6 +90,9 @@ loadEnv({ path: '.env.local', override: false })
 
 const app = express()
 const port = Number(process.env.PORT || 8787)
+const OUTBOUND_TIMEOUT_MS = 90_000
+const TRACKING_REFRESH_CONCURRENCY = 5
+const TRACKING_REFRESH_REQUEST_LIMIT = 50
 const DISCOVERY_RESULT_LIMIT = 1000
 const REFERENCE_RESULT_LIMIT = 500
 const PROFILE_SNAPSHOT_ENRICH_LIMIT = 80
@@ -102,7 +109,8 @@ const OUTREACH_MAX_ATTEMPTS = OUTREACH_POLICY.maxAttempts
 const READINESS_CACHE_TTL_MS = Math.max(60_000, Number(process.env.READINESS_CACHE_TTL_MS || 300_000))
 const WORKSPACE_ID = process.env.WORKSPACE_ID || process.env.VITE_WORKSPACE_ID || 'miping-main'
 const searchCache = new Map()
-const outreachDeliveryMemory = new Map()
+// A duplicate-send shortcut in front of the database record; bounded so it cannot grow forever.
+const outreachDeliveryMemory = createBoundedMap(5000)
 const activeOutreachSendWorkspaces = new Set()
 const aiFeatureConfigMemory = new Map()
 const activeOperationJobs = new Map()
@@ -151,7 +159,8 @@ app.use(cors({
       callback(null, true)
       return
     }
-    callback(new Error(`Origin not allowed: ${origin}`))
+    // Refuse without raising: the browser blocks the response, and the server does not log a 500.
+    callback(null, false)
   },
 }))
 registerOsFeedbackCandidates(app, { receive: candidate => decisionMemory.receiveOsCandidate(candidate) })
@@ -380,8 +389,12 @@ function sanitizeAiPromptValue(value) {
 app.get('/health', (request, response) => {
   const integrations = getConfigurationReadiness()
   const gmailOAuth = integrations.find((item) => item.key === 'gmail-oauth')
-  response.json({
-    ok: true,
+  // On the hosting platform a server without its database settings cannot serve any signed-in
+  // request, so the deploy must fail its health check instead of going live.
+  const databaseReady = Boolean(integrations.find((item) => item.key === 'data-room')?.configured)
+  const healthy = databaseReady || !process.env.RENDER
+  response.status(healthy ? 200 : 503).json({
+    ok: healthy,
     service: 'creatorops-api',
     version: process.env.RENDER_GIT_COMMIT || 'local',
     readiness: {
@@ -486,7 +499,7 @@ async function checkDataRoomTables(status = getDataRoomLogStatus()) {
   }
 }
 
-app.get('/data-room/status', async (request, response) => {
+app.get('/data-room/status', requireAdminOrCronAccess, async (request, response) => {
   const status = getDataRoomLogStatus()
   if (!status.configured) {
     response.json({
@@ -748,7 +761,8 @@ async function assertPublicKnowledgeUrl(value) {
   if (!addresses.length || addresses.some((item) => isPrivateNetworkAddress(item.address))) {
     throw httpError(400, 'Private or local URLs are not supported.')
   }
-  return safeUrl
+  // The caller connects to exactly this address, so a second DNS answer cannot redirect the request.
+  return { url: safeUrl, address: addresses[0] }
 }
 
 function normalizeKnowledgeDownloadUrl(value) {
@@ -894,11 +908,12 @@ async function downloadKnowledgeResponse(downloadUrls) {
   for (const initialUrl of downloadUrls) {
     let currentUrl = initialUrl
     for (let redirectCount = 0; redirectCount <= 5; redirectCount += 1) {
-      currentUrl = await assertPublicKnowledgeUrl(currentUrl)
-      lastResponse = await fetch(currentUrl, {
+      const target = await assertPublicKnowledgeUrl(currentUrl)
+      currentUrl = target.url
+      lastResponse = await fetchPinned(target.url, target.address, {
         headers: { Accept: 'text/plain,text/markdown,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,*/*;q=0.5', 'User-Agent': 'CreatorOpsKnowledgeImporter/1.0' },
-        redirect: 'manual',
-        signal: AbortSignal.timeout(15_000),
+        timeoutMs: 15_000,
+        maxBytes: AI_KNOWLEDGE_URL_MAX_BYTES,
       })
       if (![301, 302, 303, 307, 308].includes(lastResponse.status)) break
       const location = lastResponse.headers.get('location')
@@ -1054,6 +1069,8 @@ async function requireAdminWorkspaceAccess(request, _response, next) {
   }
 }
 
+const consumeApiRateLimit = createRateLimiter()
+
 async function requireWorkspaceAccess(request, _response, next) {
   try {
     const authorization = String(request.headers.authorization || '')
@@ -1082,6 +1099,9 @@ async function requireWorkspaceAccess(request, _response, next) {
     if (membershipError) throw membershipError
     if (!membership) throw httpError(403, 'Active workspace access is required.')
     request.workspaceUser = { id: user.id, role: membership.role, email: user.email }
+    const guardedPath = request.originalUrl.split('?')[0]
+    assertApiRole(guardedPath, request.workspaceUser)
+    consumeApiRateLimit(user.id, guardedPath)
     next()
   } catch (error) {
     next(error)
@@ -1141,6 +1161,13 @@ function isUuid(value) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ''))
 }
 
+// Diagnostics expose table names and row counts: administrators or the deployment job secret only.
+function requireAdminOrCronAccess(request, response, next) {
+  const expected = String(process.env.CRON_SECRET || '').trim()
+  if (expected && secretsEqual(String(request.headers['x-cron-secret'] || '').trim(), expected)) { next(); return }
+  requireAdminWorkspaceAccess(request, response, next)
+}
+
 function requireCronAccess(request, _response, next) {
   const expected = String(process.env.CRON_SECRET || '').trim()
   const authorization = String(request.headers.authorization || '')
@@ -1149,7 +1176,7 @@ function requireCronAccess(request, _response, next) {
     next(httpError(503, 'Scheduled job authentication is not configured.'))
     return
   }
-  if (!supplied || supplied.length !== expected.length || supplied !== expected) {
+  if (!secretsEqual(supplied, expected)) {
     next(httpError(401, 'Scheduled job authentication failed.'))
     return
   }
@@ -1286,7 +1313,7 @@ async function runTrackingRefreshOperation() {
     })
   })
   const limit = Math.max(1, Math.min(500, Number(process.env.AUTOMATION_TRACKING_LIMIT || 100)))
-  const sourcePosts = [...uniquePosts.values()].slice(0, limit)
+  const sourcePosts = selectPostsForRefresh([...uniquePosts.values()], limit)
   if (!sourcePosts.length) return { refreshedPosts: 0, updatedSnapshots: 0, reason: 'no_tracked_posts' }
 
   const refreshedPosts = await refreshTrackedPosts(sourcePosts)
@@ -1915,7 +1942,7 @@ app.post('/ai/recommendations/enrich', async (request, response, next) => {
   }
 })
 
-app.get('/ai/policy-status', async (_request, response, next) => {
+app.get('/ai/policy-status', requireWorkspaceAccess, async (_request, response, next) => {
   try {
     const policies = (await getAiFeatureConfigs())
       .filter((config) => config.status === 'active')
@@ -2217,6 +2244,7 @@ app.post('/tracking/refresh', async (request, response, next) => {
   const endpoint = '/tracking/refresh'
   const posts = Array.isArray(request.body?.posts) ? request.body.posts : []
   try {
+    if (posts.length > TRACKING_REFRESH_REQUEST_LIMIT) throw httpError(400, `A refresh request can contain up to ${TRACKING_REFRESH_REQUEST_LIMIT} posts.`)
     const refreshed = await refreshTrackedPosts(posts)
     await safeLogExternalCollectionEvent({
       rawSourceId: 'RAW-EXT-CONT-001',
@@ -2815,16 +2843,28 @@ app.use((error, request, response, next) => {
     next(error)
     return
   }
-  const status = error.status || 500
-  response.status(status).json({
-    error: status >= 500 ? 'internal_error' : 'request_error',
-    message: error.message || 'Unexpected server error.',
-  })
+  const failure = publicErrorBody(error)
+  if (failure.internal) console.error(`Unhandled API error on ${request.method} ${request.path}:`, error)
+  response.status(failure.status).json(failure.body)
 })
 
-app.listen(port, () => {
+const server = app.listen(port, () => {
   console.log(`CreatorOps API listening on ${port}`)
 })
+
+// A failed background promise is logged instead of taking the whole API down.
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled promise rejection:', reason)
+})
+
+// On deploy or restart, stop taking new requests and let in-flight ones finish.
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    console.log(`${signal} received, closing CreatorOps API`)
+    server.close(() => process.exit(0))
+    setTimeout(() => process.exit(0), 25_000).unref()
+  })
+}
 
 async function requestYouTubeEvidenceData(resource, params, country = '', deadline = null) {
   const searchParams = new URLSearchParams({ ...params, key: requireEnv('YOUTUBE_DATA_API_KEY') })
@@ -4059,9 +4099,8 @@ function getProfileDiscoveryPlatforms(platform) {
 }
 
 async function refreshTrackedPosts(posts) {
-  const safePosts = posts.slice(0, 50)
-  return Promise.all(
-    safePosts.map(async (post) => {
+  const attemptedAt = new Date().toISOString()
+  const results = await mapWithConcurrency(posts, TRACKING_REFRESH_CONCURRENCY, async (post) => {
       try {
         const platform = String(post.platform || '').toLowerCase()
         if (platform.includes('youtube')) {
@@ -4087,8 +4126,8 @@ async function refreshTrackedPosts(posts) {
           lastRefreshAttemptAt: new Date().toISOString(),
         }
       }
-    }),
-  )
+  })
+  return results.map((post) => ({ ...post, lastRefreshAttemptAt: attemptedAt }))
 }
 
 async function fetchYouTubeVideoMetrics(post) {
@@ -5607,7 +5646,8 @@ async function fetchJson(url, options) {
 }
 
 async function fetchJsonResponse(url, options) {
-  const response = await fetch(url, options)
+  // No outbound call may hang a request forever; callers can pass their own shorter signal.
+  const response = await fetch(url, { ...options, signal: options?.signal || AbortSignal.timeout(OUTBOUND_TIMEOUT_MS) })
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
     const statusHints = {

@@ -1,9 +1,10 @@
 import { referenceKey } from './referenceCollection.js'
 import { CONTENT_METRICS, metricValue } from './contentMetricHistory.js'
 
-// A separate frontend entry, using the existing workspace and permissions.
+// The unified workspace is the one entrance. The earlier influencer-only menu stays reachable at
+// /classic during the transition and is linked from nowhere.
 export function isIntegratedWorkspace(pathname = '') {
-  return /^\/workspace\/?$/.test(pathname)
+  return !/^\/classic\/?$/.test(pathname)
 }
 
 export function contentflowLink(path) {
@@ -91,6 +92,7 @@ const states = {
   draft_approved: ['scheduled', '초안 승인'], batch_scheduled: ['scheduled', '예약 등록'],
   pending: ['scheduled', '예약 대기'], done: ['published', '발행 완료'],
   failed: ['attention', '실패'], draft_hold: ['attention', '보류'],
+  naver_publish_pending: ['scheduled', '네이버 발행 대기'], naver_published: ['published', '네이버 발행 완료'],
 }
 
 export function productionBoard(remote = {}, campaignId) {
@@ -141,4 +143,18 @@ export function productionVersionLabel(row, campaign, selectedId) {
   const current = `${prefix}${selectedId}`
   if (row.sourceKey === current || row.sourceKey.startsWith(`${current}:wf2:`)) return '현재 선택한 기획 버전'
   return '이전 기획 버전'
+}
+
+// Rows and per-metric totals for the campaign report's own-content tab: published posts only.
+export function ownedReportRows(remote = {}, campaignId) {
+  const groups = productionBoard(remote, campaignId)
+  const published = groups.flatMap(group => group.rows).filter(row => row.recordKind === 'post' && row.status === 'done')
+  const postId = row => { const id = Number(String(row.id ?? '').split(':')[0]); return Number.isInteger(id) && id > 0 ? id : null }
+  const rows = published.map(row => ({ key:row.key, postId:postId(row), title:row.title || String(row.id), format:row.format, link:publicContentLink(row.url), metrics:productionPostMetrics(row), observedAt:performanceObservedAt(row) }))
+  const totals = (rows[0]?.metrics || productionPostMetrics({})).map((metric,index) => {
+    const values = rows.map(row => row.metrics[index].value).filter(value => value !== null)
+    return { label:metric.label, value:values.length ? values.reduce((sum,value) => sum + value,0) : null, known:values.length }
+  })
+  const inProgress = groups.filter(group => group.id !== 'published').reduce((sum,group) => sum + group.rows.filter(row => row.recordKind !== 'plan').length,0)
+  return { rows, totals, inProgress }
 }

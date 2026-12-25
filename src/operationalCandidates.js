@@ -1,6 +1,8 @@
+import { isPlaceholderEmail, isPlaceholderUrl } from '../shared/placeholderHost.js'
 import { reviewCampaignGuides } from '../shared/guideClaimReview.js'
 export function isExampleCreator(creator = {}) {
-  return creator.isDemo === true || /(?:^|[.@/])example(?:[./:\s]|$)/i.test(`${creator.contactEmail || ''} ${creator.profileUrl || ''}`)
+  // Only reserved placeholder domains count; a real handle such as instagram.com/example.studio does not.
+  return creator.isDemo === true || isPlaceholderEmail(creator.contactEmail) || isPlaceholderUrl(creator.profileUrl)
 }
 
 // A read-only display projection: never erase stored records or other teams' history.

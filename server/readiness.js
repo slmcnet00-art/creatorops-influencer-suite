@@ -79,7 +79,8 @@ export function getConfigurationReadiness(env = process.env) {
     label: 'OpenAI',
     description: 'Configured model access',
     env,
-    requiredEnv: ['OPENAI_API_KEY'],
+    // Every model call is logged through the encrypted LLM Ops store, so both are needed.
+    requiredEnv: ['OPENAI_API_KEY', 'LLM_OPS_ENCRYPTION_KEY'],
   })
   const dataRoomEnv = {
     ...env,

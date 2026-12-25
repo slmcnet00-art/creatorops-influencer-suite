@@ -223,6 +223,7 @@ export function saveSnapshotRebased(client, table, keys, payload, expectedUpdate
         rememberSnapshot(client, keys, { payload: result.payload, updated_at: result.updatedAt })
         return result
       }
+      if (result.status === 'forbidden') return result
       const current = await readSnapshotPages(client, table, keys)
       const conflict = { ...result, payload: current?.payload ?? null, updatedAt: current?.updated_at ?? result.updatedAt }
       if (!before || !current?.payload || !current.updated_at) return { ...conflict, reason: !before ? '저장 기준 버전 없음' : '원격 버전 확인 불가' }

@@ -33,6 +33,7 @@ jobs:
           trap 'rm -f "${response_file}"' EXIT
 
           http_status="$(curl --silent --show-error \
+            --max-time 840 --retry 2 --retry-connrefused --retry-delay 20 \
             --output "${response_file}" \
             --write-out '%{http_code}' \
             --request POST \

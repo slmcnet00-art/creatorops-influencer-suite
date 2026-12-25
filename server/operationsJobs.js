@@ -42,3 +42,33 @@ export function aggregateOperationalMetrics(contentRows = [], collectionRows = [
     },
   ]
 }
+
+// Least recently tried first, so a daily limit rotates through every tracked post. The last
+// attempt counts even when it failed: posts that can no longer be read (deleted, login-only)
+// must not hold the front of the queue and starve the healthy ones.
+export function selectPostsForRefresh(posts = [], limit = 100) {
+  const lastTouched = (post) => {
+    const times = [post?.sourceCollectedAtIso, post?.lastRefreshAttemptAt].map((value) => Date.parse(value || '')).filter(Number.isFinite)
+    return times.length ? Math.max(...times) : 0
+  }
+  return posts
+    .map((post, index) => ({ post, index, at: lastTouched(post) }))
+    .sort((left, right) => left.at - right.at || left.index - right.index)
+    .slice(0, Math.max(0, limit))
+    .map((entry) => entry.post)
+}
+
+// Runs `worker` over every item with at most `concurrency` in flight; results keep input order.
+export async function mapWithConcurrency(items = [], concurrency = 5, worker) {
+  const results = new Array(items.length)
+  let cursor = 0
+  const lanes = Array.from({ length: Math.max(1, Math.min(concurrency, items.length)) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor
+      cursor += 1
+      results[index] = await worker(items[index], index)
+    }
+  })
+  await Promise.all(lanes)
+  return results
+}

@@ -14,3 +14,24 @@ export function discoverySelectionKey(creator) {
 export function matchesDiscoverySelection(creator, selection) {
   return creator.id === selection || discoverySelectionKey(creator) === selection
 }
+
+// Fields an operator enters or confirms by hand. A repeat search must never replace them.
+const OPERATOR_FIELDS = ['contactEmail', 'businessEmail', 'publicEmail', 'email', 'preferredContactChannel', 'actualPrice', 'rateSource', 'memo', 'notes', 'status']
+const VERIFIED_ENGAGEMENT_FIELDS = ['engagement', 'engagementBasis', 'engagementVerified']
+const isEmptyValue = (value) => value == null || value === '' || value === 0 || value === false || (Array.isArray(value) && value.length === 0)
+
+// Merges a fresh search result into the creator already saved for the same profile. Fresh
+// values win only where they carry information; blanks and defaults keep what was stored.
+export function mergeRediscoveredCreator(existing, fresh) {
+  if (!existing) return fresh
+  const merged = { ...existing }
+  for (const [key, value] of Object.entries(fresh)) {
+    if (!isEmptyValue(value) || isEmptyValue(existing[key])) merged[key] = value
+  }
+  for (const key of OPERATOR_FIELDS) if (!isEmptyValue(existing[key])) merged[key] = existing[key]
+  if (existing.engagementVerified && !fresh.engagementVerified) {
+    for (const key of VERIFIED_ENGAGEMENT_FIELDS) merged[key] = existing[key]
+  }
+  merged.id = existing.id
+  return merged
+}

@@ -78,9 +78,10 @@ export async function runAdminOperationJob(accessToken, jobName) {
   return fetchAdminApi(`/admin/jobs/${encodeURIComponent(jobName)}/run`, accessToken, { method: 'POST' })
 }
 
-export async function loadDataRoomApiStatus() {
+export async function loadDataRoomApiStatus(accessToken = '') {
   try {
-    const response = await fetch(getCreatorOpsApiUrl('/data-room/status'))
+    if (!accessToken) return { ok: false, message: '관리자 로그인 후 API 상태를 확인할 수 있습니다.', payload: {} }
+    const response = await fetch(getCreatorOpsApiUrl('/data-room/status'), { headers: { Authorization: `Bearer ${accessToken}` } })
     const payload = await response.json().catch(() => ({}))
     if (!response.ok) {
       return {
@@ -345,7 +346,19 @@ async function syncUtmTrackingRowsForWorkspace(supabase, workspace = {}, previou
     if (error) throw error
   }
 
-  return { status: 'synced', rowCount: rows.length }
+  // Logs removed in the app are removed from the table too. Only logs with their own id are
+  // tracked; position-based legacy ids are not stable enough to delete by.
+  const currentIds = new Set(logs.filter((log) => log.id != null).map((log, index) => normalizeUtmTrackingRow(log, index).id))
+  const removedIds = (previous?.utmTrackingLogs || [])
+    .filter((log) => log.id != null)
+    .map((log, index) => normalizeUtmTrackingRow(log, index).id)
+    .filter((id) => !currentIds.has(id))
+  for (let index = 0; index < removedIds.length; index += 200) {
+    const { error } = await supabase.from('utm_tracking_rows').delete().eq('workspace_id', WORKSPACE_ID).in('id', removedIds.slice(index, index + 200))
+    if (error) throw error
+  }
+
+  return { status: 'synced', rowCount: rows.length, removedCount: removedIds.length }
 }
 
 function getWorkspaceCreators(workspace = {}) {
@@ -379,18 +392,27 @@ function normalizeSnapshotSourceType(value) {
   return allowed.has(value) ? value : 'manual'
 }
 
+// Replaces the generated rows of the given creators. New rows are written first and the older
+// generation is removed afterwards, so a failure part-way leaves the previous rows in place
+// rather than an empty table. Row ids only grow, so "older than this write" is `id < first new id`;
+// when two saves overlap, the later write survives.
 async function replaceWorkspaceGeneratedRows(supabase, table, rows, creatorIds) {
   if (!creatorIds.length) return
-  for (let index = 0; index < creatorIds.length; index += 200) {
-    const { error: deleteError } = await supabase.from(table).delete()
-      .eq('workspace_id', WORKSPACE_ID).contains('metadata', { syncSource: 'workspace_snapshot' })
-      .in('creator_id', creatorIds.slice(index, index + 200))
-    if (deleteError) throw deleteError
-  }
-
+  let firstNewId = null
   for (let index = 0; index < rows.length; index += 500) {
-    const { error } = await supabase.from(table).insert(rows.slice(index, index + 500))
+    const { data, error } = await supabase.from(table).insert(rows.slice(index, index + 500)).select('id')
     if (error) throw error
+    for (const row of data || []) if (firstNewId === null || row.id < firstNewId) firstNewId = row.id
+  }
+  // Inserted rows whose ids could not be read back must not be mistaken for the old generation.
+  if (rows.length && firstNewId === null) throw new Error(`Could not confirm new ${table} rows; previous rows were kept.`)
+
+  for (let index = 0; index < creatorIds.length; index += 200) {
+    let query = supabase.from(table).delete()
+      .eq('workspace_id', WORKSPACE_ID).contains('metadata', { syncSource: 'workspace_snapshot' })
+    if (firstNewId !== null) query = query.lt('id', firstNewId)
+    const { error: deleteError } = await query.in('creator_id', creatorIds.slice(index, index + 200))
+    if (deleteError) throw deleteError
   }
 }
 
@@ -406,7 +428,8 @@ async function syncCreatorOperationsForWorkspace(supabase, workspace = {}, previ
 
   creators.forEach((creator) => {
     const creatorId = String(creator.id)
-    const brandId = creator.brandId || workspace.activeBrandId || null
+    // A creator without a brand stays unassigned; whoever happens to be saving does not own it.
+    const brandId = creator.brandId || null
     const profileUrl = creator.profileUrl || creator.sourceUrl || ''
     const email = creator.contactEmail || creator.email || ''
 
@@ -646,6 +669,7 @@ export async function saveCloudWorkspace(workspace, options = {}) {
   const expectedUpdatedAt = options.expectedUpdatedAt || null
   const previous = snapshotBaseline(supabase, { workspace_id: WORKSPACE_ID }, expectedUpdatedAt)
   const saved = await saveSnapshotRebased(supabase, 'workspace_snapshots', { workspace_id: WORKSPACE_ID }, workspace, expectedUpdatedAt)
+  if (saved.status === 'forbidden') return { ...saved, workspace: saved.payload }
   if (saved.status !== 'saved') return { ...saved, workspace: saved.payload, message: '동시에 같은 항목이 수정되었습니다. 내 변경사항을 보존했습니다. '+(saved.conflicts?.slice(0,8).join(', ') || saved.reason || '기준 버전 확인 필요') }
   workspace = saved.payload
   const updatedAt = saved.updatedAt

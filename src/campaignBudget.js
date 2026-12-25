@@ -1,5 +1,6 @@
 import { getCreatorRateSummary } from '../shared/creatorRates.js'
-const money = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0
+import { moneyOrZero } from '../shared/money.js'
+const money = moneyOrZero
 
 export function planCampaignBudget(campaign = {}, rows = [], creators = []) {
   const budget = money(campaign.budget)

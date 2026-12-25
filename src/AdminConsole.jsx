@@ -1,3 +1,4 @@
+import { policiesForWorkspace, policyMissingAttachmentText } from './adminConfigStorage.js'
 import YouTubeUsagePanel from './YouTubeUsagePanel.jsx'
 import TikTokBusinessPanel from './TikTokBusinessPanel.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -213,7 +214,7 @@ export default function AdminConsole({
         setPolicies(nextPolicies)
         onUpdateAdminConfig?.({
           ...(adminConfig || {}),
-          policies: nextPolicies,
+          policies: policiesForWorkspace(nextPolicies),
           automations,
           source: 'server',
           syncedAt: new Date().toISOString(),
@@ -237,7 +238,7 @@ export default function AdminConsole({
   ].slice(0, 120), [activities, apiEvents, auditLogs])
 
   const persistLocal = (nextPolicies = policies, nextAutomations = automations) => {
-    onUpdateAdminConfig?.({ ...(adminConfig || {}), policies: nextPolicies, automations: nextAutomations, updatedAt: new Date().toISOString() })
+    onUpdateAdminConfig?.({ ...(adminConfig || {}), policies: policiesForWorkspace(nextPolicies), automations: nextAutomations, updatedAt: new Date().toISOString() })
   }
 
   const updatePolicy = (patch) => {
@@ -251,6 +252,10 @@ export default function AdminConsole({
     if (!apiBaseUrl) {
       updatePolicy(nextPolicy)
       setSaveState('브라우저에 저장했습니다. API 서버 연결 후 서버에도 동기화됩니다.')
+      return
+    }
+    if (policyMissingAttachmentText(nextPolicy)) {
+      setSaveState('본문을 불러오지 못한 학습자료가 있습니다. 새로고침해 서버 설정을 다시 불러오거나, 해당 자료를 삭제 후 다시 첨부한 뒤 저장하세요.')
       return
     }
     setSaveState('저장 중...')

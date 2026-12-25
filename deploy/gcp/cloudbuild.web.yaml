@@ -1,0 +1,14 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -f
+      - Dockerfile
+      - --build-arg=VITE_SUPABASE_URL=${_SUPABASE_URL}
+      - --build-arg=VITE_SUPABASE_ANON_KEY=${_SUPABASE_ANON_KEY}
+      - --build-arg=VITE_CREATOROPS_API_BASE_URL=${_API_URL}
+      - --build-arg=VITE_APP_URL=${_APP_URL}
+      - -t
+      - ${_IMAGE}
+      - .
+images: ['${_IMAGE}']

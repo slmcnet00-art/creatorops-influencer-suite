@@ -20,3 +20,21 @@ test('표시용 날짜는 최신 ISO 비활성 기록을 가리지 않으며 현
   assert.equal(next[2], rows[2])
   assert.equal(rows[0].status, 'active')
 })
+
+test('NUM-14: 예시 판별은 예약 도메인 호스트로만 한다', async () => {
+  const { isExampleCreator } = await import('../src/operationalCandidates.js')
+  const { hasTrackingDestination, invalidatePlaceholderTrackingLogs } = await import('../src/trackingDestination.js')
+  // Real creators whose handle or domain merely contains the word.
+  assert.equal(isExampleCreator({ profileUrl: 'https://instagram.com/example.studio' }), false)
+  assert.equal(isExampleCreator({ profileUrl: 'https://instagram.com/example' }), false)
+  assert.equal(isExampleCreator({ contactEmail: 'hello@example.co.kr' }), false)
+  assert.equal(isExampleCreator({ contactEmail: 'a@example.com' }), true)
+  assert.equal(isExampleCreator({ profileUrl: 'https://creator.example/p' }), true)
+  assert.equal(isExampleCreator({ isDemo: true }), true)
+  // Placeholder destinations with a query string or port are still placeholders.
+  assert.equal(hasTrackingDestination({ destination: 'https://brand.example?utm=1' }), false)
+  assert.equal(hasTrackingDestination({ destination: 'https://shop.example.com/p' }), false)
+  assert.equal(hasTrackingDestination({ destination: 'https://brand.co.kr/p' }), true)
+  const logs = invalidatePlaceholderTrackingLogs([{ campaignId: 1, destination: 'https://brand.example?utm=1' }, { campaignId: 1, destination: 'https://brand.example:8443/p' }, { campaignId: 1, destination: 'https://brand.co.kr/example' }], 1, 'now')
+  assert.deepEqual(logs.map(log => log.status), ['inactive', 'inactive', undefined])
+})

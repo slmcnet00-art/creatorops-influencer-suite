@@ -248,6 +248,9 @@ export default function AdminDataRoom({
   metricStatuses,
   scopes,
   onImportExternalReport,
+  importCampaignId = '',
+  importCampaignOptions = [],
+  onImportCampaignChange,
   onDownloadExternalReportTemplate,
   apiStatus,
   onRefreshApiStatus,
@@ -724,9 +727,20 @@ export default function AdminDataRoom({
           <button className="secondary-button compact-button" type="button" onClick={onDownloadExternalReportTemplate}>
             보완 raw 양식
           </button>
-          <label className="primary-button compact-button">
+          <label className="data-room-import-target">
+            <span>반영할 캠페인</span>
+            <select value={importCampaignId} onChange={(event) => onImportCampaignChange?.(event.target.value)} aria-label="리포트를 반영할 캠페인">
+              <option value="">캠페인 선택</option>
+              {importCampaignOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+            </select>
+          </label>
+          <label
+            className={`primary-button compact-button${importCampaignId ? '' : ' disabled'}`}
+            aria-disabled={!importCampaignId}
+            title={importCampaignId ? '선택한 캠페인 리포트에만 반영됩니다.' : '반영할 캠페인을 먼저 선택하세요.'}
+          >
             엑셀 업로드
-            <input type="file" accept=".xlsx,.xls" hidden onChange={onImportExternalReport} />
+            <input type="file" accept=".xlsx,.xls" hidden disabled={!importCampaignId} onChange={onImportExternalReport} />
           </label>
         </div>
       </section>

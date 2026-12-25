@@ -1,0 +1,20 @@
+# API server image for Google Cloud Run. The base image ships Chromium and its system libraries
+# for the Playwright version in package-lock.json, which the Instagram snapshot fallback needs.
+FROM mcr.microsoft.com/playwright:v1.60.0-noble
+
+ENV NODE_ENV=production
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+COPY server ./server
+COPY shared ./shared
+# The server reuses a few plain modules that live beside the frontend code.
+COPY src ./src
+
+USER pwuser
+
+# Cloud Run supplies PORT.
+CMD ["node", "server/index.js"]
