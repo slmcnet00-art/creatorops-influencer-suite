@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { LayoutList, RefreshCw, Send, ShieldCheck, Zap } from 'lucide-react'
 import { GuardianResult } from './OwnedPosts.jsx'
 
@@ -18,14 +18,14 @@ export function OwnedInbox({ brandId, channel, canWrite, request, onRules }) {
   const [draft, setDraft] = useState(''), [busy, setBusy] = useState(''), [error, setError] = useState(''), [notice, setNotice] = useState('')
   const [tick, setTick] = useState(0), [rules, setRules] = useState(null), [showTemplates, setShowTemplates] = useState(false), [check, setCheck] = useState(null)
   // The reply rules double as reply templates: their saved texts are the brand's own approved wording.
-  useEffect(() => { const controller = new AbortController(); request(`flows?brandId=${encodeURIComponent(brandId)}`, undefined, controller.signal).then(result => { if (!controller.signal.aborted) setRules(result.flows || []) }).catch(() => {}); return () => controller.abort() }, [brandId, request])
+  useEffect(() => { const controller = new AbortController(); request(`flows?brandId=${encodeURIComponent(brandId)}`, undefined, controller.signal).then(result => { if (!controller.signal.aborted) setRules(result.flows || []) }).catch(e => { if (!controller.signal.aborted && e.name !== 'AbortError') setRules([]) }); return () => controller.abort() }, [brandId, request])
   const templates = [...new Map((rules || []).flatMap(rule => [channel === 'comment' ? rule.replyText : rule.dmText].filter(Boolean).map(text => [text, { text, name: rule.name }]))).values()].slice(0, 20)
-  const reload = () => setTick(value => value + 1)
+  const reload = () => setTick(value => value + 1), failedOpen = useRef(false) // keeps the reason visible after a failed open falls back to the list
   useEffect(() => {
     const controller = new AbortController()
     request(`inbox?brandId=${encodeURIComponent(brandId)}&channel=${channel}&status=${status}${selectedId ? '&threadId=' + selectedId : ''}`, undefined, controller.signal)
-      .then(result => { if (!controller.signal.aborted) { setData(result); setError('') } })
-      .catch(e => { if (!controller.signal.aborted && e.name !== 'AbortError') { setError(e.message); setSelectedId(null) } })
+      .then(result => { if (!controller.signal.aborted) { setData(result); if (!failedOpen.current) setError(''); failedOpen.current = false } })
+      .catch(e => { if (!controller.signal.aborted && e.name !== 'AbortError') { setError(e.message); if (selectedId) { failedOpen.current = true; setSelectedId(null) } } })
     return () => controller.abort()
   }, [brandId, channel, status, selectedId, tick, request])
   const act = async (label, operation) => { if (busy) return; setBusy(label); setError(''); setNotice(''); try { await operation() } catch (e) { setError(e.message) } finally { setBusy('') } }

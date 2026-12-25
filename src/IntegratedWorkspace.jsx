@@ -30,10 +30,12 @@ const OWNED_SUB = { inbox: [['dm', 'DM'], ['comment', '댓글'], ['flows', '자�
 const subtitles = { owned: '확정한 기획에서 만든 숏폼·이미지·글의 진행 상황과 자체 채널 응대를 관리합니다.', collaboration: '발굴부터 업로드 확인까지 한 화면에서 이어집니다.', plan: '레퍼런스를 고르고 두 실행 영역이 함께 쓰는 기획을 만듭니다.' }
 // "업로드 마감 5월 28일 · D-12" from the campaign's saved date; nothing when no date is saved.
 function dueLabel(campaign) {
-  const raw = campaign?.schedule?.uploadDue || campaign?.deadline, match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(raw || ''))
-  if (!match) return raw ? `업로드 마감 ${raw}` : ''
+  // A campaign's single legacy `deadline` is its recruiting deadline (as the report and settings read it), not the upload date.
+  const upload = campaign?.schedule?.uploadDue, raw = upload || campaign?.schedule?.recruitEnd || campaign?.deadline, label = upload ? '업로드 마감' : '모집 마감'
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(raw || ''))
+  if (!match) return raw ? `${label} ${raw}` : ''
   const today = new Date(Date.now() + 9 * 3600e3), days = Math.round((Date.UTC(+match[1], +match[2] - 1, +match[3]) - Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())) / 864e5)
-  return `업로드 마감 ${+match[2]}월 ${+match[3]}일 · ${days > 0 ? `D-${days}` : days === 0 ? 'D-DAY' : `${-days}일 지남`}`
+  return `${label} ${+match[2]}월 ${+match[3]}일 · ${days > 0 ? `D-${days}` : days === 0 ? 'D-DAY' : `${-days}일 지남`}`
 }
 async function request(path, body, signal) {
   const response = await fetch(api + '/unified/' + path, { method: body ? 'POST' : 'GET', headers: await getAuthenticatedApiHeaders(), ...(body ? { body: JSON.stringify(body) } : {}), signal })
@@ -82,7 +84,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
   const [pagination, setPagination] = useState({scope:campaignScope,page:1}), [refresh, setRefresh] = useState(0), [boardView, setBoardView] = useState('board'), [draftTarget, setDraftTarget] = useState(null)
   const [continuation, setContinuation] = useState(null), [tabCounts, setTabCounts] = useState(null)
   const {remote,page,continuation:activeContinuation} = productionQueryState(campaignScope,remoteResult,pagination,continuation)
-  const loading = requestLoading || (!remote && !error)
+  const loading = canReadContent && (requestLoading || (!remote && !error))
   const [brief, setBrief] = useState(() => ({ ...(brand.brief || {}) }))
   const chosen = selectedShortformPlan(campaign || {})
   const references = uniqueWorkflowReferences(campaign, remote?.references)

@@ -1,3 +1,4 @@
+import './loadEnv.js'
 import { collectBravePages, uniqueSocialReferences, enrichPublicSocialReferences } from './socialReferenceSearch.js'
 import { fetchPublicVideoMetadata } from './referenceVideoMedia.js'
 import { referenceKey } from '../shared/referenceCollection.js'

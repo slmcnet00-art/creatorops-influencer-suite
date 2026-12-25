@@ -50,7 +50,7 @@ export default function ClientReportOverview({ brand, campaign, performance, kpi
         <footer>원천: 추적 등록한 업로드 콘텐츠의 공개 지표</footer>
       </section>
       {owned && <section className="client-report-lane" aria-label="자체 제작 성과">
-        <header><h4>자체 제작</h4><span>{owned.status === 'ready' && owned.connected ? `발행 ${owned.published}건 · 예약 ${owned.scheduled}건` : owned.status === 'loading' ? '확인 중' : owned.status === 'error' ? '확인하지 못함' : '제작 브랜드 미연결'}</span></header>
+        <header><h4>자체 제작</h4><span>{owned.status === 'ready' && owned.connected ? `발행 ${owned.published}건 · 예약 ${owned.scheduled}건` : owned.status === 'loading' ? '확인 중' : owned.status === 'error' ? '확인하지 못함' : owned.status === 'off' ? '캠페인 선택 필요' : '제작 브랜드 미연결'}</span></header>
         <dl>{['views', 'likes', 'comments'].map(key => <div key={key}><dt>{LABEL[key]}</dt>{owned.published ? figure(owned.metrics?.[key]) : <dd className="is-missing"><strong>발행 후 표시</strong></dd>}</div>)}
           <div><dt>다음 발행</dt>{owned.next ? <dd><strong>{new Date(owned.next).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</strong></dd> : <dd className="is-missing"><strong>예약 없음</strong></dd>}</div></dl>
         <footer>원천: 연결된 제작 브랜드의 발행 기록 · 협업 수치와 합산하지 않습니다{owned.status === 'ready' && !owned.connected && owned.onConnect ? <> · <button type="button" className="client-report-link" onClick={owned.onConnect}>제작 브랜드 연결</button></> : null}</footer>

@@ -10,5 +10,12 @@ export function contentflowOrigin(value) {
   return DEFAULT_CONTENTFLOW_ORIGIN
 }
 
+// A set-but-unusable value must not fall back silently: the default is the old host.
+export function originSetting(name, value, fallback, parse) {
+  const text = String(value || '').trim(), origin = parse(text)
+  if (text && origin === fallback && text.replace(/\/$/, '') !== fallback) console.warn(`[config] ${name} is not a bare https origin; using ${fallback}`)
+  return origin
+}
+
 const env = (typeof import.meta !== 'undefined' && import.meta.env) || {}
-export const CONTENTFLOW_ORIGIN = contentflowOrigin(env.VITE_CONTENTFLOW_ORIGIN || (typeof process !== 'undefined' && process.env?.CONTENTFLOW_ORIGIN))
+export const CONTENTFLOW_ORIGIN = originSetting('CONTENTFLOW_ORIGIN', env.VITE_CONTENTFLOW_ORIGIN || (typeof process !== 'undefined' && process.env?.CONTENTFLOW_ORIGIN), DEFAULT_CONTENTFLOW_ORIGIN, contentflowOrigin)
