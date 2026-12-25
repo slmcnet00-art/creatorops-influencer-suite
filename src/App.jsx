@@ -8455,7 +8455,7 @@ function AppContent() {
     () => (integratedEntry && selectedCampaign ? getCreatorsByIds(creators, selectedCampaign.creatorIds || []).filter(creator => creatorOutreachState(creator, { outreach: selectedCampaignOutreach, recruited: selectedCampaignRecruitedPool }).label === '연락처 없음').length : 0),
     [creators, selectedCampaign, selectedCampaignOutreach, selectedCampaignRecruitedPool],
   )
-  const navOwnedWaiting = useOwnedWaiting(activeBrand?.id, integratedEntry && accessibleSectionIds.includes('references'))
+  const navOwnedWaiting = useOwnedWaiting(activeBrand?.id, integratedEntry && accessibleSectionIds.includes('references'), `${activeSection}:${unifiedTab}`)
   const selectedCampaignReferences = useMemo(
     () =>
       contentReferences.filter(
@@ -17772,7 +17772,11 @@ function AppContent() {
         </>}
 
         <div className="sidebar-bottom-actions">
-          <div className="sidebar-bottom-button-row">
+          {integratedEntry ? <nav className="nav-list sidebar-bottom-nav" aria-label="설정 메뉴">
+            <NavButton active={visibleSection === 'settings'} icon={<Settings size={18}/>} label="설정" onClick={() => jumpTo('settings')}/>
+            {hasAdminRouteAccess && <NavButton active={false} icon={<ShieldCheck size={18}/>} label="관리자" onClick={() => window.location.assign('/admin')}/>}
+            <button className="sidebar-practice-link" type="button" onClick={openPracticeTour}>사용법 둘러보기</button>
+          </nav> : <div className="sidebar-bottom-button-row">
             <button
               className={`sidebar-settings-button ${visibleSection === 'settings' ? 'active' : ''}`}
               type="button"
@@ -17786,7 +17790,7 @@ function AppContent() {
               <ClipboardList size={16} />
               <span>프랙티스</span>
             </button>
-          </div>
+          </div>}
           <div className="legal-links" aria-label="Legal links">
             <a href="/privacy" target="_blank" rel="noreferrer">개인정보</a>
             <span>·</span>

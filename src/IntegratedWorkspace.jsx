@@ -16,7 +16,7 @@ import { OwnedAvatars } from './OwnedAvatars.jsx'
 import { OwnedAutoScan } from './OwnedAutoScan.jsx'
 import { OwnedReferences } from './OwnedReferences.jsx'
 import { OwnedStrategy } from './OwnedStrategy.jsx'
-import { ArrowRight, Film, Users, Link2, ExternalLink, BookOpen, Check, TriangleAlert } from 'lucide-react'
+import { ArrowRight, Film, Users, Link2, ExternalLink, BookOpen, Check, TriangleAlert, LayoutGrid, ShieldCheck, CalendarClock, MessagesSquare, Wrench } from 'lucide-react'
 import { getAuthenticatedApiHeaders } from './backendSync.js'
 import { selectedShortformPlan, guidePlanStatus, strategyPlanStatus } from '../shared/shortformGuideLink.js'
 import { uniqueWorkflowReferences } from '../shared/contentWorkflow.js'
@@ -25,6 +25,16 @@ import './integratedWorkspace.css'
 
 const api = import.meta.env.VITE_CREATOROPS_API_BASE_URL || ''
 const titles = { home: '콘텐츠 운영', plan: '콘텐츠 기획·전략', owned: '자체 제작', collaboration: '인플루언서 협업', references: '공유 레퍼런스', connection: '제작 브랜드 연결', brand: '브랜드·제품 정보' }
+// The owned screen keeps five everyday tabs; replies and the production tools sit one level down.
+const OWNED_SUB = { inbox: [['dm', 'DM'], ['comment', '댓글'], ['flows', '자동 응답 규칙']], tools: [['batch', '대량 제작'], ['avatar', '아바타'], ['lab', '레퍼런스 랩'], ['strategy', '채널 전략'], ['autoscan', '폴더 자동 스캔'], ['seo', '검색 순위']] }
+const subtitles = { owned: '확정한 기획에서 만든 숏폼·이미지·글의 진행 상황과 자체 채널 응대를 관리합니다.', collaboration: '발굴부터 업로드 확인까지 한 화면에서 이어집니다.', plan: '레퍼런스를 고르고 두 실행 영역이 함께 쓰는 기획을 만듭니다.' }
+// "업로드 마감 5월 28일 · D-12" from the campaign's saved date; nothing when no date is saved.
+function dueLabel(campaign) {
+  const raw = campaign?.schedule?.uploadDue || campaign?.deadline, match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(raw || ''))
+  if (!match) return raw ? `업로드 마감 ${raw}` : ''
+  const today = new Date(Date.now() + 9 * 3600e3), days = Math.round((Date.UTC(+match[1], +match[2] - 1, +match[3]) - Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())) / 864e5)
+  return `업로드 마감 ${+match[2]}월 ${+match[3]}일 · ${days > 0 ? `D-${days}` : days === 0 ? 'D-DAY' : `${-days}일 지남`}`
+}
 async function request(path, body, signal) {
   const response = await fetch(api + '/unified/' + path, { method: body ? 'POST' : 'GET', headers: await getAuthenticatedApiHeaders(), ...(body ? { body: JSON.stringify(body) } : {}), signal })
   const payload = await response.json().catch(() => ({}))
@@ -105,6 +115,9 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
   const ownedCounts = remote?.connected ? Object.fromEntries(stages.map(group => [group.id, group.rows.filter(row => row.recordKind !== 'plan').length])) : null
   const progress = campaignProgress({ campaign, planChosen: Boolean(chosen), collaborators, outreach, recruited, trackedPosts, guideCount, staleGuideCount, owned: ownedCounts })
   const goTo = target => ({ plan: () => changeView('plan'), collaboration: () => changeView('collaboration'), owned: () => changeView('owned'), discovery: onDiscovery, messages: onMessages, guides: () => onOpenCampaign(campaign, 'strategy'), tracking: onTracking || (() => onOpenCampaign(campaign, 'tracking')) })[target]?.()
+  const ownedGroup = Object.keys(OWNED_SUB).find(group => OWNED_SUB[group].some(([id]) => id === boardView)) || boardView
+  const pickBoard = value => { setBoardView(OWNED_SUB[value]?.[0][0] || value); setNotice(''); setError('') }
+  const mainTodo = progress.todos.find(todo => todo.tone !== 'danger') || progress.todos[0]
   const openContentflow = useMemo(() => contentflowClickHandler(remote?.connected && canWrite ? brand.id : null), [remote?.connected, canWrite, brand.id])
   const connection = <button type="button" className={`iw-connection ${remote?.connected ? 'is-connected' : ''}`} onClick={() => changeView('connection')}><Link2 size={14}/>{loading ? '연결 확인 중' : error ? '연결 확인 필요' : remote?.connected ? `제작 연결 · ${remote.brandName}` : '제작 브랜드 연결'}</button>
   const planPanel = <section className="iw-plan-summary"><div><span className="iw-status">공통 기획</span><h2>{chosen?.plan?.title || '아직 선택한 촬영 기획이 없습니다'}</h2><p>{chosen ? `저장 버전 ${chosen.id} · 원본 ${(chosen.input?.references || []).length}개` : '레퍼런스를 선택하고 촬영 기획을 저장하면 두 실행 영역에 같은 버전이 전달됩니다.'}</p></div>{button(chosen ? '기획·촬영 패키지 열기' : '촬영 기획 만들기', () => onPlan(campaign), true, !campaign || !canWrite)}</section>
@@ -112,13 +125,15 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
   const performance = canReport && <PerformanceSummary lanes={sharedPerformanceSummary({campaignId:campaign?.id,trackedPosts,remote:ownedState ? {} : remote})} ownedState={ownedState} page={page}/>
 
   return <section className="iw-workspace" aria-label="통합 콘텐츠 작업 화면" onClickCapture={openContentflow}>
-    <header className="iw-header"><div><p className="iw-context">{brand.name}{campaign ? ` / ${campaign.name}` : ''}</p><h1>{titles[view] || '콘텐츠 운영'}</h1></div><div className="iw-header-actions">{connection}{hasGlobalContext && campaign && button('캠페인 설정·견적', () => onOpenCampaign(campaign, 'overview'))}{canWrite && button('브랜드 정보', () => changeView('brand'))}</div></header>
+    <header className="iw-header"><div><h1>{view === 'home' && campaign ? campaign.name : titles[view] || '콘텐츠 운영'}</h1><p className="iw-context">{view === 'home' ? (campaign ? [dueLabel(campaign), campaign.product || brand.brief?.product].filter(Boolean).join(' · ') || brand.name : '캠페인을 선택하거나 새로 만들어 시작하세요.') : subtitles[view] || `${brand.name}${campaign ? ` / ${campaign.name}` : ''}`}</p></div>
+      <div className="iw-header-actions">{view === 'home' ? <>{hasGlobalContext && campaign && button('캠페인 설정', () => onOpenCampaign(campaign, 'overview'))}{campaign && mainTodo && button(mainTodo.title, () => goTo(mainTodo.target), true)}</>
+        : view === 'owned' ? <>{connection}{campaign && chosen && remote?.connected && button('선택한 기획 제작으로 보내기', send, true, !canWrite)}</>
+        : <>{connection}{hasGlobalContext && campaign && button('캠페인 설정·견적', () => onOpenCampaign(campaign, 'overview'))}{canWrite && button('브랜드 정보', () => changeView('brand'))}</>}</div></header>
     {!hasGlobalContext && <div className="iw-contextbar"><label>현재 캠페인<select aria-label="현재 캠페인" value={campaign?.id ?? ''} onChange={e => { setPagination({scope:e.target.value,page:1}); setContinuation(null); setLoading(true); setError(''); setNotice(''); onCampaign(e.target.value) }}><option value="">캠페인 선택</option>{campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>{campaign && <><span className="iw-status">{({ influencer: '인플루언서 협업', owned: '자체 제작', hybrid: '협업 + 자체 제작' })[campaign.executionMode || 'influencer']}</span>{button('캠페인 설정·견적', () => onOpenCampaign(campaign, 'overview'))}</>}</div>}
     {syncStatus && !hasGlobalContext && <p role={['error','conflict'].includes(syncStatus.mode) ? 'alert' : 'status'} className={['error','conflict'].includes(syncStatus.mode) ? 'iw-alert' : 'iw-context'}>{syncStatus.label}{['error','conflict','auth'].includes(syncStatus.mode) ? ' · '+syncStatus.detail : ''}</p>}
     {error && <div role="alert" className="iw-alert">{error}{button('다시 확인', refreshData)}</div>}{notice && <p role="status" className="iw-notice">{notice}</p>}
 
     {view === 'home' && <>
-      <section className="iw-campaign-heading"><div><h2>{campaign?.name || '브랜드의 콘텐츠 작업을 시작하세요'}</h2><p>{campaign?.product || brand.brief?.product || '브랜드 제품 정보를 먼저 입력해주세요.'}</p></div><div className="iw-actions">{canReport && button('성과 리포트', onReport)}{onDashboard && button('운영 현황 상세', onDashboard)}</div></section>
       {campaign && <section className="wc-card" aria-label="캠페인 진행 단계"><div className="wc-card-head"><h2>진행 단계</h2></div>
         <ol className="wc-steps">{progress.steps.map((step, index) => <li className="wc-step" data-state={step.state} key={step.id}><div className="wc-step-dot">{step.state === 'done' ? <Check size={15} aria-label="완료"/> : index + 1}</div><strong>{step.title}</strong><span>{step.detail}</span></li>)}</ol>
         {progress.blocked && <div className="wc-callout" role="alert"><TriangleAlert size={16} aria-hidden="true"/><span style={{flex:1}}>{progress.blocked.message}</span>{button(progress.blocked.action, () => goTo(progress.blocked.target))}</div>}
@@ -138,6 +153,7 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
       {planPanel}
       <div className="iw-source-grid"><Source role="A" reference={picks.A} onBrowse={() => campaign ? onPlan(campaign) : onReferences()}/><Source role="B" reference={picks.B} onBrowse={() => campaign ? onPlan(campaign) : onReferences()}/></div>
       {performance}
+      <nav className="iw-more-links" aria-label="그 밖의 화면">{canReport && <button type="button" onClick={onReport}>성과 리포트</button>}{onDashboard && <button type="button" onClick={onDashboard}>운영 현황 상세</button>}{canWrite && <button type="button" onClick={() => changeView('brand')}>브랜드 정보</button>}<button type="button" onClick={() => changeView('connection')}>제작 브랜드 연결</button></nav>
     </>}
 
     {view === 'plan' && <>
@@ -156,21 +172,15 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
     </>}
 
     {view === 'owned' && <>
-      <SectionTabs label="자체 제작 화면" active={boardView} onSelect={value => { setBoardView(value); setNotice(''); setError('') }} tabs={[
-        { id: 'board', label: '제작 보드', count: loading ? null : rowCount },
-        { id: 'review', label: '검수', count: waiting('review'), disabled: !remote?.connected },
-        { id: 'posts', label: '예약·발행', count: waiting('posts') },
-        { id: 'comment', label: '댓글', count: waiting('comment'), disabled: !remote?.connected },
-        { id: 'dm', label: 'DM', count: waiting('dm'), disabled: !remote?.connected },
-        { id: 'flows', label: '자동 응답', disabled: !remote?.connected },
-        { id: 'batch', label: '대량 제작', disabled: !remote?.connected },
-        { id: 'avatar', label: '아바타', disabled: !remote?.connected },
-        { id: 'lab', label: '레퍼런스 랩', disabled: !remote?.connected },
-        { id: 'strategy', label: '채널 전략', disabled: !remote?.connected },
-        { id: 'autoscan', label: '폴더 자동 스캔', disabled: !remote?.connected },
-        { id: 'seo', label: '검색 순위', disabled: !remote?.connected },
-        { id: 'accounts', label: '채널 계정', disabled: !remote?.connected },
+      <SectionTabs label="자체 제작 화면" active={ownedGroup} onSelect={pickBoard} tabs={[
+        { id: 'board', label: '제작 보드', icon: <LayoutGrid size={15} aria-hidden="true"/>, count: loading ? null : rowCount },
+        { id: 'review', label: '검수', icon: <ShieldCheck size={15} aria-hidden="true"/>, count: waiting('review'), disabled: !remote?.connected },
+        { id: 'posts', label: '예약·발행', icon: <CalendarClock size={15} aria-hidden="true"/>, count: waiting('posts') },
+        { id: 'inbox', label: '댓글·DM', icon: <MessagesSquare size={15} aria-hidden="true"/>, count: waiting('comment') == null && waiting('dm') == null ? null : (waiting('comment') || 0) + (waiting('dm') || 0), disabled: !remote?.connected },
+        { id: 'accounts', label: '채널 계정', icon: <Link2 size={15} aria-hidden="true"/>, disabled: !remote?.connected },
+        { id: 'tools', label: '제작 도구', icon: <Wrench size={15} aria-hidden="true"/>, disabled: !remote?.connected },
       ]}/>
+      {OWNED_SUB[ownedGroup] && <div className="wc-subtabs" role="group" aria-label={ownedGroup === 'inbox' ? '댓글·DM 화면' : '제작 도구 화면'}>{OWNED_SUB[ownedGroup].map(([id, label]) => <button type="button" key={id} aria-pressed={boardView === id} onClick={() => pickBoard(id)}>{label}{['comment', 'dm'].includes(id) && waiting(id) != null && <span>{waiting(id)}</span>}</button>)}</div>}
       {remote?.connected && ['comment','dm'].includes(boardView) && <OwnedInbox key={boardView} brandId={brand.id} channel={boardView} canWrite={canWrite} request={request} onRules={() => { setBoardView('flows'); setNotice(''); setError('') }}/>}
       {remote?.connected && boardView === 'review' && <OwnedReview brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'posts' && <OwnedPosts brandId={brand.id} canWrite={canWrite} request={request}/>}

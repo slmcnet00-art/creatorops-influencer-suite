@@ -25,7 +25,7 @@ export function useOwnedSnapshot(brandId, campaignId, enabled) {
 }
 
 // How many owned-production items wait for a person (review, comments, DMs); null when not connected or unknown.
-export function useOwnedWaiting(brandId, enabled) {
+export function useOwnedWaiting(brandId, enabled, refresh = '') {
   const [state, setState] = useState({ key: '', count: null })
   const key = enabled && brandId != null ? String(brandId) : ''
   useEffect(() => {
@@ -34,12 +34,12 @@ export function useOwnedWaiting(brandId, enabled) {
     ;(async () => {
       try {
         const response = await fetch(`${api}/unified/counts?${new URLSearchParams({ brandId: key })}`, { headers: await getAuthenticatedApiHeaders(), signal: controller.signal })
-        const data = response.ok ? (await response.json().catch(() => ({}))).data : null
+        const payload = await response.json().catch(() => ({})), data = response.ok ? payload.data : null
         const parts = data ? ['review', 'comment', 'dm'].map(name => data[name]).filter(value => Number.isSafeInteger(value)) : []
         setState({ key, count: parts.length ? parts.reduce((sum, value) => sum + value, 0) : null })
       } catch (error) { if (error.name !== 'AbortError') setState({ key, count: null }) }
     })()
     return () => controller.abort()
-  }, [key])
+  }, [key, refresh])
   return state.key === key ? state.count : null
 }

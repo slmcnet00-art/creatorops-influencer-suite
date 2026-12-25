@@ -149,7 +149,7 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
   const GONE = '대화를 찾을 수 없습니다. 목록을 새로고침해주세요.'
   app.get('/unified/inbox', route(async (req, res) => {
     const { brandId, channel = 'all', status = 'unresolved', threadId: selected } = req.query
-    if (!['comment', 'dm', 'all'].includes(channel) || !['unresolved', 'resolved', 'unread', 'all'].includes(status)) throw fail(422, '조회 조건을 확인해주세요.')
+    if (!['comment', 'dm', 'all'].includes(channel) || !['unresolved', 'resolved', 'unread', 'automated', 'all'].includes(status)) throw fail(422, '조회 조건을 확인해주세요.')
     const connection = await connected(req, brandId, false)
     const query = new URLSearchParams({ channel, status })
     if (selected !== undefined) query.set('threadId', threadId(selected))

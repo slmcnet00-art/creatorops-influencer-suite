@@ -42,7 +42,7 @@ export function SectionTabs({ label, tabs = [], active, onSelect }) {
     {tabs.map((tab) => tab.href
       ? <a key={tab.id} className="wc-tab" href={tab.href} target="_blank" rel="noreferrer" title={tab.title}>{tab.label}<ExternalLink size={12} aria-label="새 창"/></a>
       : <button key={tab.id} type="button" className="wc-tab" aria-current={active === tab.id ? 'page' : undefined} disabled={tab.disabled} title={tab.title} onClick={() => onSelect(tab.id)}>
-          {tab.label}{tab.count != null && <span className="wc-tab-count">{tab.count}</span>}
+          {tab.icon}{tab.label}{tab.count != null && <span className="wc-tab-count">{tab.count}</span>}
         </button>)}
   </nav>
 }
