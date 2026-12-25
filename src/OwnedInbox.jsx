@@ -8,6 +8,7 @@ const CHANNEL = {
 }
 const STATUS = [['unresolved', '답장 필요'], ['automated', '자동 응답됨'], ['resolved', '완료'], ['all', '전체']]
 const PLATFORM = { instagram: 'Instagram', youtube: 'YouTube', tiktok: 'TikTok', facebook: 'Facebook', threads: 'Threads' }
+const host = value => { try { return new URL(value).hostname } catch { return '링크' } }
 const when = value => value ? new Date(value).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '시각 미확인'
 
 // One channel at a time: a comment reply is public, a DM is private, and the two are never mixed.
@@ -84,6 +85,9 @@ export function OwnedInbox({ brandId, channel, canWrite, request, onRules }) {
         <h3>이 대화</h3>
         <section><h4>유입 콘텐츠</h4>{channel === 'comment' ? <p>{thread.subject && thread.subject !== '댓글' ? thread.subject : '게시물 제목 미확인'}</p> : thread.automation ? <><p>{thread.automation.sourceTitle || '게시물 제목 미확인'}</p>{thread.automation.sourceComment && <p className="oi-quote">이 댓글에서 시작: “{thread.automation.sourceComment}”</p>}</> : <p>이 DM이 댓글 자동 응답에서 시작됐다는 기록이 없습니다. 상대가 먼저 보낸 DM이거나, 기록 기능이 생기기 전에 보낸 자동 DM입니다.</p>}</section>
         <section><h4>자동 응답</h4>{thread.automation ? <ul className="oi-events">{thread.automation.events.map((event, index) => <li key={index}><span className={`wc-chip wc-chip-${event.success ? 'ok' : 'danger'}`}>{event.success ? '발송됨' : '실패'}</span><div><strong>{event.action}</strong><small>{event.rule ? `「${event.rule}」 규칙 · ` : ''}{when(event.at)}{event.error ? ` · ${event.error}` : ''}</small></div></li>)}</ul> : <p>{channel === 'comment' ? '이 댓글에 규칙이 자동으로 답한 기록이 없습니다.' : '이 상대에게 규칙이 자동으로 보낸 DM 기록이 없습니다.'}</p>}</section>
+        <section><h4>전환 링크</h4>{selected.links?.length ? <ul className="oi-links">{selected.links.map((link, index) => <li key={index}><div><strong>클릭 {link.clicks.toLocaleString('ko-KR')}회</strong><small>{link.lastClickedAt ? `마지막 클릭 ${when(link.lastClickedAt)}` : '아직 열어보지 않음'} · 발송 {when(link.sentAt)}</small></div>{link.destination ? <a href={link.destination} target="_blank" rel="noreferrer" title={link.destination}>{host(link.destination)}</a> : <small>주소 미확인</small>}</li>)}</ul>
+          : <p>{data.linkTracking ? '이 대화에 자동 DM으로 보낸 링크가 없습니다.' : '링크 클릭 집계가 꺼져 있습니다. ContentFlow에 공개 주소(LINK_TRACKING_BASE_URL)를 설정한 뒤 보내는 자동 DM부터 집계됩니다.'}</p>}
+          {selected.links?.length > 0 && <p>미리보기용 자동 접속은 세지 않습니다. 같은 사람이 여러 번 열면 그만큼 올라갑니다.</p>}</section>
         <section><h4>발송 전 검수</h4>{canSend ? <><p>보내기 전에 과장·효능 표현을 확인합니다. 아무것도 발송하지 않습니다.</p><button type="button" className="iw-button" disabled={Boolean(busy) || !draft.trim()} onClick={precheck}><ShieldCheck size={14} aria-hidden="true"/>{busy === 'check' ? '검수 중…' : '작성한 답장 검수'}</button>{check && <GuardianResult guardian={check}/>}</> : <p>답장을 보낼 수 있는 대화에서 사용할 수 있습니다.</p>}</section>
       </aside>}
     </div>
