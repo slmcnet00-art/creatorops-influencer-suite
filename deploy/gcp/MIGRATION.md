@@ -1,6 +1,10 @@
-# Render → Google Cloud 이전 시나리오 (OS · ContentFlow · CreatorOps)
+# Render → Google Cloud 이전 시나리오 (OS · 통합 솔루션)
 
 목표: OS와 솔루션을 Google Cloud 한 프로젝트(서울, `asia-northeast3`)에서 운영합니다.
+
+CreatorOps와 ContentFlow는 **통합 솔루션 하나**로 옮깁니다. 사용자가 보는 화면·주소·로그인은 CreatorOps 하나이고,
+ContentFlow는 그 뒤에서 제작·발행·댓글/DM을 처리하는 내부 엔진으로만 남습니다(자체 화면과 로그인은 닫음).
+엔진 코드가 Python이라 프로세스는 둘이지만, 배포·이전·되돌리기는 한 묶음으로 합니다.
 이 문서는 순서와 판단 기준입니다. 서비스별 명령은 각 저장소의 `deploy/gcp/README.md`에 있습니다.
 
 아래 명령은 실제 프로젝트에서 실행해 보지 않았습니다. 표의 수치는 2026-12-25에 Render API로 읽은 값입니다.
@@ -38,14 +42,16 @@ ContentFlow의 `DATABASE_SCHEMA` 설정과 `scripts/copy_database.py`는 한 DB 
 
 ## 4. 단계
 
+이전 전에 끝낼 일(통합 마무리): 운영에서 통합 화면 확인 → ContentFlow 자체 화면·로그인 닫기.
+닫은 뒤에는 엔진에서 밖으로 열려 있어야 하는 주소가 채널 로그인 콜백, `/l/<코드>` 링크, 미디어 주소, OS 연동 주소뿐입니다.
+
 | 단계 | 내용 | 운영 중단 | 되돌리기 |
 | --- | --- | --- | --- |
 | 0 준비 | 프로젝트·Artifact Registry·Cloud SQL·Secret Manager | 없음 | 삭제 |
 | 1 리허설 | 각 DB 덤프를 Cloud SQL에 복원하고 서버를 띄워 확인. 발송·발행·작업자는 끈 채로 | 없음 | 삭제 |
 | 2 OS | 작업자→웹 순서로 멈춤 → 덤프·복원 → 구글에서 웹·작업자 기동 → 주소 전환 | 덤프·복원 시간 | Render OS 재기동 |
-| 3 ContentFlow | 멈춤 → 덤프·복원 → 기동 → OS와 CreatorOps의 엔진 주소 변경 | 덤프·복원 시간 | 주소 설정 원복 |
-| 4 CreatorOps | API·화면만 이동 (DB 이동 없음) | 주소 전환 순간 | 주소 원복 |
-| 5 정리 | 1~2주 관찰 후 Render 서비스·DB 종료. 종료 전 마지막 덤프 보관 | 없음 | 종료 전까지 |
+| 3 통합 솔루션 | 엔진 멈춤 → 엔진 DB 덤프·복원 → 엔진·API·화면을 함께 기동 → 주소 전환. CreatorOps DB(Supabase)는 이동 없음 | 덤프·복원 시간 | 주소 원복, Render 재기동 |
+| 4 정리 | 1~2주 관찰 후 Render 서비스·DB 종료. 종료 전 마지막 덤프 보관 | 없음 | 종료 전까지 |
 
 DB가 모두 300MB 미만이라 덤프·복원은 몇 분 단위로 예상됩니다. 실제 시간은 1단계에서 잽니다.
 
@@ -62,7 +68,7 @@ DB가 모두 300MB 미만이라 덤프·복원은 몇 분 단위로 예상됩니
 
 - OS 작업자: Render와 구글에서 동시에 돌면 같은 작업이 두 번 실행됩니다. 2단계에서 Render 작업자를 먼저 멈춥니다.
 - ContentFlow: 예약 발행·댓글 수집이 서버 안 스케줄러라 같은 이유로 한쪽만 켭니다.
-- CreatorOps 일일 작업: GitHub Actions가 Render API를 호출합니다. 4단계에서 Cloud Scheduler로 바꾸고 기존 것은 끕니다.
+- CreatorOps 일일 작업: GitHub Actions가 Render API를 호출합니다. 3단계에서 Cloud Scheduler로 바꾸고 기존 것은 끕니다.
 
 ## 5. 주소가 바뀌면 다시 등록할 곳
 
@@ -84,8 +90,8 @@ CreatorOps `LLM_OPS_ENCRYPTION_KEY`, 그리고 서비스 사이의 연동 토큰
 ## 6. 단계별 완료 기준
 
 - OS: `/api/health` 정상, 대표자 로그인, 기존 프로젝트·자료 열람, 작업자가 대기 작업 1건 처리, R2 파일 열기
-- ContentFlow: `/health`의 `status`·`database`·`scheduler.healthy`, 통합 화면 자체 제작 탭이 이전과 같은 데이터로 열림
-- CreatorOps: `/health` 200, 로그인, 브랜드·캠페인 유지, OS 웹훅 전달 기록 정상
+- 통합 솔루션: API `/health` 200, 로그인, 브랜드·캠페인 유지, 자체 제작 탭이 이전과 같은 데이터로 열림,
+  엔진 `/health`의 `status`·`database`·`scheduler.healthy`, OS 웹훅 전달 기록 정상
 - OS ↔ 솔루션: OS에서 각 솔루션 조회 1건씩 성공(200), 잘못된 토큰은 401
 
 ## 7. 이 문서에 없는 것
