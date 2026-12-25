@@ -79,6 +79,7 @@ DB가 모두 300MB 미만이라 덤프·복원은 몇 분 단위로 예상됩니
 | 무엇 | 어디에 |
 | --- | --- |
 | OS → 솔루션 호출 주소 | OS 설정 (연동 가이드 `docs/solution-integration-guide.md` 4장) |
+| 솔루션 → OS 승인 확인 주소 | CreatorOps API `OS_ORIGIN`, ContentFlow `OS_ORIGIN` (비우면 기존 Render 주소) |
 | 솔루션 → OS 웹훅 주소 | CreatorOps 관리자 화면의 OS 웹훅 설정 |
 | CreatorOps → ContentFlow | API `CONTENTFLOW_ORIGIN`, 화면 빌드 `VITE_CONTENTFLOW_ORIGIN` |
 | ContentFlow 자기 주소 | `PUBLIC_BASE_URL`, `LINK_TRACKING_BASE_URL` |

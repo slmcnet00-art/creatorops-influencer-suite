@@ -3,7 +3,16 @@ import express from 'express'
 import { apiError, matchesSecret } from './integrationStore.js'
 import { learningFeatures } from './osLearningBridge.js'
 
-const source = 'https://miping-os-pilot.onrender.com/api/integrations/creatorops/feedback-source-approvals'
+// Where the OS lives. One default, overridable with OS_ORIGIN (https origin, no path) so the OS can move hosts.
+export const DEFAULT_OS_ORIGIN = 'https://miping-os-pilot.onrender.com'
+export function osOrigin(value) {
+  try {
+    const url = new URL(String(value || '').trim())
+    if (url.protocol === 'https:' && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash) return url.origin
+  } catch { /* fall through */ }
+  return DEFAULT_OS_ORIGIN
+}
+const source = osOrigin(process.env.OS_ORIGIN) + '/api/integrations/creatorops/feedback-source-approvals'
 const endpoint = '/os-bridge/v1/feedback-candidates'
 const ref = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/
 const projectRef = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,109}$/
