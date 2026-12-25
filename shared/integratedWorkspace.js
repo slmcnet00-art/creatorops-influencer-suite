@@ -1,3 +1,4 @@
+import { CONTENTFLOW_ORIGIN } from './contentflowOrigin.js'
 import { referenceKey } from './referenceCollection.js'
 import { CONTENT_METRICS, metricValue } from './contentMetricHistory.js'
 
@@ -8,7 +9,7 @@ export function isIntegratedWorkspace(pathname = '') {
 }
 
 export function contentflowLink(path) {
-  const origin = 'https://contentbot-ep3b.onrender.com'
+  const origin = CONTENTFLOW_ORIGIN
   try {
     const url = new URL(path, origin)
     return url.origin === origin && !url.username && !url.password ? url.href : null

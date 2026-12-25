@@ -8,7 +8,10 @@ steps:
       - --build-arg=VITE_SUPABASE_ANON_KEY=${_SUPABASE_ANON_KEY}
       - --build-arg=VITE_CREATOROPS_API_BASE_URL=${_API_URL}
       - --build-arg=VITE_APP_URL=${_APP_URL}
+      - --build-arg=VITE_CONTENTFLOW_ORIGIN=${_CONTENTFLOW_ORIGIN}
       - -t
       - ${_IMAGE}
       - .
 images: ['${_IMAGE}']
+substitutions:
+  _CONTENTFLOW_ORIGIN: ''

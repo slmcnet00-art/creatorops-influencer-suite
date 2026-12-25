@@ -91,6 +91,14 @@ gcloud run services update creatorops-unified-api \
   URI에 `<API_URL>/oauth/google/callback`을 추가합니다. 기존 주소는 지우지 않습니다.
 - Supabase의 Site URL / Redirect URLs에도 `<WEB_URL>`을 넣습니다.
 
+### 제작 엔진(ContentFlow) 주소
+
+제작 엔진을 옮기면(절차: contentflow 저장소 `deploy/gcp/README.md`) 두 곳에 새 주소를 넣습니다. 비워 두면 기존
+Render 주소를 씁니다. https 주소만, 경로 없이 넣습니다.
+
+- API: `gcloud run services update creatorops-unified-api --update-env-vars "CONTENTFLOW_ORIGIN=<ENGINE_URL>"`
+- 화면: 빌드할 때 `VITE_CONTENTFLOW_ORIGIN=<ENGINE_URL>` (cloudbuild.web.yaml의 `_CONTENTFLOW_ORIGIN`)
+
 ## 5. 첫 Owner와 관리자 설정
 
 `GO_LIVE.md`의 1-2 ~ 1-4, 3번 항목을 그대로 따릅니다. (가입 → `supabase/bootstrap_first_owner.sql` →

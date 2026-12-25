@@ -1,7 +1,8 @@
+import { CONTENTFLOW_ORIGIN } from '../shared/contentflowOrigin.js'
 import { getAuthenticatedApiHeaders } from './backendSync.js'
 
 const api = import.meta.env.VITE_CREATOROPS_API_BASE_URL || ''
-const ORIGIN = 'https://contentbot-ep3b.onrender.com'
+const ORIGIN = CONTENTFLOW_ORIGIN
 // Brands whose connection does not allow entry without login: skip the round trip next time.
 const plainOnly = new Set()
 

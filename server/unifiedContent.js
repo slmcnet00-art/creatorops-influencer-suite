@@ -1,3 +1,4 @@
+import { CONTENTFLOW_ORIGIN } from '../shared/contentflowOrigin.js'
 import { createHash } from 'node:crypto'
 import { seal, unseal } from './integrationStore.js'
 import { selectedShortformPlan, currentCampaignStrategy } from '../shared/shortformGuideLink.js'
@@ -5,7 +6,7 @@ import { shortformPlanText } from '../shared/shortformPlanning.js'
 
 const JOB = 'unified-content-connection.v1'
 const fail = (status, message) => Object.assign(new Error(message), { status })
-export const CONTENTFLOW_ORIGIN = 'https://contentbot-ep3b.onrender.com'
+export { CONTENTFLOW_ORIGIN }
 export function connectionScope(workspace, brand, user) { return createHash('sha256').update(JSON.stringify([String(workspace), String(brand), String(user)])).digest('hex') }
 export function handoffPayload(campaign, brand) {
   const record = selectedShortformPlan(campaign)

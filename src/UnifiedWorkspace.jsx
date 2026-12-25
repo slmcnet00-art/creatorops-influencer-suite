@@ -1,3 +1,4 @@
+import { CONTENTFLOW_ORIGIN } from '../shared/contentflowOrigin.js'
 import { uniqueWorkflowReferences } from '../shared/contentWorkflow.js'
 import { useEffect, useState } from 'react'
 import { ArrowRight, Film, Users, FileText, Building2, Link2, BarChart3, BookOpen } from 'lucide-react'
@@ -5,7 +6,7 @@ import { getAuthenticatedApiHeaders } from './backendSync.js'
 import { selectedShortformPlan } from '../shared/shortformGuideLink.js'
 import './unifiedWorkspace.css'
 
-const origin = 'https://contentbot-ep3b.onrender.com'
+const origin = CONTENTFLOW_ORIGIN
 const api = import.meta.env.VITE_CREATOROPS_API_BASE_URL || ''
 async function unifiedRequest(path, body, signal) {
   const response = await fetch(api + '/unified/' + path, { method: body ? 'POST' : 'GET', headers: await getAuthenticatedApiHeaders(), ...(body ? { body: JSON.stringify(body) } : {}), signal })
