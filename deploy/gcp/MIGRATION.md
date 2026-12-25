@@ -38,6 +38,10 @@ ContentFlow의 `DATABASE_SCHEMA` 설정과 `scripts/copy_database.py`는 한 DB 
 - OS 코드가 읽는 Render 전용 값: `RENDER_EXTERNAL_URL`(자기 주소), `RENDER_GIT_COMMIT`(버전 표시), `RENDER=true`(환경 표시).
   Cloud Run에서는 같은 이름으로 직접 넣어 줍니다.
 - OS의 DB 접속: Cloud SQL 유닉스 소켓을 쓰면 `DATABASE_SSL_MODE=disable` (OS `server/index.mjs` 주석 참고).
+- **OS 코드에 솔루션 주소가 직접 적혀 있습니다.** `server/integrations/creatorops.mjs`, `contentflow.mjs` 등 15개 파일에
+  `creatorops-suite-api.onrender.com`, `contentbot-ep3b.onrender.com`, `adflow-5ieh.onrender.com`, `miping-os-pilot.onrender.com`이
+  상수로 들어 있습니다. 솔루션을 옮기기 전에 OS에서 이 주소들을 설정값으로 빼야 합니다(OS 저장소 작업).
+  자체 도메인을 먼저 붙이면 주소를 한 번만 바꾸면 됩니다.
 - 자체 도메인을 쓸지. 쓰면 아래 "주소 변경" 작업이 이번 한 번으로 끝납니다.
 
 ## 4. 단계
