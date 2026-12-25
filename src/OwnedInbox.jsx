@@ -47,7 +47,7 @@ export function OwnedInbox({ brandId, channel, canWrite, request, onRules }) {
 
   return <section className="oi" aria-label={`자체 채널 ${copy.name}`}>
     <div className="oi-toolbar">
-      <div role="group" aria-label="대화 상태" className="oi-filter">{STATUS.filter(([id]) => id !== 'automated' || channel === 'comment').map(([id, label]) => <button type="button" key={id} aria-pressed={status === id} onClick={() => { setStatus(id); setSelectedId(null) }}>{label}{data && data.counts[channel][id] != null ? ` ${data.counts[channel][id]}` : ''}</button>)}</div>
+      <div role="group" aria-label="대화 상태" className="oi-filter">{STATUS.map(([id, label]) => <button type="button" key={id} aria-pressed={status === id} onClick={() => { setStatus(id); setSelectedId(null) }}>{label}{data && data.counts[channel][id] != null ? ` ${data.counts[channel][id]}` : ''}</button>)}</div>
       <span className="oi-spacer"/>
       {account.map(item => <span className="oi-account" key={item.id} title={PLATFORM[item.platform] || item.platform}>{PLATFORM[item.platform] || item.platform} · {item.name}</span>)}
       {onRules && <button type="button" className="iw-button oi-rules" onClick={onRules}><Zap size={14} aria-hidden="true"/>자동 응답 규칙{rules ? ` ${rules.length}` : ''}</button>}
@@ -82,8 +82,8 @@ export function OwnedInbox({ brandId, channel, canWrite, request, onRules }) {
       </div>
       {thread && <aside className="oi-side" aria-label="이 대화">
         <h3>이 대화</h3>
-        <section><h4>유입 콘텐츠</h4><p>{channel === 'comment' ? (thread.subject && thread.subject !== '댓글' ? thread.subject : '게시물 제목 미확인') : 'DM은 어느 게시물에서 왔는지 기록되지 않습니다.'}</p></section>
-        <section><h4>자동 응답</h4>{thread.automation ? <ul className="oi-events">{thread.automation.events.map((event, index) => <li key={index}><span className={`wc-chip wc-chip-${event.success ? 'ok' : 'danger'}`}>{event.success ? '발송됨' : '실패'}</span><div><strong>{event.action}</strong><small>{event.rule ? `「${event.rule}」 규칙 · ` : ''}{when(event.at)}{event.error ? ` · ${event.error}` : ''}</small></div></li>)}</ul> : <p>{channel === 'comment' ? '이 댓글에 규칙이 자동으로 답한 기록이 없습니다.' : 'DM 대화에는 자동 응답 기록이 연결되지 않습니다.'}</p>}</section>
+        <section><h4>유입 콘텐츠</h4>{channel === 'comment' ? <p>{thread.subject && thread.subject !== '댓글' ? thread.subject : '게시물 제목 미확인'}</p> : thread.automation ? <><p>{thread.automation.sourceTitle || '게시물 제목 미확인'}</p>{thread.automation.sourceComment && <p className="oi-quote">이 댓글에서 시작: “{thread.automation.sourceComment}”</p>}</> : <p>이 DM이 댓글 자동 응답에서 시작됐다는 기록이 없습니다. 상대가 먼저 보낸 DM이거나, 기록 기능이 생기기 전에 보낸 자동 DM입니다.</p>}</section>
+        <section><h4>자동 응답</h4>{thread.automation ? <ul className="oi-events">{thread.automation.events.map((event, index) => <li key={index}><span className={`wc-chip wc-chip-${event.success ? 'ok' : 'danger'}`}>{event.success ? '발송됨' : '실패'}</span><div><strong>{event.action}</strong><small>{event.rule ? `「${event.rule}」 규칙 · ` : ''}{when(event.at)}{event.error ? ` · ${event.error}` : ''}</small></div></li>)}</ul> : <p>{channel === 'comment' ? '이 댓글에 규칙이 자동으로 답한 기록이 없습니다.' : '이 상대에게 규칙이 자동으로 보낸 DM 기록이 없습니다.'}</p>}</section>
         <section><h4>발송 전 검수</h4>{canSend ? <><p>보내기 전에 과장·효능 표현을 확인합니다. 아무것도 발송하지 않습니다.</p><button type="button" className="iw-button" disabled={Boolean(busy) || !draft.trim()} onClick={precheck}><ShieldCheck size={14} aria-hidden="true"/>{busy === 'check' ? '검수 중…' : '작성한 답장 검수'}</button>{check && <GuardianResult guardian={check}/>}</> : <p>답장을 보낼 수 있는 대화에서 사용할 수 있습니다.</p>}</section>
       </aside>}
     </div>

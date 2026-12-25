@@ -270,3 +270,4 @@
 .integrated-entry .oi-reply .oi-row{flex-wrap:wrap}
 @media(max-width:1180px){.integrated-entry .oi-grid.has-side{grid-template-columns:minmax(220px,300px) minmax(0,1fr)}.integrated-entry .oi-side{grid-column:1/-1;border-left:0;border-top:1px solid var(--wc-line)}}
 @media(max-width:800px){.integrated-entry .oi-grid.has-side{grid-template-columns:1fr}}
+.integrated-entry .oi-side .oi-quote{padding:8px 10px;border-radius:8px;background:var(--wc-mono);color:var(--wc-ink-2)}
