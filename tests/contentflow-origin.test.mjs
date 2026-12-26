@@ -16,3 +16,9 @@ test('the OS address follows the same rule', () => {
   for (const bad of [undefined, 'http://os.example.com', 'https://os.example.com/api', 'https://a:b@os.example.com'])
     assert.equal(osOrigin(bad), DEFAULT_OS_ORIGIN, String(bad))
 })
+
+test('owned content is for the operating team; advertiser and analyst accounts do not get it', async () => {
+  const { canReadOwnedContent } = await import('../src/accessControl.js')
+  for (const role of ['Owner', 'Admin', 'Manager', 'Marketer']) assert.equal(canReadOwnedContent(role), true, role)
+  for (const role of ['Client', 'Analyst']) assert.equal(canReadOwnedContent(role), false, role)
+})

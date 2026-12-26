@@ -148,9 +148,9 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
         <section className="wc-card" aria-label="인플루언서 협업 요약"><div className="wc-card-head"><h2><Users size={16} aria-hidden="true"/> 인플루언서 협업</h2><button type="button" className="iw-open" onClick={() => changeView('collaboration')}>열기<ArrowRight size={14}/></button></div>
           <dl className="iw-stats">{[['후보', progress.counts?.candidates], ['발송', progress.counts?.contacted], ['확정', progress.counts?.confirmed], ['업로드', progress.counts?.uploaded ?? trackedPosts.length]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{campaign ? value ?? 0 : '—'}</dd></div>)}</dl>
           {guideCount > 0 && <p className="iw-stats-note">개인별 가이드 {guideCount}건{staleGuideCount > 0 ? ` · 재검토 ${staleGuideCount}건` : ''}</p>}</section>
-        <section className="wc-card" aria-label="자체 제작 요약"><div className="wc-card-head"><h2><Film size={16} aria-hidden="true"/> 자체 제작 {!loading && <span className={`wc-chip wc-chip-${remote?.connected ? 'ok' : 'type'}`}>{remote?.connected ? '제작 브랜드 연결됨' : '미연결'}</span>}</h2><button type="button" className="iw-open" onClick={() => changeView(remote?.connected || loading ? 'owned' : 'connection')}>{remote?.connected || loading ? '열기' : '연결'}<ArrowRight size={14}/></button></div>
+        {canReadContent && <section className="wc-card" aria-label="자체 제작 요약"><div className="wc-card-head"><h2><Film size={16} aria-hidden="true"/> 자체 제작 {!loading && <span className={`wc-chip wc-chip-${remote?.connected ? 'ok' : 'type'}`}>{remote?.connected ? '제작 브랜드 연결됨' : '미연결'}</span>}</h2><button type="button" className="iw-open" onClick={() => changeView(remote?.connected || loading ? 'owned' : 'connection')}>{remote?.connected || loading ? '열기' : '연결'}<ArrowRight size={14}/></button></div>
           <dl className="iw-stats">{[['초안', 'preparing'], ['검수 대기', 'review'], ['예약', 'scheduled'], ['발행', 'published']].map(([label, key]) => <div key={key}><dt>{label}</dt><dd>{ownedCounts ? ownedCounts[key] ?? 0 : '—'}</dd></div>)}</dl>
-          {!loading && !remote?.connected && <p className="iw-stats-note">제작 브랜드를 연결하면 작업 수가 표시됩니다.</p>}{ownedCounts?.attention > 0 && <p className="iw-stats-note iw-stats-alert">확인 필요 {ownedCounts.attention}건</p>}</section>
+          {!loading && !remote?.connected && <p className="iw-stats-note">제작 브랜드를 연결하면 작업 수가 표시됩니다.</p>}{ownedCounts?.attention > 0 && <p className="iw-stats-note iw-stats-alert">확인 필요 {ownedCounts.attention}건</p>}</section>}
       </div></div>
       {planPanel}
       <div className="iw-source-grid"><Source role="A" reference={picks.A} onBrowse={() => campaign ? onPlan(campaign) : onReferences()}/><Source role="B" reference={picks.B} onBrowse={() => campaign ? onPlan(campaign) : onReferences()}/></div>
@@ -173,7 +173,8 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
       {campaign && <div className="iw-actions">{button('개인별 가이드 생성·관리', () => onOpenCampaign(campaign, 'strategy'), true, !canWrite)}{button('견적·배송·정산', () => onOpenCampaign(campaign, 'overview'))}{onMessages && button('컨택·회신', onMessages)}</div>}
     </>}
 
-    {view === 'owned' && <>
+    {view === 'owned' && !canReadContent && <div className="iw-empty" role="status"><p>자체 제작은 운영팀 계정에서만 볼 수 있습니다.</p></div>}
+    {view === 'owned' && canReadContent && <>
       <SectionTabs label="자체 제작 화면" active={ownedGroup} onSelect={pickBoard} tabs={[
         { id: 'board', label: '제작 보드', icon: <LayoutGrid size={15} aria-hidden="true"/>, count: loading ? null : rowCount },
         { id: 'review', label: '검수', icon: <ShieldCheck size={15} aria-hidden="true"/>, count: waiting('review'), disabled: !remote?.connected },

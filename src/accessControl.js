@@ -48,6 +48,13 @@ const sectionAccessByRole = {
   Client: ['dashboard', 'campaigns', 'groups', 'report', 'references', 'settings'],
 }
 
+// Owned content (production, publishing, comments and DMs) is for the operating team. Advertiser (Client) accounts
+// keep references and reports but never see it, matching what the server allows on /unified.
+const ownedContentRoles = new Set(['Owner', 'Admin', 'Manager', 'Marketer'])
+export function canReadOwnedContent(role) {
+  return ownedContentRoles.has(normalizeRole(role))
+}
+
 export function normalizeRole(role) {
   return teamRoleCatalog[role] ? role : 'Manager'
 }

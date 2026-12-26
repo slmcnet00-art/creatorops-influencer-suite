@@ -128,7 +128,7 @@ import {
   CREATOROPS_STRATEGY_UPLOAD_URL,
 } from '../shared/creatorOpsLearningSources'
 import { isYouTubeEnglishReviewMode, useEnglishReviewMode } from './useEnglishReviewMode'
-import {
+import { canReadOwnedContent,
   buildPermissionTestAccounts,
   canManageTeamPermissions,
   fullBrandAccessRoles,
@@ -8455,7 +8455,7 @@ function AppContent() {
     () => (integratedEntry && selectedCampaign ? getCreatorsByIds(creators, selectedCampaign.creatorIds || []).filter(creator => creatorOutreachState(creator, { outreach: selectedCampaignOutreach, recruited: selectedCampaignRecruitedPool }).label === '연락처 없음').length : 0),
     [creators, selectedCampaign, selectedCampaignOutreach, selectedCampaignRecruitedPool],
   )
-  const navOwnedWaiting = useOwnedWaiting(activeBrand?.id, integratedEntry && accessibleSectionIds.includes('references'), `${activeSection}:${unifiedTab}`)
+  const navOwnedWaiting = useOwnedWaiting(activeBrand?.id, integratedEntry && accessibleSectionIds.includes('references') && canReadOwnedContent(currentAccount?.role), `${activeSection}:${unifiedTab}`)
   const selectedCampaignReferences = useMemo(
     () =>
       contentReferences.filter(
@@ -17699,7 +17699,7 @@ function AppContent() {
           {canAccessSection('references') && <NavButton active={(visibleSection === 'unified' && unifiedTab === 'plan') || (visibleSection === 'references' && referenceMode === 'studio')} icon={<ClipboardList size={18}/>} label="기획·전략" onClick={() => {setUnifiedTab('plan');setActiveSection('unified')}}/>}
           <NavGroup>실행</NavGroup>
           {canAccessSection('discovery') && <NavButton active={(visibleSection === 'unified' && unifiedTab === 'collaboration') || ['discovery','messages'].includes(visibleSection)} icon={<UsersRound size={18}/>} label="인플루언서 협업" count={navMissingContact} countLabel="연락처가 없어 섭외가 막힌 사람" alert onClick={() => {setUnifiedTab('collaboration');setActiveSection('unified')}}/>}
-          {canAccessSection('references') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'owned'} icon={<Film size={18}/>} label="자체 제작" count={navOwnedWaiting} countLabel="검수·댓글·DM 대기" onClick={() => {setUnifiedTab('owned');setActiveSection('unified')}}/>}
+          {canAccessSection('references') && canReadOwnedContent(currentAccount?.role) && <NavButton active={visibleSection === 'unified' && unifiedTab === 'owned'} icon={<Film size={18}/>} label="자체 제작" count={navOwnedWaiting} countLabel="검수·댓글·DM 대기" onClick={() => {setUnifiedTab('owned');setActiveSection('unified')}}/>}
           <NavGroup>성과</NavGroup>
           {canAccessSection('report') && <NavButton active={visibleSection === 'report'} icon={<BarChart3 size={18}/>} label="리포트" onClick={() => jumpTo('report')}/>}
           <NavGroup>자산</NavGroup>
@@ -17709,7 +17709,7 @@ function AppContent() {
         <nav className="nav-list" aria-label="주요 메뉴">
           {canAccessSection('dashboard') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'home'} icon={<LayoutDashboard size={18}/>} label="통합 홈" onClick={() => {setUnifiedTab('home');setActiveSection('unified')}}/>}
           {canAccessSection('references') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'plan'} icon={<ClipboardList size={18}/>} label="콘텐츠 기획·전략" onClick={() => {setUnifiedTab('plan');setActiveSection('unified')}}/>}
-          {canAccessSection('references') && <NavButton active={visibleSection === 'unified' && unifiedTab === 'owned'} icon={<ImageIcon size={18}/>} label="자체 콘텐츠 제작" onClick={() => {setUnifiedTab('owned');setActiveSection('unified')}}/>}
+          {canAccessSection('references') && canReadOwnedContent(currentAccount?.role) && <NavButton active={visibleSection === 'unified' && unifiedTab === 'owned'} icon={<ImageIcon size={18}/>} label="자체 콘텐츠 제작" onClick={() => {setUnifiedTab('owned');setActiveSection('unified')}}/>}
           <NavButton
             active={visibleSection === 'dashboard'}
             icon={<LayoutDashboard size={18} />}
@@ -17865,7 +17865,7 @@ function AppContent() {
         )}
 
         {visibleSection === 'unified' && <WorkspaceView key={`${activeBrand.id}:${currentAccount?.id || ''}${integratedEntry ? '' : ':'+unifiedTab}`} initialView={unifiedTab} brand={activeBrand} campaigns={brandCampaigns} campaign={selectedCampaign}
-          canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} canReadContent={canAccessSection('references')} canReport={canAccessSection('report')}
+          canWrite={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))} canReadContent={canAccessSection('references') && canReadOwnedContent(currentAccount?.role)} canReport={canAccessSection('report')}
           strategyBusy={campaignGenerationProgress}
           onViewChange={integratedEntry ? setUnifiedTab : undefined}
           hasGlobalContext={integratedEntry} collaborationTabs={collaborationTabs} outreach={selectedCampaignOutreach} onSaveContact={saveCreatorEmail}
@@ -21710,7 +21710,7 @@ function AppContent() {
               onStrategy={() => selectedCampaign && openCampaign(selectedCampaign, 'strategy')}
               onOperations={() => selectedCampaign && openCampaign(selectedCampaign, 'operations')}
               onTracking={() => selectedCampaign && openCampaign(selectedCampaign, 'tracking')}
-              showOwned={canAccessSection('references')}
+              showOwned={canAccessSection('references') && canReadOwnedContent(currentAccount?.role)}
               canWriteOwned={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))}
               onConnectOwned={() => { setUnifiedTab('connection'); setActiveSection('unified') }}
             >
