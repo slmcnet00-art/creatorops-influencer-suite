@@ -244,7 +244,7 @@
 .integrated-entry .iw-collab-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 12px}.integrated-entry .iw-collab-filters{display:flex;gap:8px;flex-wrap:wrap}
 .integrated-entry .iw-collab-filters button{border:1px solid var(--wc-line);background:#fff;color:var(--wc-ink-2);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
 .integrated-entry .iw-collab-filters button[aria-pressed="true"]{background:var(--wc-primary-soft);border-color:transparent;color:var(--wc-primary-ink);font-weight:600}
-.integrated-entry .iw-collab-table th:first-child,.integrated-entry .iw-collab-table td:first-child{width:36px;padding-right:0}.integrated-entry .iw-collab-table input[type="checkbox"]{width:16px;height:16px;margin:0}
+.integrated-entry .iw-collab-table th:first-child,.integrated-entry .iw-collab-table td:first-child{width:36px;padding-right:0}.integrated-entry .iw-collab-table input[type="checkbox"]{width:24px;height:24px;margin:0}
 .integrated-entry .iw-collab-table .iw-num{font-variant-numeric:tabular-nums;white-space:nowrap}.integrated-entry .iw-unknown{color:var(--wc-ink-3)}
 .integrated-entry .iw-actions button svg{vertical-align:-2px}
 .integrated-entry .iw-section-heading,.integrated-entry .iw-section-heading .iw-actions{flex-wrap:wrap}@media(max-width:560px){.integrated-entry .iw-section-heading .iw-actions{margin-left:0}}
