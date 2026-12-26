@@ -1,4 +1,4 @@
-import { SHORTFORM_STRUCTURES, SHORTFORM_HOOKS, SHORTFORM_PRINCIPLES, SHORTFORM_PROOF_TYPES, BANNED_CERTAINTY_PHRASES, parseShortformPlan } from '../shared/shortformPlanning.js'
+import { SHORTFORM_STRUCTURES, SHORTFORM_HOOKS, SHORTFORM_PRINCIPLES, SHORTFORM_PROOF_TYPES, BANNED_CERTAINTY_PHRASES, parseShortformPlan, unsupportedClaims } from '../shared/shortformPlanning.js'
 import { analyzedReference, referenceAnalysisText } from '../shared/referenceVideoAnalysis.js'
 export const SHORTFORM_INSTRUCTIONS = `For shortform planning, separate A reference's FORM (hook mechanism, rhythm, cuts, layout) from B reference's CONTENT (subject and argument). State what each contributes and what must not be copied. Original scenes/music/retention cannot be inferred from metadata: only server-retrieved actual audiovisual analysis or operator observations establish those; otherwise propose NEW scenes and disclose that analysis is incomplete. Use the 7 structure tags independently from existing discovery's 5 format labels. First 1 second: concrete image + exact hook, no empty introduction. A 15-second template is 0–1 hook, 1–10 action, 10–15 one doubt→proof scene→selling point and CTA; longer videos need not follow 15s timings. Preserve operator-confirmed hook, elapsed-time comparison (e.g. 4 hours), mustKeep and CTA literally. Do not drop proof in favor of a sales pitch. Real user experience and settled-on-product reasons follow the demonstrated result, only when supplied as true. Never invent experience, credentials, product efficacy, savings, lowest-price claims or guaranteed views/purchases. Missing metrics stay unknown, never zero. Exposure and conversion are different goals; low views with documented conversions can be useful. Trends/music are creative hypotheses, not guaranteed algorithm boosts. Narration, caption, DM and follow-up must be separate drafts; never send anything. Compare one variable, use accessible metrics and record evidence before promoting a learning into an operating principle.`
 export function buildShortformPrompt(input) {
@@ -27,7 +27,17 @@ export async function generateShortformPlan({ input, run, principles = [] }) {
       correction = [correction, error.message].filter(Boolean).join(' / ')
     }
   }
-  const plan = validate(reviewed)
+  let plan = validate(reviewed)
+  // Claims the brand never made (for example "백탁 없음" when the input says "백탁이 적은"): ask for one rewrite, keep the first
+  // version if the rewrite fails, and hand whatever remains to the person as a list to check.
+  let claims = unsupportedClaims(plan, input)
+  if (claims.length) {
+    try {
+      const softened = validate(await run(buildShortformPrompt(input) + '\nRequired correction from validator: These expressions promise more than the brand input states: ' + claims.join(', ') + '. Replace each with wording the brand input supports (its differentiators and evidence), or with a comparison or a question. Do not add any new benefit, hashtag or efficacy the input does not state. Change nothing else. Return the SAME complete JSON schema.\nDRAFT TO REVISE:\n' + reviewed, { stage: 'shortform-claims', validateOutput: validate }))
+      const left = unsupportedClaims(softened, input)
+      if (left.length <= claims.length) { plan = softened; claims = left }
+    } catch { /* the reviewed version stays */ }
+  }
   for (const shot of plan.timeline) for (const key of ['visual', 'narration', 'subtitle']) shot[key] = String(shot[key]).replace(/\s*\(\s*(mustKeep|confirmedHook)\s*\)/gi, '').replace(/\b(mustKeep|confirmedHook)\b\s*[:：]?\s*/gi, '').trim()
-  return { plan, learningApplications: plan.learningApplications.map(a => ({ ...a, quote: principles.find(p => p.id === a.principleId).quote })), editorialReview: { passes: 2, status: '검토 초안 · 담당자 확인 필요' } }
+  return { plan, learningApplications: plan.learningApplications.map(a => ({ ...a, quote: principles.find(p => p.id === a.principleId).quote })), editorialReview: { passes: 2, status: '검토 초안 · 담당자 확인 필요', ...(claims.length ? { claimsToCheck: claims } : {}) } }
 }

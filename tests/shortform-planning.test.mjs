@@ -48,3 +48,16 @@ test('a review rejected for a banned certainty phrase is re-run with the reason 
 test('a review that keeps failing stops after three attempts and reports the reason',async()=>{const input=normalizePlanningInput(raw()),good=fixture(input);let calls=0;await assert.rejects(generateShortformPlan({input,run:async(prompt,context)=>{calls++;if(calls===1)return JSON.stringify(good);const out=fixture(input);out.summary='조회수 보장';context.validateOutput(JSON.stringify(out));return JSON.stringify(out)}}),/근거 없이 효과·성과를 단정/);assert.equal(calls,4)})
 test('internal field labels are removed from the shooting script and the prompt keeps DM drafts viewer-facing',async()=>{const input=normalizePlanningInput(raw()),p=fixture(input);p.timeline[0].visual='mustKeep: '+p.timeline[0].visual;p.timeline[1].visual=p.timeline[1].visual+' (mustKeep)';const result=await generateShortformPlan({input,run:async()=>JSON.stringify(p)});assert.ok(!/mustKeep/i.test(JSON.stringify(result.plan.timeline)));assert.match(buildShortformPrompt(input),/VIEWER who commented/);assert.match(buildShortformPrompt(input),/at least 5 shots/)})
 test('four consecutive words of a reference title cannot appear in our copy; long cuts go back to the reviewer as advice',async()=>{const base=raw();base.references.A={...base.references.A,title:'⭐3280만⭐요즘 난리난 밥도둑 극락 캔참치 레시피'};const input=normalizePlanningInput(base),copied=fixture(input);copied.summary='요즘 난리난 밥도둑 극락 캔참치 레시피를 소개합니다';await assert.rejects(generateShortformPlan({input,run:async(prompt,context)=>{context?.validateOutput?.(JSON.stringify(copied));return JSON.stringify(copied)}}),/제목 문구/);const p=fixture(input),prompts=[];await generateShortformPlan({input,run:async prompt=>{prompts.push(prompt);return JSON.stringify(p)}});assert.match(prompts[0],/never the dish, ingredients/);if(input.duration>=30&&(p.timeline.length<5||p.timeline.some(s=>s.end-s.start>8)))assert.match(prompts[1],/at least 5 shots, each 8 seconds/)})
+test('absolute claims the brand never made get one rewrite, and what remains is listed for the person instead of failing', async () => {
+  const input = normalizePlanningInput(raw())
+  const claim = plan => { plan.hashtags = [...plan.hashtags, '#자극제로']; plan.caption = plan.caption + ' 걱정 없이 쓰세요'; return plan }
+  let calls = 0; const prompts = []
+  const fixed = await generateShortformPlan({ input, run: async (prompt) => { calls++; prompts.push(prompt); return JSON.stringify(calls === 2 ? claim(fixture(input)) : fixture(input)) } })
+  assert.equal(calls, 3); assert.match(prompts[2], /promise more than the brand input states: .*걱정 없/); assert.equal(fixed.editorialReview.claimsToCheck, undefined)
+  calls = 0
+  const kept = await generateShortformPlan({ input, run: async () => { calls++; return JSON.stringify(calls === 1 ? fixture(input) : claim(fixture(input))) } })
+  assert.equal(calls, 3); assert.deepEqual(kept.editorialReview.claimsToCheck.sort(), ['걱정 없', '자극제로'].sort())
+  calls = 0
+  const clean = await generateShortformPlan({ input, run: async () => { calls++; return JSON.stringify(fixture(input)) } })
+  assert.equal(calls, 2); assert.equal(clean.editorialReview.claimsToCheck, undefined)
+})

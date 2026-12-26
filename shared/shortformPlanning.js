@@ -1,6 +1,15 @@
 import { referenceKey } from './referenceCollection.js'
 import { analyzedReference, referenceAnalysisText, validateReferenceApplications, provenReferenceApplications } from './referenceVideoAnalysis.js'
 
+// Absolute product claims ("no white cast", "zero irritation", "worry-free") that the brand input never made. Not a hard
+// failure: the server asks for one rewrite and, if any remain, lists them for the person to check before publishing.
+const ABSOLUTE_CLAIM = /걱정\s*(없|끝)|안심(하|할|해|!)|자극\s*제로|무자극|100\s*%|부작용\s*(이|도)?\s*없|(백탁|자극|트러블|끈적임)\s*(이|도)?\s*없|효과\s*(확실|직빵|보장)|진짜\s*[가-힣]*\s*효과|국내\s*1위|유일한/g
+export function unsupportedClaims(plan, input) {
+  const squeeze = text => String(text || '').replace(/\s+/g, '')
+  const supplied = squeeze(JSON.stringify(input?.brand || {}))
+  const copy = [plan?.title, plan?.summary, plan?.caption, ...(plan?.hooks || []).map(h => h?.copy), ...(plan?.timeline || []).flatMap(s => [s?.narration, s?.subtitle]), ...(plan?.hashtags || []), plan?.dm?.message, plan?.dm?.followUp].filter(Boolean).join('\n')
+  return [...new Set((copy.match(ABSOLUTE_CLAIM) || []).map(found => found.trim()).filter(found => !supplied.includes(squeeze(found))))].slice(0, 8)
+}
 export const BANNED_CERTAINTY_PHRASES = ['걱정 끝', '하나로 해결', '무조건 효과', '효과가 입증', '구매 보장', '조회수 보장']
 export const SHORTFORM_STRUCTURES = ['템플릿형', '비포애프터형', '밈·이벤트형', '정보제공형', '문제해결형', '스토리텔링형', '캡션형']
 export const SHORTFORM_HOOKS = ['상식 파괴', '구체화', '자아 훔쳐내기', '금지·위험', '권위 부여', '마인드리딩', '결론 숨김']
