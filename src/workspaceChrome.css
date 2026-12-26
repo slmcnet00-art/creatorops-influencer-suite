@@ -275,3 +275,18 @@
 
 /* Timestamps sit on the tinted selected row too; keep them above 4.5:1 there. */
 .oi-row time{color:#5b6675}
+
+/* Narrow screens: the stacked menu folds into one bar so the page starts right under it. */
+.sidebar-menu-toggle{display:none}
+@media (max-width:960px){
+  .integrated-entry .sidebar .brand-lockup{justify-content:flex-start}
+  .integrated-entry .sidebar-menu-toggle{display:inline-flex;align-items:center;gap:6px;margin-left:auto;min-height:40px;padding:0 12px;border:1px solid var(--iw-line,#dfe5ef);border-radius:8px;background:#fff;color:inherit;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+  .integrated-entry .sidebar-menu-toggle:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+  .integrated-entry .sidebar:not(.nav-open) .nav-list,.integrated-entry .sidebar:not(.nav-open) .sidebar-bottom-actions,.integrated-entry .sidebar:not(.nav-open) .brand-switcher{display:none}
+}
+@media (max-width:960px){
+  .integrated-entry .sidebar.nav-open .nav-list{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;width:100%}
+  .integrated-entry .sidebar.nav-open .nav-list .wc-nav-group{grid-column:1/-1;margin:8px 0 0;text-align:left}
+  .integrated-entry .sidebar.nav-open .nav-list .nav-item{width:100%;justify-content:flex-start}
+  .integrated-entry .sidebar.nav-open .nav-list>.nav-item:first-child{grid-column:1/-1}
+}

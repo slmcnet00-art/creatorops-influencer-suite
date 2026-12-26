@@ -116,6 +116,7 @@ import {
   UsersRound,
   Video,
   WalletCards,
+  Menu,
   X,
 } from 'lucide-react'
 import './App.css'
@@ -7719,6 +7720,7 @@ function AppContent() {
   )
   const [activeSection, setActiveSection] = useState(() => window.location.hash === '#report' ? 'report' : 'unified')
   const [unifiedTab, setUnifiedTab] = useState('home')
+  const [mobileNavOpen, setMobileNavOpen] = useState(false) // narrow screens: the menu stays folded until asked for
   const [campaignDetailMode, setCampaignDetailMode] = useState(false)
   const [campaignDetailTab, setCampaignDetailTab] = useState('overview')
   const [toast, setToast] = useState('')
@@ -17659,7 +17661,7 @@ function AppContent() {
 
   return (
     <div className={`app-shell${integratedEntry ? ' integrated-entry' : ''}`}>
-      <aside className="sidebar">
+      <aside className={`sidebar${mobileNavOpen ? ' nav-open' : ''}`} onClick={event => { if (mobileNavOpen && event.target.closest('.nav-list button, .sidebar-bottom-actions button')) setMobileNavOpen(false) }}>
         <div className="brand-lockup">
           <div className="brand-mark">
             <Radio size={18} />
@@ -17668,6 +17670,9 @@ function AppContent() {
             <strong>CreatorOps</strong>
             <span>{integratedEntry ? '통합 콘텐츠 운영' : '운영 CRM'}</span>
           </div>
+          {integratedEntry && <button type="button" className="sidebar-menu-toggle" aria-expanded={mobileNavOpen} aria-controls="main-menu" onClick={() => setMobileNavOpen(open => !open)}>
+            {mobileNavOpen ? <X size={18} aria-hidden="true"/> : <Menu size={18} aria-hidden="true"/>}{mobileNavOpen ? '메뉴 닫기' : '메뉴'}
+          </button>}
         </div>
 
         <div className="brand-switcher">
@@ -17691,7 +17696,7 @@ function AppContent() {
           </label>
         </div>
 
-        {integratedEntry ? <nav className="nav-list iw-main-nav" aria-label="주요 메뉴">
+        {integratedEntry ? <nav id="main-menu" className="nav-list iw-main-nav" aria-label="주요 메뉴">
           {canAccessSection('dashboard') && <NavButton active={visibleSection === 'unified' && ['home','brand','connection'].includes(unifiedTab)} icon={<LayoutDashboard size={18}/>} label="홈" onClick={() => {setUnifiedTab('home');setActiveSection('unified')}}/>}
           <NavGroup>준비</NavGroup>
           {canAccessSection('campaigns') && <NavButton active={visibleSection === 'campaigns'} icon={<Target size={18}/>} label="캠페인" count={brandCampaigns.length} countLabel="이 브랜드의 캠페인" onClick={() => jumpTo('campaigns')}/>}
