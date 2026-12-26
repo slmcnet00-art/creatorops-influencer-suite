@@ -73,8 +73,10 @@ export function parseShortformPlan(text, input, { enforceConfirmed = true } = {}
     const publicCopy = [plan.title, plan.summary, plan.caption, ...plan.hooks.map(h => h.copy), ...plan.timeline.flatMap(s => [s.narration, s.subtitle])].join('\n')
     const supplied = JSON.stringify(input.brand)
     for (const phrase of BANNED_CERTAINTY_PHRASES) if (publicCopy.includes(phrase) && !supplied.includes(phrase)) fail('근거 없이 효과·성과를 단정하는 문구가 있습니다. 비교·검증 질문으로 수정해주세요.')
-    const titles = input.references.map(r => String(r.title || '').replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim()).filter(t => t.length >= 12)
-    if (titles.some(t => publicCopy.replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').includes(t))) fail('레퍼런스 영상의 제목 문구를 그대로 쓰지 말고 우리 표현으로 바꿔주세요.')
+    // A reference title is someone else's copy. Reject any run of four consecutive title words reused in our public copy.
+    const words = text => String(text || '').replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim()
+    const ourCopy = words(publicCopy), ownWords = words(supplied)
+    for (const r of input.references) { const t = words(r.title).split(' '); for (let n = 0; n + 4 <= t.length; n += 1) { const run = t.slice(n, n + 4).join(' '); if (run.length >= 10 && ourCopy.includes(run) && !ownWords.includes(run)) fail('레퍼런스 영상의 제목 문구를 그대로 쓰지 말고 우리 표현으로 바꿔주세요.') } }
     const last = plan.timeline.at(-1)
     if (last.end - last.start > 5) fail('마지막 CTA 컷은 5초 이내로 구성하고 비교·사용 이유에 시간을 배분해주세요.')
   }
