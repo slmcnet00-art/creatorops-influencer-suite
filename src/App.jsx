@@ -21711,6 +21711,7 @@ function AppContent() {
               onOperations={() => selectedCampaign && openCampaign(selectedCampaign, 'operations')}
               onTracking={() => selectedCampaign && openCampaign(selectedCampaign, 'tracking')}
               showOwned={canAccessSection('references') && canReadOwnedContent(currentAccount?.role)}
+              showOwnedSummary={canAccessSection('report')}
               canWriteOwned={canWriteBrandWorkspace(normalizeRole(currentAccount?.role))}
               onConnectOwned={() => { setUnifiedTab('connection'); setActiveSection('unified') }}
             >

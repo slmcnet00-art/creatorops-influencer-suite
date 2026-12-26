@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import ClientReportOverview from './ClientReportOverview.jsx'
 import { useOwnedSnapshot } from './useOwnedSnapshot.js'
-import { productionBoard, sharedPerformanceSummary } from '../shared/integratedWorkspace.js'
 import ContentPerformanceReport from './ContentPerformanceReport.jsx'
 import { buildCampaignReportAnalytics, reportObservedTrend } from '../shared/campaignReportAnalytics.js'
 import { CONTENT_METRICS } from '../shared/contentMetricHistory.js'
@@ -114,7 +113,7 @@ function NextStrategy({ report, onStrategy, onOperations, onContent }) {
   </section>
 }
 
-export default function CampaignReport({ activeTab, onTabChange, brand, campaign, creators, posts, performance, kpi, fulfillment, operations, links, clicks, orders, conversions, onStrategy, onOperations, onTracking, showOwned = false, canWriteOwned = false, onConnectOwned, children }) {
+export default function CampaignReport({ showOwnedSummary = false, activeTab, onTabChange, brand, campaign, creators, posts, performance, kpi, fulfillment, operations, links, clicks, orders, conversions, onStrategy, onOperations, onTracking, showOwned = false, canWriteOwned = false, onConnectOwned, children }) {
   // The own-content tab needs content access; without it the report keeps its five tabs.
   const tabs = showOwned ? REPORT_TABS : REPORT_TABS.filter(([key]) => key !== 'owned')
   const report = useMemo(() => buildCampaignReportAnalytics({ campaign, creators, posts, fulfillment, operations, links, clicks, orders, conversions }), [campaign, creators, posts, fulfillment, operations, links, clicks, orders, conversions])
@@ -126,14 +125,12 @@ export default function CampaignReport({ activeTab, onTabChange, brand, campaign
     onTabChange(tabs[next][0])
     event.currentTarget.parentElement.querySelectorAll('[role="tab"]')[next].focus()
   }
-  const snapshot = useOwnedSnapshot(brand?.id, campaign?.id, showOwned && activeTab === 'summary')
+  const snapshot = useOwnedSnapshot(brand?.id, campaign?.id, showOwnedSummary && activeTab === 'summary')
   const owned = useMemo(() => {
-    if (!showOwned) return null
-    const remote = snapshot.remote || {}, rows = productionBoard(remote, campaign?.id).flatMap(group => group.rows).filter(row => row.recordKind === 'post')
-    const upcoming = rows.filter(row => row.status === 'pending' && row.scheduledAt).map(row => row.scheduledAt).sort()
-    return { status: snapshot.status, connected: Boolean(remote.connected), onConnect: onConnectOwned, published: rows.filter(row => row.status === 'done').length, scheduled: rows.filter(row => row.status === 'pending').length,
-      next: upcoming[0] || null, metrics: sharedPerformanceSummary({ campaignId: campaign?.id, remote })[1].metrics }
-  }, [showOwned, snapshot, campaign?.id, onConnectOwned])
+    if (!showOwnedSummary) return null
+    const remote = snapshot.remote || {}
+    return { status: snapshot.status, connected: Boolean(remote.connected), onConnect: showOwned ? onConnectOwned : null, published: remote.published || 0, scheduled: remote.scheduled || 0, next: remote.next || null, metrics: remote.metrics }
+  }, [showOwned, showOwnedSummary, snapshot, onConnectOwned])
   const summaryPerformance = { ...performance, total: performance.total ? { ...performance.total, cost: report.cost ?? 0, revenue: report.revenue ?? 0, roas: report.cost > 0 && report.revenue !== null ? report.revenue / report.cost * 100 : 0 } : null }
   return <div className="campaign-report-workspace">
     <nav className="campaign-report-tabs" role="tablist" aria-label="캠페인 리포트 탭">{tabs.map(([key, label]) => <button key={key} id={`report-tab-${key}`} type="button" role="tab" aria-selected={activeTab === key} aria-controls={`report-panel-${key}`} tabIndex={activeTab === key ? 0 : -1} onClick={() => onTabChange(key)} onKeyDown={navigate}>{label}</button>)}</nav>

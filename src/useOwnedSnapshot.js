@@ -3,7 +3,7 @@ import { getAuthenticatedApiHeaders } from './backendSync.js'
 
 const api = import.meta.env.VITE_CREATOROPS_API_BASE_URL || ''
 
-// One read of the connected production brand's records for a campaign, for summaries outside the owned tabs.
+// The report's owned-content totals for a campaign (counts and public metrics only; advertiser accounts may read it).
 export function useOwnedSnapshot(brandId, campaignId, enabled) {
   const [state, setState] = useState({ key: '', status: 'loading', remote: null })
   const key = enabled && brandId != null && campaignId != null ? `${brandId}:${campaignId}` : ''
@@ -12,7 +12,7 @@ export function useOwnedSnapshot(brandId, campaignId, enabled) {
     const controller = new AbortController()
     ;(async () => {
       try {
-        const response = await fetch(`${api}/unified/workspace?${new URLSearchParams({ brandId: String(brandId), campaignId: String(campaignId) })}`, { headers: await getAuthenticatedApiHeaders(), signal: controller.signal })
+        const response = await fetch(`${api}/unified/report-summary?${new URLSearchParams({ brandId: String(brandId), campaignId: String(campaignId) })}`, { headers: await getAuthenticatedApiHeaders(), signal: controller.signal })
         const payload = await response.json().catch(() => ({}))
         if (!response.ok) throw new Error(payload.message || '자체 제작 기록을 불러오지 못했습니다.')
         setState({ key, status: 'ready', remote: payload.data || {} })

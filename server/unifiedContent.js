@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { seal, unseal } from './integrationStore.js'
 import { selectedShortformPlan, currentCampaignStrategy } from '../shared/shortformGuideLink.js'
 import { shortformPlanText } from '../shared/shortformPlanning.js'
+import { productionBoard, sharedPerformanceSummary } from '../shared/integratedWorkspace.js'
 
 const JOB = 'unified-content-connection.v1'
 const fail = (status, message) => Object.assign(new Error(message), { status })
@@ -71,6 +72,23 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     if (postCursor) query.set('postCursor',postCursor)
     const [status, data] = await Promise.all([remote(req, brandId, connection, 'status'), remote(req, brandId, connection, 'workspace?'+query)])
     res.json({ data: { connected: true, ...status, ...data, connectionUrl: CONTENTFLOW_ORIGIN + '/unified/' } })
+  }))
+  // The report's owned-content summary: totals only (no titles, drafts, comments or DMs), so advertiser (Client)
+  // accounts with access to the brand may read it too. Everything else under /unified stays operating-team only.
+  app.get('/unified/report-summary', route(async (req, res) => {
+    const brandId = req.query.brandId, campaignId = req.query.campaignId
+    if (!req.workspaceUser?.id || !['Owner', 'Admin', 'Manager', 'Marketer', 'Analyst', 'Client'].includes(req.workspaceUser.role)) throw fail(403, '로그인한 브랜드 계정이 필요합니다.')
+    if (!brandId || String(brandId).length > 150) throw fail(400, '브랜드를 선택해주세요.')
+    if (typeof campaignId !== 'string' || !campaignId || campaignId.length > 150 || Array.from(campaignId).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) throw fail(422, '캠페인 조회 범위를 확인해주세요.')
+    await authorizeBrand(req, brandId, false)
+    const connection = await readConnection(req, brandId)
+    if (!connection) return res.json({ data: { connected: false } })
+    const data = await remote(req, brandId, connection, 'workspace?' + new URLSearchParams({ page: '1', campaignId }))
+    const rows = productionBoard(data, campaignId).flatMap(group => group.rows).filter(row => row.recordKind === 'post')
+    const upcoming = rows.filter(row => row.status === 'pending' && row.scheduledAt).map(row => row.scheduledAt).sort()
+    const metrics = sharedPerformanceSummary({ campaignId, remote: data })[1].metrics
+    res.json({ data: { connected: true, published: rows.filter(row => row.status === 'done').length, scheduled: rows.filter(row => row.status === 'pending').length,
+      next: upcoming[0] || null, metrics: Object.fromEntries(['views', 'likes', 'comments'].map(key => [key, metrics?.[key] ?? null])) } })
   }))
   const pair = async (req, brandId, code, detail) => {
     // Confirm vault configuration before consuming a one-time scope claim.
