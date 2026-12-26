@@ -28,6 +28,6 @@ export async function generateShortformPlan({ input, run, principles = [] }) {
     }
   }
   const plan = validate(reviewed)
-  for (const shot of plan.timeline) for (const key of ['visual', 'narration', 'subtitle']) shot[key] = String(shot[key]).replace(/\b(mustKeep|confirmedHook)\b\s*[:：]\s*/gi, '')
+  for (const shot of plan.timeline) for (const key of ['visual', 'narration', 'subtitle']) shot[key] = String(shot[key]).replace(/\s*\(\s*(mustKeep|confirmedHook)\s*\)/gi, '').replace(/\b(mustKeep|confirmedHook)\b\s*[:：]?\s*/gi, '').trim()
   return { plan, learningApplications: plan.learningApplications.map(a => ({ ...a, quote: principles.find(p => p.id === a.principleId).quote })), editorialReview: { passes: 2, status: '검토 초안 · 담당자 확인 필요' } }
 }
