@@ -174,3 +174,8 @@ test('small timestamp slips in an analysis are repaired while large gaps still f
   const broken = footage(); broken.segments[1].start += 5
   assert.throws(() => parseVideoAnalysis(JSON.stringify(broken), source), /시간대/)
 })
+test('an opening shot longer than three seconds is split at 3s instead of failing the analysis', () => {
+  const long = footage(); const [first, second] = long.segments; first.end = 5; second.start = 5
+  const fixed = parseVideoAnalysis(JSON.stringify(long), source)
+  assert.equal(fixed.segments[0].end, 3); assert.equal(fixed.segments[1].start, 3); assert.equal(fixed.segments[1].end, 5); assert.equal(fixed.segments[1].visual, fixed.segments[0].visual)
+})

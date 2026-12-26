@@ -17,9 +17,12 @@ export function parseVideoAnalysis(raw, source) {
   // Small timestamp slips (a gap or overlap under 1.5s, an end a little past the real length) are fixed here instead of
   // throwing away a finished analysis. Larger mismatches still fail below.
   { let at = 0; for (const s of data.segments) { if (!s || !Number.isFinite(s.start) || !Number.isFinite(s.end)) break; if (Math.abs(s.start - at) <= 1.5) s.start = at; if (s.end > source.duration && s.end <= source.duration + 2) s.end = source.duration; at = s.end } }
+  // A real opening shot can run past 3 seconds. Keep the observation and split it at 3s (the hook window the planner
+  // reads) instead of rejecting the whole analysis.
+  { const first = data.segments[0]; if (first && Number.isFinite(first.start) && Number.isFinite(first.end) && first.start === 0 && first.end > 3 && data.segments.length < 24) data.segments.splice(0, 1, { ...first, end: 3 }, { ...first, start: 3, transition: first.transition || '같은 장면 계속' }) }
   let cursor = 0
   const segments = data.segments.map((s, i) => {
-    if (!Number.isFinite(s.start) || !Number.isFinite(s.end) || Math.abs(s.start - cursor) > 0.25 || s.end <= s.start || s.end > source.duration + 0.5 || (i === 0 && s.end > 3) || !text(s.visual) || !text(s.transition)) throw issue(502, '영상 분석의 시간대가 겹치거나 원본 범위를 벗어났습니다.')
+    if (!Number.isFinite(s.start) || !Number.isFinite(s.end) || Math.abs(s.start - cursor) > 0.25 || s.end <= s.start || s.end > source.duration + 0.5 || (i === 0 && s.end > 3) || !text(s.visual) || !text(s.transition)) { console.warn(`[video-analysis] segment ${i + 1} rejected: start=${s?.start} end=${s?.end} expectedStart=${cursor} duration=${source.duration} visual=${Boolean(s?.visual)} transition=${Boolean(s?.transition)}`); throw issue(502, '영상 분석의 시간대가 겹치거나 원본 범위를 벗어났습니다.') }
     cursor = s.end
     if (['silent', 'music', 'unclear'].includes(data.audioStatus) && text(s.speech)) throw issue(502, '확인하지 못한 음성을 대사로 기록한 분석입니다.')
     return { start: s.start, end: s.end, visual: text(s.visual), speech: text(s.speech, 350), onScreenText: text(s.onScreenText, 200), audio: text(s.audio, 200), transition: text(s.transition, 200) }
