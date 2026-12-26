@@ -95,7 +95,8 @@ export function parseShortformPlan(text, input, { enforceConfirmed = true } = {}
   if (!Array.isArray(plan.checklist) || categories.some(c => !plan.checklist.some(row => row.category === c && row.item))) fail('촬영 체크리스트 9개 영역을 모두 작성해야 합니다.')
   if (!Array.isArray(plan.hashtags) || plan.hashtags.some(v => typeof v !== 'string') || !plan.dm?.keyword || !plan.dm?.message || !plan.dm?.followUp || !plan.experiment?.variable || !plan.experiment?.variantA || !plan.experiment?.variantB || !plan.experiment?.metric || !plan.experiment?.reviewAt || !plan.experiment?.decision || !Array.isArray(plan.openQuestions) || plan.openQuestions.some(v => typeof v !== 'string')) fail('캡션·DM 초안·한 변수 비교 실험·확인사항이 누락되었습니다.')
   if (enforceConfirmed) {
-    for (const r of input.references) if (!r.observation && !analyzedReference(r) && !/미확인|제안|확인 전|가설/.test(plan.combination[r.role === 'A' ? 'fromA' : 'fromB'])) fail('장면 관찰이 없는 레퍼런스는 원본 분석이 아닌 제안으로 구분해야 합니다.')
+    // A reference nobody watched is only a suggestion. Label it ourselves instead of failing the whole plan when the model forgets.
+    for (const r of input.references) { const key = r.role === 'A' ? 'fromA' : 'fromB'; if (!r.observation && !analyzedReference(r) && !/미확인|제안|확인 전|가설/.test(plan.combination[key])) plan.combination[key] = `미확인 · 제안: ${plan.combination[key]}` }
     validateReferenceApplications(plan, input)
     const publicCopy = [plan.title, plan.summary, plan.caption, ...plan.hooks.map(h => h.copy), ...plan.timeline.flatMap(s => [s.narration, s.subtitle])].join('\n')
     const supplied = JSON.stringify(input.brand)
