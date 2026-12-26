@@ -329,3 +329,4 @@
 .integrated-entry .reference-mode-tabs button>span>:first-child,.integrated-entry .reference-mode-tabs button>div>:first-child{font-size:13px}
 .integrated-entry .reference-mode-tabs button>span,.integrated-entry .reference-mode-tabs button>small{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:0}
 .integrated-entry .reference-mode-tabs button>span{font-size:13px}
+.integrated-entry .reference-mode-tabs>button{padding:10px 8px}

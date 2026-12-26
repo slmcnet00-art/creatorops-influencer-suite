@@ -63,7 +63,7 @@ async function callCreatorOpsApi(path, body, { envelope = false } = {}) {
   if (!CREATOROPS_API_BASE_URL) return null
 
   const controller = new AbortController()
-  const timeoutId = window.setTimeout(() => controller.abort(), ['/discovery/youtube/search','/discovery/google-profiles/search'].includes(path) && body?.countries ? 180000 : CREATOROPS_API_TIMEOUT_MS)
+  const timeoutId = window.setTimeout(() => controller.abort(), ['/discovery/youtube/search','/discovery/google-profiles/search'].includes(path) && body?.countries ? 180000 : path === '/references/search' ? 60000 : CREATOROPS_API_TIMEOUT_MS)
   let response
   let payload
 
@@ -83,7 +83,7 @@ async function callCreatorOpsApi(path, body, { envelope = false } = {}) {
     }
   } catch (error) {
     if (error?.name === 'AbortError') {
-      throw new Error('CreatorOps API 응답이 지연되었습니다. 쿼터, 결제, 서버 로그를 확인하세요.', { cause: error })
+      throw new Error('응답이 늦어 중단했습니다. 잠시 뒤 다시 시도해주세요. 계속되면 관리자에게 알려주세요.', { cause: error })
     }
     throw error
   } finally {

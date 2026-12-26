@@ -1,6 +1,7 @@
 import { referenceKey } from './referenceCollection.js'
 import { analyzedReference, referenceAnalysisText, validateReferenceApplications, provenReferenceApplications } from './referenceVideoAnalysis.js'
 
+export const BANNED_CERTAINTY_PHRASES = ['걱정 끝', '하나로 해결', '무조건 효과', '효과가 입증', '구매 보장', '조회수 보장']
 export const SHORTFORM_STRUCTURES = ['템플릿형', '비포애프터형', '밈·이벤트형', '정보제공형', '문제해결형', '스토리텔링형', '캡션형']
 export const SHORTFORM_HOOKS = ['상식 파괴', '구체화', '자아 훔쳐내기', '금지·위험', '권위 부여', '마인드리딩', '결론 숨김']
 export const SHORTFORM_PRINCIPLES = ['구체적 숫자', '특이한 장면', '유행 음악', '유행 장면', '박자에 맞추기', '첫 1초', '의외성·되감기', '스토리텔링', '감성', '댓글 참여', '언매칭', '친근함', '특이한 배경', '대중적 표현', '가치 깎기', '트렌드 변형', '팔로우할 이유', '변화서사']
@@ -71,7 +72,7 @@ export function parseShortformPlan(text, input, { enforceConfirmed = true } = {}
     validateReferenceApplications(plan, input)
     const publicCopy = [plan.title, plan.summary, plan.caption, ...plan.hooks.map(h => h.copy), ...plan.timeline.flatMap(s => [s.narration, s.subtitle])].join('\n')
     const supplied = JSON.stringify(input.brand)
-    for (const phrase of ['걱정 끝', '하나로 해결', '무조건 효과', '효과가 입증', '구매 보장', '조회수 보장']) if (publicCopy.includes(phrase) && !supplied.includes(phrase)) fail('근거 없이 효과·성과를 단정하는 문구가 있습니다. 비교·검증 질문으로 수정해주세요.')
+    for (const phrase of BANNED_CERTAINTY_PHRASES) if (publicCopy.includes(phrase) && !supplied.includes(phrase)) fail('근거 없이 효과·성과를 단정하는 문구가 있습니다. 비교·검증 질문으로 수정해주세요.')
     const last = plan.timeline.at(-1)
     if (last.end - last.start > 5) fail('마지막 CTA 컷은 5초 이내로 구성하고 비교·사용 이유에 시간을 배분해주세요.')
   }
