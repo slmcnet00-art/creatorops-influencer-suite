@@ -50,8 +50,10 @@ export function normalizePlanningInput(input = {}) {
 export function repairTimeline(timeline, duration) {
   if (!Array.isArray(timeline) || timeline.length < 2 || timeline.some(s => !s || typeof s.start !== 'number' || typeof s.end !== 'number')) return
   const total = timeline.at(-1).end - timeline[0].start
-  if (!(total > 0) || Math.abs(total - duration) > duration * 0.25) return
-  const lengths = timeline.map(shot => Math.max(shot.end - shot.start, 0.5))
+  if (!(total > 0) || total > duration * 2 || total < duration / 2) return
+  // More than a quarter off means the model planned for another length: scale every shot instead of stretching one.
+  const scale = Math.abs(total - duration) > duration * 0.25 ? duration / total : 1
+  const lengths = timeline.map(shot => Math.max((shot.end - shot.start) * scale, 0.5))
   if (lengths[0] > 3) lengths[0] = 3
   if (lengths.length > 2 && lengths.at(-1) > 5 && lengths.at(-1) <= 7) lengths[lengths.length - 1] = 5
   // Put any missing or extra seconds into the longest middle shot, so the hook and the closing CTA keep their length.
@@ -76,7 +78,14 @@ export function parseShortformPlan(text, input, { enforceConfirmed = true } = {}
   if (!Array.isArray(plan.timeline) || plan.timeline.length < 3 || plan.timeline.length > 24) fail('컷별 대본이 부족하거나 너무 깁니다.')
   let cursor = 0
   for (const shot of plan.timeline) {
-    if (typeof shot.start !== 'number' || typeof shot.end !== 'number' || Math.abs(shot.start - cursor) > 0.01 || shot.end <= shot.start || !shot.visual || !shot.narration || !shot.subtitle || !shot.audio || !shot.transition || !['A', 'B', 'new'].includes(shot.sourceRole)) fail('컷 타임라인은 0초부터 공백·겹침 없이 장면·멘트·자막·오디오·전환·출처 역할을 포함해야 합니다.')
+    // Fill what has an obvious default; name exactly what is still missing so the correction pass can fix it.
+    if (!shot.transition) shot.transition = '컷'
+    if (!shot.audio) shot.audio = shot.narration ? '내레이션' : '무음'
+    if (!['A', 'B', 'new'].includes(shot.sourceRole)) shot.sourceRole = 'new'
+    const n = plan.timeline.indexOf(shot) + 1
+    if (typeof shot.start !== 'number' || typeof shot.end !== 'number' || Math.abs(shot.start - cursor) > 0.01 || shot.end <= shot.start) fail(`컷 타임라인은 0초부터 공백·겹침 없이 이어져야 합니다. (${n}번 컷의 시작·끝 시간 확인)`)
+    const missing = [['visual', '장면'], ['narration', '멘트'], ['subtitle', '자막']].filter(([key]) => !shot[key]).map(([, label]) => label)
+    if (missing.length) fail(`${n}번 컷에 ${missing.join('·')}이(가) 비어 있습니다. 모든 컷에 장면·멘트·자막을 채워주세요.`)
     if (shot.sourceRole !== 'new' && !roles.has(shot.sourceRole)) shot.sourceRole = 'new'
     cursor = shot.end
   }
