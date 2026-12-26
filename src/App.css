@@ -135,6 +135,8 @@
 .legal-links a {
   color: var(--text-soft);
   text-decoration: none;
+  display: inline-block;
+  padding: 5px 4px;
 }
 
 .legal-links a:hover {

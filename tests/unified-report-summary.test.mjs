@@ -17,7 +17,8 @@ test('리포트 요약: 광고주(Client)는 합계만 읽고, 나머지 자체 
   try {
     const ok = await fetch(base + '/unified/report-summary?brandId=7&campaignId=c1'), body = await ok.json()
     assert.equal(ok.status, 200)
-    assert.deepEqual(Object.keys(body.data).sort(), ['connected', 'links', 'metrics', 'next', 'published', 'scheduled'])
+    assert.deepEqual(Object.keys(body.data).sort(), ['connected', 'links', 'metrics', 'next', 'partial', 'published', 'scheduled'])
+    assert.equal(body.data.partial, false)
     assert.deepEqual([body.data.connected, body.data.published, body.data.scheduled, body.data.next], [true, 2, 1, '2027-01-02T03:00:00Z'])
     assert.deepEqual(body.data.links, [{ url: 'https://www.instagram.com/p/abc/', platform: 'instagram', views: 1200, likes: 30, comments: null }])
     assert.deepEqual(Object.keys(body.data.metrics).sort(), ['comments', 'likes', 'views'])
@@ -30,5 +31,25 @@ test('리포트 요약: 광고주(Client)는 합계만 읽고, 나머지 자체 
     assert.equal((await fetch(base + '/unified/report-summary?brandId=8&campaignId=c1')).status, 403)
     allowed = true; role = 'Viewer'
     assert.equal((await fetch(base + '/unified/report-summary?brandId=7&campaignId=c1')).status, 403)
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
+})
+
+test('리포트 요약: 발행 기록이 여러 페이지면 이어 읽고, 한도를 넘으면 일부 집계로 표시한다', async () => {
+  const app = express(); app.use(express.json())
+  const env = { LLM_OPS_ENCRYPTION_KEY: Buffer.alloc(32, 102).toString('base64') }, code = 'cfu_' + 'f'.repeat(43), calls = []
+  let endless = false
+  const q = { select() { return this }, eq() { return this }, order() { return this }, async limit() { return { data: [{ id: 1, metadata: { actorId: 'manager-1', encryptedConnection: seal({ code }, env) } }], error: null } } }
+  const page = n => ({ brandId: 3, campaignId: 'c1', page: 1, plans: [{ id: 1, itemId: 1, sourceKey: 'c1:p1' }], derivatives: [], references: [],
+    posts: [{ id: `${n}:instagram`, sourceKey: 'c1:p1', status: 'done', platform: 'instagram', url: `https://www.instagram.com/p/n${n}/`, metrics: { views: 10 } }], nextPostCursor: endless || n < 3 ? `${n}:${n + 1}` : null })
+  createUnifiedContent({ app, env, workspaceId: 'workspace', authenticate: (req, _res, next) => { req.workspaceUser = { id: 'member', role: 'Client' }; next() }, getClient: () => ({ from: () => q }), authorizeBrand: async () => ({}),
+    fetchImpl: async url => { calls.push(url); const cursor = new URL(url).searchParams.get('postCursor'); return new Response(JSON.stringify(page(cursor ? Number(cursor.split(':')[1]) : 1)), { status: 200, headers: { 'Content-Type': 'application/json' } }) } })
+  app.use((e, _req, res, _next) => res.status(e.status || 500).json({ message: e.message }))
+  const server = app.listen(0); await new Promise(r => server.once('listening', r)); const base = 'http://127.0.0.1:' + server.address().port
+  try {
+    const whole = (await (await fetch(base + '/unified/report-summary?brandId=7&campaignId=c1')).json()).data
+    assert.deepEqual([whole.published, whole.partial, whole.links.length, calls.length], [3, false, 3, 3])
+    endless = true; calls.length = 0
+    const capped = (await (await fetch(base + '/unified/report-summary?brandId=7&campaignId=c1')).json()).data
+    assert.deepEqual([capped.published, capped.partial, calls.length], [6, true, 6])
   } finally { server.closeAllConnections(); await new Promise(r => server.close(r)) }
 })

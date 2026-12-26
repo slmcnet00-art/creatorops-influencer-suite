@@ -153,7 +153,7 @@ export function OwnedReview({ brandId, canWrite, request }) {
         <label>해시태그<input value={form.hashtags} maxLength={2000} onChange={set('hashtags')}/></label>
         {error && <p role="alert" className="iw-alert">{error}</p>}
         {result && <GuardianResult guardian={result}/>}
-        <div className="iw-actions"><button type="submit" className="iw-button iw-primary" disabled={busy || !(form.caption.trim() || form.title.trim())}>{busy ? '검수 중…' : '검수하기'}</button></div>
+        <div className="iw-actions"><button type="submit" className="iw-button iw-primary" disabled={busy || !(form.caption.trim() || form.title.trim())} title={form.caption.trim() || form.title.trim() ? undefined : '제목이나 캡션을 입력하면 검수할 수 있습니다'}>{busy ? '검수 중…' : '검수하기'}</button></div>
       </form>
     </section>
   </>

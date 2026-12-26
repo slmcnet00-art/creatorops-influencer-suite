@@ -10,6 +10,8 @@ const PERMISSIONS = [
 const DEFAULTS = { allowGenerate: true, allowPublish: true, allowMessages: true, allowLogin: true, allowPublishNow: false }
 
 // Which production brand this brand uses. With server-side issuing on, Owner·Admin pick or create it here.
+// 을/를 by the last character's final consonant; names ending in something else keep the neutral form.
+const objectParticle = name => { const code = String(name || '').trim().slice(-1).charCodeAt(0); return code >= 0xac00 && code <= 0xd7a3 ? ((code - 0xac00) % 28 ? '을' : '를') : '을(를)' }
 export default function OwnedConnection({ brand, remote, canWrite, request, onConnected }) {
   const [info, setInfo] = useState(null), [target, setTarget] = useState(''), [allow, setAllow] = useState(DEFAULTS), [code, setCode] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [confirming, setConfirming] = useState(false)
   useEffect(() => {
@@ -19,7 +21,7 @@ export default function OwnedConnection({ brand, remote, canWrite, request, onCo
     return () => controller.abort()
   }, [brand.id, brand.name, remote?.brandName, request])
   const send = async (path, body, message) => { if (busy) return; setBusy(true); setError('')
-    try { const data = await request(path, { brandId: brand.id, ...body }); setCode(''); setConfirming(false); onConnected(`제작 브랜드 "${data.brandName}"을(를) ${message}`) } catch (e) { setError(e.message) } finally { setBusy(false) } }
+    try { const data = await request(path, { brandId: brand.id, ...body }); setCode(''); setConfirming(false); onConnected(`제작 브랜드 "${data.brandName}"${objectParticle(data.brandName)} ${message}`) } catch (e) { setError(e.message) } finally { setBusy(false) } }
   const issue = () => send('provision', { ...(target === 'new' ? { createBrand: true } : { targetBrandId: Number(target) }), permissions: allow }, target === 'new' ? '새로 만들어 연결했습니다.' : '연결했습니다.')
   const picked = info?.brands?.find(item => String(item.id) === target)?.name
   const nameTaken = info?.brands?.some(item => item.name === brand.name.trim())

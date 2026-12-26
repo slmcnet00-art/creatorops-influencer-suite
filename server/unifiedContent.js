@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { seal, unseal } from './integrationStore.js'
 import { selectedShortformPlan, currentCampaignStrategy } from '../shared/shortformGuideLink.js'
 import { shortformPlanText } from '../shared/shortformPlanning.js'
-import { productionBoard, sharedPerformanceSummary, publicContentLink, productionPostMetrics } from '../shared/integratedWorkspace.js'
+import { productionBoard, sharedPerformanceSummary, publicContentLink, productionPostMetrics, mergeProductionPage } from '../shared/integratedWorkspace.js'
 
 const JOB = 'unified-content-connection.v1'
 const fail = (status, message) => Object.assign(new Error(message), { status })
@@ -83,7 +83,11 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     await authorizeBrand(req, brandId, false)
     const connection = await readConnection(req, brandId)
     if (!connection) return res.json({ data: { connected: false } })
-    const data = await remote(req, brandId, connection, 'workspace?' + new URLSearchParams({ page: '1', campaignId }))
+    let data = await remote(req, brandId, connection, 'workspace?' + new URLSearchParams({ page: '1', campaignId }))
+    // Follow the campaign's further pages of posts so counts are complete; stop after a few and say so.
+    for (let extra = 0; extra < 5 && typeof data.nextPostCursor === 'string' && /^[1-9]\d{0,18}:[1-9]\d{0,18}(?:,[1-9]\d{0,18}){0,19}$/.test(data.nextPostCursor); extra++)
+      data = mergeProductionPage(data, await remote(req, brandId, connection, 'workspace?' + new URLSearchParams({ page: '1', campaignId, postCursor: data.nextPostCursor })), 'posts')
+    const partial = Boolean(data.nextPostCursor)
     const rows = productionBoard(data, campaignId).flatMap(group => group.rows).filter(row => row.recordKind === 'post')
     const upcoming = rows.filter(row => row.status === 'pending' && row.scheduledAt).map(row => row.scheduledAt).sort()
     const metrics = sharedPerformanceSummary({ campaignId, remote: data })[1].metrics
@@ -91,7 +95,7 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const links = rows.filter(row => row.status === 'done').map(row => ({ url: publicContentLink(row.url), platform: String(row.platform || '').slice(0, 30),
       ...Object.fromEntries(productionPostMetrics(row).map((metric, index) => [['views', 'likes', 'comments'][index], metric.value])) })).filter(row => row.url).slice(0, 50)
     res.json({ data: { connected: true, published: rows.filter(row => row.status === 'done').length, scheduled: rows.filter(row => row.status === 'pending').length,
-      next: upcoming[0] || null, links, metrics: Object.fromEntries(['views', 'likes', 'comments'].map(key => [key, metrics?.[key] ?? null])) } })
+      next: upcoming[0] || null, partial, links, metrics: Object.fromEntries(['views', 'likes', 'comments'].map(key => [key, metrics?.[key] ?? null])) } })
   }))
   const pair = async (req, brandId, code, detail) => {
     // Confirm vault configuration before consuming a one-time scope claim.

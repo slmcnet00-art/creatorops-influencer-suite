@@ -129,7 +129,7 @@ export default function CampaignReport({ showOwnedSummary = false, activeTab, on
   const owned = useMemo(() => {
     if (!showOwnedSummary) return null
     const remote = snapshot.remote || {}
-    return { status: snapshot.status, connected: Boolean(remote.connected), onConnect: showOwned ? onConnectOwned : null, published: remote.published || 0, scheduled: remote.scheduled || 0, next: remote.next || null, metrics: remote.metrics, links: Array.isArray(remote.links) ? remote.links : [] }
+    return { status: snapshot.status, connected: Boolean(remote.connected), onConnect: showOwned ? onConnectOwned : null, published: remote.published || 0, scheduled: remote.scheduled || 0, next: remote.next || null, metrics: remote.metrics, links: Array.isArray(remote.links) ? remote.links : [], partial: Boolean(remote.partial) }
   }, [showOwned, showOwnedSummary, snapshot, onConnectOwned])
   const summaryPerformance = { ...performance, total: performance.total ? { ...performance.total, cost: report.cost ?? 0, revenue: report.revenue ?? 0, roas: report.cost > 0 && report.revenue !== null ? report.revenue / report.cost * 100 : 0 } : null }
   return <div className="campaign-report-workspace">
