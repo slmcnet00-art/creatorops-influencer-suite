@@ -135,8 +135,11 @@ test('A form and B content must map valid timestamp evidence to actual proposed 
   const input = normalizePlanningInput(planning()), result = plan(input)
   assert.doesNotThrow(() => parseShortformPlan(JSON.stringify(result), input))
   const missing = structuredClone(result); missing.referenceApplications.pop(); assert.throws(() => validateReferenceApplications(missing, input), /누락/)
-  const forged = structuredClone(result); forged.referenceApplications[0].evidenceId = 'B:S1'; assert.throws(() => validateReferenceApplications(forged, input), /근거/)
-  const badShot = structuredClone(result); badShot.referenceApplications[0].shotIndices = [999]; assert.throws(() => validateReferenceApplications(badShot, input), /컷/)
+  const forged = structuredClone(result); forged.referenceApplications[0].evidenceId = 'B:S1'; assert.throws(() => validateReferenceApplications(forged, input), /누락/)
+  const badShot = structuredClone(result); badShot.referenceApplications[0].shotIndices = [999]; assert.throws(() => validateReferenceApplications(badShot, input), /누락/)
+  // An invalid extra entry is dropped while the valid ones keep the plan alive.
+  const extra = structuredClone(result); extra.referenceApplications.push({ role: 'A', evidenceId: 'A:S99', takeaway: '없는 근거', shotIndices: [0] }, { ...extra.referenceApplications[0], shotIndices: [0, 999] }); validateReferenceApplications(extra, input)
+  assert.ok(!extra.referenceApplications.some(a => a.evidenceId === 'A:S99')); assert.ok(extra.referenceApplications.every(a => a.shotIndices.every(i => i < extra.timeline.length)))
 })
 test('saving and stripped campaign generation preserve real evidence through individual guide handoff', async () => {
   const input = normalizePlanningInput(planning()), result = plan(input), record = { id: 'selected', input, plan: result }
