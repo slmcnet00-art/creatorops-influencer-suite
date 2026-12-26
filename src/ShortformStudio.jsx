@@ -69,7 +69,7 @@ export default function ShortformStudio({ campaigns = [], brand, picked = {}, re
         const base64 = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.onerror = () => reject(Error('영상 파일을 읽지 못했습니다.')); reader.readAsDataURL(file) })
         upload = { mimeType: 'video/mp4', base64 }
       }
-      const response = await fetch(`${base}/ai/reference-video-analysis`, { method: 'POST', headers: await getAuthenticatedApiHeaders(), signal: AbortSignal.timeout(180000), body: JSON.stringify({ campaignId, reference: { url: reference.url }, upload, refresh }) })
+      const response = await fetch(`${base}/ai/reference-video-analysis`, { method: 'POST', headers: await getAuthenticatedApiHeaders(), signal: AbortSignal.timeout(230000), body: JSON.stringify({ campaignId, reference: { url: reference.url }, upload, refresh }) })
       const payload = await response.json(); if (!response.ok) throw Error(payload.message || '원본 영상 분석에 실패했습니다. MP4 업로드로 다시 시도할 수 있습니다.')
       const next = { ...reference, videoAnalysis: payload.data, analysisReceiptId: payload.data.receiptId }
       setForm(f => ({ ...f, references: { ...f.references, [role]: next } }))
@@ -86,7 +86,9 @@ export default function ShortformStudio({ campaigns = [], brand, picked = {}, re
       let nextReferences = references
       if (input.requireVideoAnalysis) {
         const roles = ['A', 'B'].filter(role => references[role]?.url)
-        const results = await Promise.allSettled(roles.map(async role => [role, analyzedReference(references[role]) ? references[role] : await analyzeReference(role, references[role], null, false)]))
+        // The provider is often briefly overloaded; a finished analysis is cached, so one more try only repeats the role that failed.
+        const analyzeOnce = async role => [role, analyzedReference(references[role]) ? references[role] : await analyzeReference(role, references[role], null, false).catch(() => analyzeReference(role, references[role], null, false))]
+        const results = await Promise.allSettled(roles.map(analyzeOnce))
         const failures = results.flatMap((result,index) => result.status === 'rejected' ? [`${roles[index]}: ${result.reason?.message || '영상 분석 실패'}`] : [])
         if (failures.length) throw Error(failures.join(' / ') + ' — 급하면 위의 「실제 영상·음성 분석 후 조합하기」를 끄고 검증 전 초안으로 먼저 만들 수 있습니다.')
         nextReferences = { ...references, ...Object.fromEntries(results.map(result => result.value)) }
