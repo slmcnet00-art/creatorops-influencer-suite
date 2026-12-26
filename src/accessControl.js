@@ -2,25 +2,25 @@ export const teamRoleCatalog = {
   Owner: {
     label: '운영 총괄',
     description: '팀/계정/권한/전체 브랜드를 관리합니다.',
-    dataScope: '전체 브랜드 DB',
+    dataScope: '전체 브랜드 데이터',
     permissions: ['전체 데이터', '권한 부여', '삭제/초기화', '다운로드'],
   },
   Admin: {
     label: '관리자',
     description: '브랜드와 캠페인 운영을 관리합니다.',
-    dataScope: '전체 브랜드 DB',
+    dataScope: '전체 브랜드 데이터',
     permissions: ['브랜드 관리', '캠페인 관리', '데이터 다운로드'],
   },
   Manager: {
     label: '브랜드 매니저',
     description: '배정된 브랜드의 발굴, 메시지, 리포트를 운영합니다.',
-    dataScope: '배정 브랜드 DB',
+    dataScope: '배정 브랜드 데이터',
     permissions: ['발굴', '메시지', '리포트'],
   },
   Marketer: {
     label: '마케터',
     description: '배정된 브랜드의 캠페인 실행과 크리에이터 커뮤니케이션을 담당합니다.',
-    dataScope: '배정 브랜드 운영 DB',
+    dataScope: '배정 브랜드 운영 데이터',
     permissions: ['캠페인', '발굴', '후보 그룹', '메시지'],
   },
   Analyst: {

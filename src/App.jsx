@@ -7666,10 +7666,10 @@ function AppContent() {
   const backendConfig = useMemo(() => getBackendConfig(), [])
   const [cloudSyncStatus, setCloudSyncStatus] = useState({
     mode: backendConfig.hasSupabase ? 'connecting' : 'local',
-    label: backendConfig.hasSupabase ? '팀 공유 DB 연결 확인 중' : '로컬 MVP 저장',
+    label: backendConfig.hasSupabase ? '팀 공유 저장소 연결 확인 중' : '이 기기에만 저장',
     detail: backendConfig.hasSupabase
       ? `워크스페이스 ${backendConfig.workspaceId} 데이터를 불러오는 중입니다.`
-      : '팀 공유 DB 환경변수를 설정하면 팀 단위 운영 저장소로 전환됩니다.',
+      : '아직 팀 공유 저장소가 연결되지 않아 이 브라우저에만 저장됩니다. 서버 설정을 마치면 팀 전체가 같은 데이터를 봅니다.',
     updatedAt: '',
   })
   const [apiTestStatus, setApiTestStatus] = useState({
@@ -8228,7 +8228,7 @@ function AppContent() {
       return {
         level: 'ready',
         label: 'OpenAI 모델 접근 가능',
-        detail: routeResult.result || '읽기 전용 진단에서 설정된 OpenAI 모델 접근을 확인했습니다.',
+        detail: routeResult.result || '연결 점검에서 설정된 OpenAI 모델 접근을 확인했습니다.',
       }
     }
 
@@ -8872,8 +8872,8 @@ function AppContent() {
 
     const unsubscribe = onAuthStateChange((event, session) => {
       resolveSessionAccess(session)
-      if (event === 'SIGNED_IN') setToast('팀 공유 DB 로그인 세션이 연결됐어요.')
-      if (event === 'SIGNED_OUT') setToast('팀 공유 DB에서 로그아웃했어요.')
+      if (event === 'SIGNED_IN') setToast('팀 공유 저장소 로그인 세션이 연결됐어요.')
+      if (event === 'SIGNED_OUT') setToast('팀 공유 저장소에서 로그아웃했어요.')
     })
 
     return () => {
@@ -10299,7 +10299,7 @@ function AppContent() {
         if (result.status === 'synced') {
           setDataRoomImportStatus(`데이터룸 registry 동기화 완료 · raw ${result.rawCount}개 / 지표 ${result.metricCount}개`)
         } else if (result.status === 'auth_required') {
-          setDataRoomImportStatus('팀 공유 DB 로그인 후 데이터룸 저장소를 동기화할 수 있어요.')
+          setDataRoomImportStatus('팀 공유 저장소 로그인 후 데이터룸 저장소를 동기화할 수 있어요.')
         }
       } catch (error) {
         if (!cancelled) {
@@ -10327,7 +10327,7 @@ function AppContent() {
         setDataRoomApiEvents(result.events)
       } else if (result.status === 'auth_required') {
         setDataRoomApiEvents([])
-        setDataRoomImportStatus('팀 공유 DB 로그인 후 최근 API 수집 로그를 볼 수 있어요.')
+        setDataRoomImportStatus('팀 공유 저장소 로그인 후 최근 API 수집 로그를 볼 수 있어요.')
       }
     } catch (error) {
       setDataRoomApiEvents([])
@@ -10357,7 +10357,7 @@ function AppContent() {
           setDataRoomApiEvents(result.events)
         } else if (result.status === 'auth_required') {
           setDataRoomApiEvents([])
-          setDataRoomImportStatus('팀 공유 DB 로그인 후 최근 API 수집 로그를 볼 수 있어요.')
+          setDataRoomImportStatus('팀 공유 저장소 로그인 후 최근 API 수집 로그를 볼 수 있어요.')
         }
       } catch (error) {
         if (!cancelled) {
@@ -10422,11 +10422,11 @@ function AppContent() {
         setDataRoomImportStatus(`${profile.sourceName} 적재 완료 · ${result.sheetCount}개 시트 / ${result.rowCount}행`)
         showToast(`데이터룸에 ${result.rowCount}개 raw row를 적재했어요. '${target.campaign.name}' 캠페인 리포트에만 반영됩니다.`)
       } else if (result.status === 'auth_required') {
-        setDataRoomImportStatus('팀 공유 DB 로그인 후 외부 리포트를 적재할 수 있어요.')
+        setDataRoomImportStatus('팀 공유 저장소 로그인 후 외부 리포트를 적재할 수 있어요.')
         showToast(result.message)
       } else {
-        setDataRoomImportStatus('팀 공유 DB 연결 후 외부 리포트를 적재할 수 있어요.')
-        showToast(result.message || '팀 공유 DB 환경변수가 필요합니다.')
+        setDataRoomImportStatus('팀 공유 저장소 연결 후 외부 리포트를 적재할 수 있어요.')
+        showToast(result.message || '팀 공유 저장소 연결이 필요합니다.')
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : '외부 리포트 적재 실패'
@@ -11001,7 +11001,7 @@ function AppContent() {
         if (result.status === 'auth_required' || result.status === 'forbidden') {
           setCloudSyncStatus({
             mode: result.status === 'forbidden' ? 'error' : 'auth',
-            label: '팀 공유 DB 로그인 필요',
+            label: '팀 공유 저장소 로그인 필요',
             detail: result.message || '공유 워크스페이스를 사용하려면 먼저 로그인하세요.',
             updatedAt: '',
           })
@@ -11013,7 +11013,7 @@ function AppContent() {
           setWorkspace(loadWorkspace(result.workspace))
           setCloudSyncStatus({
             mode: 'cloud',
-            label: '팀 공유 DB 연결됨',
+            label: '팀 공유 저장소 연결됨',
             detail: `워크스페이스 ${backendConfig.workspaceId} 데이터를 불러왔습니다.`,
             updatedAt: result.updatedAt || '',
           })
@@ -11023,7 +11023,7 @@ function AppContent() {
           cloudVersionRef.current = ''
           setCloudSyncStatus({
             mode: 'cloud',
-            label: '팀 공유 DB 준비됨',
+            label: '팀 공유 저장소 준비됨',
             detail: '아직 저장된 워크스페이스가 없어 현재 로컬 데이터를 첫 스냅샷으로 저장합니다.',
             updatedAt: '',
           })
@@ -11033,7 +11033,7 @@ function AppContent() {
         setCloudSyncStatus({
           mode: 'error',
           label: '클라우드 동기화 오류',
-          detail: error instanceof Error ? error.message : '팀 공유 DB 연결을 확인해주세요.',
+          detail: error instanceof Error ? error.message : '팀 공유 저장소 연결을 확인해주세요.',
           updatedAt: '',
         })
       } finally {
@@ -11103,7 +11103,7 @@ function AppContent() {
           })
           return
         }
-        if (result.status !== 'saved') throw new Error(result.message || '공유 DB 저장 결과를 확인하지 못했습니다.')
+        if (result.status !== 'saved') throw new Error(result.message || '공유 저장소 저장 결과를 확인하지 못했습니다.')
         if (cloudConflictRef.current) return
         if (result.workspace && JSON.stringify(result.workspace) !== JSON.stringify(workspace)) {
           const merged = mergeSnapshotChanges(workspace, latestWorkspaceRef.current, result.workspace)
@@ -11117,7 +11117,7 @@ function AppContent() {
         setCloudSyncStatus((current) => ({
           ...current,
           mode: 'cloud',
-          label: '팀 공유 DB 자동 저장됨',
+          label: '팀 공유 저장소 자동 저장됨',
           detail: `워크스페이스 ${backendConfig.workspaceId}에 최신 운영 데이터를 저장했습니다.`,
           updatedAt: new Date().toISOString(),
         }))
@@ -11127,7 +11127,7 @@ function AppContent() {
         setCloudSyncStatus({
           mode: 'error',
           label: '클라우드 저장 오류',
-          detail: error instanceof Error ? error.message : '팀 공유 DB 저장 권한과 테이블 정책을 확인해주세요.',
+          detail: error instanceof Error ? error.message : '팀 공유 저장소 저장 권한과 테이블 정책을 확인해주세요.',
           updatedAt: '',
         })
         // A failed save (network drop, server restart) is tried again without waiting for the next
@@ -11169,7 +11169,7 @@ function AppContent() {
       setCloudSyncStatus((current) => ({
         ...current,
         mode: 'cloud',
-        label: '브랜드 공유 DB 연결됨',
+        label: '브랜드 공유 저장소 연결됨',
         detail: `권한이 있는 브랜드 ${result.snapshots.length}개의 저장 목록을 불러왔습니다.`,
         updatedAt: new Date().toISOString(),
       }))
@@ -11337,7 +11337,7 @@ function AppContent() {
 
   const updateWorkspace = (mutator) => {
     const next = mutator(latestWorkspaceRef.current)
-    if (backendConfig.hasSupabase && !cloudConflictRef.current && next !== latestWorkspaceRef.current) setCloudSyncStatus(current => ({ ...current, mode: 'pending', label: '이 기기에 반영됨 · 공유 DB 저장 대기', detail: '공유 저장이 완료되면 다른 기기에서도 볼 수 있습니다.' }))
+    if (backendConfig.hasSupabase && !cloudConflictRef.current && next !== latestWorkspaceRef.current) setCloudSyncStatus(current => ({ ...current, mode: 'pending', label: '이 기기에 반영됨 · 공유 저장소 저장 대기', detail: '공유 저장이 완료되면 다른 기기에서도 볼 수 있습니다.' }))
     latestWorkspaceRef.current = next
     setWorkspace(next)
   }
@@ -11439,7 +11439,7 @@ function AppContent() {
     const result = full
       ? await saveCloudWorkspace(local, { expectedUpdatedAt: cloudVersionRef.current })
       : await saveBrandCloudWorkspace(brandId, buildBrandScopedWorkspace(local, brandId), { expectedUpdatedAt: brandCloudVersionsRef.current[String(brandId)] || '' })
-    if (result.status !== 'saved') throw new Error(result.message || '공유 DB에 저장되지 않았습니다. 입력을 보존했으며 생성·전달은 실행하지 않았습니다.')
+    if (result.status !== 'saved') throw new Error(result.message || '공유 저장소에 저장되지 않았습니다. 입력을 보존했으며 생성·전달은 실행하지 않았습니다.')
     let saved = full ? result.workspace : mergeBrandCloudWorkspaces(local, [{ brand_id: brandId, payload: result.payload }])
     if (full) {
       const brandResult = await saveBrandCloudWorkspace(brandId, buildBrandScopedWorkspace(result.workspace || local, brandId), { expectedUpdatedAt: brandCloudVersionsRef.current[String(brandId)] || '' })
@@ -11461,25 +11461,25 @@ function AppContent() {
       setWorkspace(merged.workspace)
     }
     cloudConflictRef.current = false
-    setCloudSyncStatus({ mode: 'cloud', label: '팀 공유 DB 저장 확인됨', detail: '다른 기기와 생성 API에서 사용할 저장을 확인했습니다.', updatedAt: result.updatedAt || '' })
+    setCloudSyncStatus({ mode: 'cloud', label: '팀 공유 저장소 저장 확인됨', detail: '다른 기기와 생성 API에서 사용할 저장을 확인했습니다.', updatedAt: result.updatedAt || '' })
     return merged.workspace
   }
 
   const syncWorkspaceNow = async () => {
     if (backendConfig.hasSupabase && (!authSession?.user?.id || cloudHydratedUserRef.current !== authSession.user.id)) {
-      showToast('로그인 후 공유 DB 데이터를 불러온 다음 저장해주세요.')
+      showToast('로그인 후 공유 저장소 데이터를 불러온 다음 저장해주세요.')
       return
     }
     if (!backendConfig.hasSupabase) {
-      showToast('팀 공유 DB 환경변수를 설정하면 운영 데이터를 저장할 수 있어요.')
+      showToast('팀 공유 저장소를 연결하면 운영 데이터를 저장할 수 있어요.')
       return
     }
 
     try {
       await ensureSharedWorkspaceSaved(true)
-      showToast('팀 공유 DB에 현재 워크스페이스를 저장했어요.')
+      showToast('팀 공유 저장소에 현재 워크스페이스를 저장했어요.')
     } catch (error) {
-      const message = error instanceof Error ? error.message : '팀 공유 DB 저장 중 오류가 발생했어요.'
+      const message = error instanceof Error ? error.message : '팀 공유 저장소 저장 중 오류가 발생했어요.'
       setCloudSyncStatus({
         mode: 'error',
         label: '클라우드 저장 오류',
@@ -11542,7 +11542,7 @@ function AppContent() {
       const response = await fetch(`${apiBaseUrl}/readiness?probe=live`)
       const payload = await response.json().catch(() => ({}))
       if (!response.ok || !payload.ok) {
-        throw new Error(payload?.message || `읽기 전용 진단 요청 실패 (${response.status})`)
+        throw new Error(payload?.message || `연결 점검 요청 실패 (${response.status})`)
       }
       if (
         !payload?.safety?.readOnly
@@ -11551,7 +11551,7 @@ function AppContent() {
         || payload?.safety?.dataWritten
         || payload?.safety?.secretsIncluded !== false
       ) {
-        throw new Error('서버가 읽기 전용 진단을 보장하지 않아 테스트를 중단했습니다.')
+        throw new Error('서버가 연결 점검을 보장하지 않아 테스트를 중단했습니다.')
       }
       if (!Array.isArray(payload.integrations) || payload.integrations.length < 5) {
         throw new Error('서버 진단 결과가 불완전합니다. 최신 API 배포 상태를 확인해주세요.')
@@ -11590,7 +11590,7 @@ function AppContent() {
           return { ...base, status: 'action', result: '설정됨 · 실연결 미확인' }
         }
         if (integration.state === 'partial_configuration' || integration.state === 'missing_configuration') {
-          return { ...base, status: 'fail', result: missing ? `${missing} 설정 필요` : '서버 환경변수 설정 필요' }
+          return { ...base, status: 'fail', result: missing ? `${missing} 설정 필요` : '서버 설정 필요' }
         }
         if (integration.state === 'credential_error') {
           return { ...base, status: 'fail', result: `인증 정보 확인 필요${latency}` }
@@ -11602,7 +11602,7 @@ function AppContent() {
         {
           key: 'health',
           label: 'CreatorOps API 서버',
-          detail: 'Render 백엔드 읽기 전용 진단',
+          detail: 'Render 백엔드 연결 점검',
           status: 'success',
           result: '정상 · 쓰기/AI 생성/메일 발송 없음',
         },
@@ -11623,7 +11623,7 @@ function AppContent() {
             : '읽기 전용 API 진단이 모두 통과했어요.',
       )
     } catch (error) {
-      const result = error instanceof Error ? error.message : '읽기 전용 진단 실패'
+      const result = error instanceof Error ? error.message : '연결 점검 실패'
       setApiTestStatus({
         running: false,
         checkedAt: new Date().toISOString(),
@@ -12178,7 +12178,7 @@ function AppContent() {
     setSelectedCampaignId(undefined)
     setModal(null)
     if (backendConfig.hasSupabase) {
-      try { await ensureSharedWorkspaceSaved(); showToast(`${nextBrand.name} 브랜드를 팀 공유 DB에 저장했습니다.`) }
+      try { await ensureSharedWorkspaceSaved(); showToast(`${nextBrand.name} 브랜드를 팀 공유 저장소에 저장했습니다.`) }
       catch (error) { showToast(`브랜드는 이 기기에 보존했습니다. 공유 저장 실패: ${error.message}`) }
     } else showToast(`${nextBrand.name} 브랜드를 이 기기에 추가했습니다.`)
   }
@@ -15280,7 +15280,7 @@ function AppContent() {
     })
     setModal(null)
     if (backendConfig.hasSupabase) {
-      try { await ensureSharedWorkspaceSaved(); showToast(`${nextCampaign.name} 캠페인을 팀 공유 DB에 저장했습니다.`) }
+      try { await ensureSharedWorkspaceSaved(); showToast(`${nextCampaign.name} 캠페인을 팀 공유 저장소에 저장했습니다.`) }
       catch (error) { showToast(`캠페인은 이 기기에 보존했습니다. 공유 저장 실패: ${error.message}`) }
     } else showToast(`${nextCampaign.name} 캠페인을 이 기기에 저장했습니다.`)
     window.setTimeout(() => jumpTo('campaigns'), 120)
@@ -17959,11 +17959,11 @@ function AppContent() {
                     disabled={apiTestStatus.running}
                   >
                     <ShieldCheck size={16} />
-                    {apiTestStatus.running ? '진단 중' : '읽기 전용 진단'}
+                    {apiTestStatus.running ? '진단 중' : '연결 점검'}
                   </button>
                   <button className="primary-button compact-button" type="button" onClick={syncWorkspaceNow}>
                     <RefreshCw size={16} />
-                    지금 공유 DB 저장
+                    지금 팀 저장소에 저장
                   </button>
                   {cloudSyncStatus.mode === 'conflict' && <button className="secondary-button compact-button" type="button" onClick={() => exportFile('creatorops-unsaved-changes.json', 'application/json', JSON.stringify(workspace, null, 2))}>내 변경사항 다운로드</button>}
                 </div>
@@ -17982,7 +17982,7 @@ function AppContent() {
                 <div className="auth-connect-card">
                   <div>
                     <span className="mini-label">팀 로그인</span>
-                    <strong>{authSession?.user?.email || '팀 공유 DB 로그인 필요'}</strong>
+                    <strong>{authSession?.user?.email || '팀 공유 저장소 로그인 필요'}</strong>
                     <p>
                       같은 팀이 같은 후보 풀과 캠페인 데이터를 보려면 팀 로그인 세션이 필요합니다.
                     </p>
@@ -18008,17 +18008,17 @@ function AppContent() {
               )}
               <div className="integration-checklist">
                 <article className={backendConfig.hasSupabase ? 'ready' : ''}>
-                  <strong>팀 공유 DB/로그인</strong>
+                  <strong>팀 공유 저장소·로그인</strong>
                   <span>
                     {backendConfig.hasSupabase
                       ? authSession
                         ? '팀 로그인 완료'
-                        : '팀 로그인 환경변수 연결됨 · 로그인 필요'
-                      : '팀 로그인 환경변수 필요'}
+                        : '로그인 설정 완료 · 로그인 필요'
+                      : '로그인 설정 필요'}
                   </span>
                 </article>
                 <article className={backendConfig.apiBaseUrl ? 'ready' : ''}>
-                  <strong>API 키 서버 보관</strong>
+                  <strong>외부 서비스 키 보관</strong>
                   <span>{backendConfig.apiBaseUrl || 'VITE_CREATOROPS_API_BASE_URL 필요'}</span>
                 </article>
                 <article className="ready">
@@ -18028,7 +18028,7 @@ function AppContent() {
               </div>
               <div className="api-test-panel">
                 <div>
-                  <strong>안전한 운영 API 진단</strong>
+                  <strong>연결 상태 점검</strong>
                   <p>
                     API 서버, YouTube, 현재 사용 중인 프로필 검색 공급자, OpenAI 모델, Supabase 데이터룸, Gmail OAuth 설정을 확인합니다.
                     데이터 쓰기, AI 콘텐츠 생성, OAuth 승인, 메일 발송은 실행하지 않습니다.
@@ -18061,7 +18061,7 @@ function AppContent() {
                       <Database size={17} />
                       <div>
                         <strong>대기 중</strong>
-                        <span>읽기 전용 진단을 실행하면 실제 연결 상태와 필요한 조치를 구분해 표시합니다.</span>
+                        <span>연결 점검을 실행하면 실제 연결 상태와 필요한 조치를 구분해 표시합니다.</span>
                         <small>{backendConfig.apiBaseUrl || 'API 서버 URL 미연결'}</small>
                       </div>
                     </article>
@@ -18098,11 +18098,11 @@ function AppContent() {
               <div className="settings-current-account">
                 <div>
                   <strong>{team.name}</strong>
-                  <p>브랜드별 DB를 기준으로 캠페인, 후보 풀, 메시지, 리포트, 데이터룸 접근 범위를 나눕니다.</p>
+                  <p>브랜드별로 캠페인, 후보 풀, 메시지, 리포트, 데이터룸 접근 범위를 나눕니다.</p>
                   <div className="brand-db-scope-summary">
                     <span>현재 계정 등급: {teamRoleCatalog[currentAccount.role]?.label ?? currentAccount.role}</span>
                     <span>접근 브랜드: {getAccountBrandScopeLabel(currentAccount, brands)}</span>
-                    <span>현재 DB: {activeBrand.name}</span>
+                    <span>현재 브랜드: {activeBrand.name}</span>
                   </div>
                 </div>
                 <label>
@@ -18337,7 +18337,7 @@ function AppContent() {
                                     <p>{role.description}</p>
                                   </div>
                                   {fullBrandAccessRoles.has(normalizeRole(account.role)) ? (
-                                    <span className="permission-full-access">{role.label}은 전체 브랜드 DB에 접근합니다.</span>
+                                    <span className="permission-full-access">{role.label}은 전체 브랜드 데이터에 접근합니다.</span>
                                   ) : (
                                     <>
                                       <label className="permission-brand-search">

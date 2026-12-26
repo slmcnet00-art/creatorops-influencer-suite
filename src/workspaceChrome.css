@@ -304,3 +304,28 @@
 @media (max-width:760px){.integrated-entry .creator-group-toolbar{grid-template-columns:1fr}}
 .integrated-entry .panel>.sync-status-card{margin-bottom:12px}
 @media (max-width:800px){.integrated-entry .iw-header{flex-direction:column;gap:12px}.integrated-entry .iw-header-actions{justify-content:flex-start;flex-wrap:wrap}}
+
+/* Reference page inside the unified shell: one row of mode tabs, slimmer banners, shorter empty states. */
+.integrated-entry .panel>.reference-mode-tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.integrated-entry .reference-mode-tabs>*{min-width:0;padding:10px 12px}
+.integrated-entry .reference-mode-tabs strong,.integrated-entry .reference-mode-tabs b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.integrated-entry .reference-mode-tabs small,.integrated-entry .reference-mode-tabs span span{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.integrated-entry .panel>.collection-panel{padding:14px 18px;border-radius:10px;margin-top:12px}
+.integrated-entry .collection-panel h3,.integrated-entry .collection-panel h2{font-size:15px;margin:0 0 2px}
+.integrated-entry .collection-panel p{margin:0;font-size:12px}
+.integrated-entry .panel>.youtube-data-policy-note{padding:10px 14px;background:#f6f8fb;border-color:#e3e8ef;font-size:12px}
+.integrated-entry .youtube-data-policy-note strong{font-size:12px}
+.integrated-entry .youtube-data-policy-note p{font-size:12px;margin:2px 0 0}
+.integrated-entry .panel .empty-state{padding:36px 16px;min-height:0}
+.integrated-entry .panel .empty-state p{margin:6px 0 0}
+.integrated-entry .panel-heading .count-pill,.integrated-entry .reference-save-count{white-space:nowrap}
+@media (max-width:1200px){.integrated-entry .panel>.reference-mode-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:600px){.integrated-entry .panel>.reference-mode-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.integrated-entry .production-reference-head>span{white-space:nowrap;flex:none}
+.integrated-entry .reference-mode-tabs button{letter-spacing:0;gap:8px;align-items:center}
+.integrated-entry .reference-mode-tabs button>span{min-width:0}
+.integrated-entry .reference-mode-tabs button *{letter-spacing:0}
+.integrated-entry .reference-mode-tabs button>span>*,.integrated-entry .reference-mode-tabs button>div>*{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.integrated-entry .reference-mode-tabs button>span>:first-child,.integrated-entry .reference-mode-tabs button>div>:first-child{font-size:13px}
+.integrated-entry .reference-mode-tabs button>span,.integrated-entry .reference-mode-tabs button>small{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:0}
+.integrated-entry .reference-mode-tabs button>span{font-size:13px}

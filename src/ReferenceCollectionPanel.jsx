@@ -34,7 +34,7 @@ export default function ReferenceCollectionPanel({ campaigns = [], onAttach, onC
   const toggle = (key, value) => setForm(f => ({ ...f, [key]: f[key].includes(value) ? f[key].filter(x => x !== value) : [...f[key], value] }))
   const changeFilter = (key, value) => setFilter(f => ({ ...f, [key]: value, page: 1 }))
   return <section className="collection-panel">
-    <div className="collection-title"><div><h3>대량 수집 · 레퍼런스 라이브러리</h3><p>이번 푸드 조사 자료와 수집 작업을 모아보고, 선택한 자료를 캠페인에 연결합니다.</p></div><button type="button" className="secondary-button" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? '접기' : '대량 수집 열기'}</button></div>
+    <div className="collection-title"><div><h3>대량 수집 · 레퍼런스 라이브러리</h3><p>조사 자료와 수집 작업을 모아 보고, 선택한 자료를 캠페인에 연결합니다.</p></div><button type="button" className="secondary-button" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? '접기' : '대량 수집 열기'}</button></div>
     {open && <>
       <div className="collection-tabs"><button type="button" aria-pressed={tab === 'library'} onClick={() => setTab('library')}>레퍼런스 목록</button><button type="button" aria-pressed={tab === 'jobs'} onClick={() => setTab('jobs')}>수집 조건·진행 상황</button></div>
       {error && <p role="alert" className="collection-error">{error}</p>}{notice && <p role="status">{notice}</p>}
