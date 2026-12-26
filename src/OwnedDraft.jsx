@@ -133,6 +133,7 @@ export function OwnedDraftPanel({ target, brandId, canGenerate, canWrite = false
       {draft && <>
         {target.mode === 'generate' && <p role="status" className="iw-notice">{shown.label}을 만들어 제작 보드에 저장했습니다.</p>}
         {edited && !editing && <p role="status" className="iw-notice">수정한 문구를 저장했습니다.</p>}
+        {draft.claimsToCheck?.length > 0 && <p role="note" className="od-claims">게시 전 근거 확인이 필요한 표현: {draft.claimsToCheck.join(' · ')} — 기획의 차별점에 없는 단정 표현입니다. 「문구 수정」으로 바꾸거나 근거를 확인해주세요.</p>}
         {canWrite && draft.itemId != null && !editing && <div className="iw-actions"><button type="button" className="iw-button" onClick={() => { setEditing(true); setEdited(false) }}>문구 수정</button></div>}
         {editing && <DraftEditor draft={draft} brandId={brandId} request={request} onClose={() => setEditing(false)} onSaved={next => { setState({ draft: next, busy: false, error: '' }); setEditing(false); setEdited(true) }}/>}
         {draft.scripts.map((script, index) => <Script key={index} script={script} index={index} total={draft.scripts.length}/>)}
