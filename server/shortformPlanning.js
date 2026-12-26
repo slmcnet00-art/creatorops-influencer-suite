@@ -16,6 +16,8 @@ export async function generateShortformPlan({ input, run, principles = [] }) {
   const draft = await run(buildShortformPrompt(input), { stage: 'shortform-draft', validateOutput: text => validate(text, false) })
   let correction = ''
   try { validate(draft) } catch (error) { correction = error.message }
+  // Pacing is advice, not a hard rule: tell the reviewer when a 30s+ draft has too few or too long cuts.
+  try { const shots = JSON.parse(draft).timeline || []; if (input.duration >= 30 && (shots.length < 5 || shots.some(shot => shot.end - shot.start > 8))) correction = [correction, 'Split the timeline into at least 5 shots, each 8 seconds or shorter, keeping total duration.'].filter(Boolean).join(' / ') } catch { /* the strict validator reports unparsable drafts */ }
   // The review pass is validated strictly; one rejected phrase (for example a certainty phrase copied from a
   // reference title) used to discard the whole generation. Re-run it with the validator's reason, twice at most.
   let reviewed
