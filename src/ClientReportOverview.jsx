@@ -12,6 +12,8 @@ const figure = data => data && data.value !== null && data.value !== undefined
   ? <dd><strong>{number(data.value)}</strong><small>{data.known}/{data.total ?? data.known}건 확인</small></dd>
   : <dd className="is-missing"><strong>미확인</strong><small>수집된 값 없음</small></dd>
 
+const PLATFORM = { instagram: 'Instagram', facebook: 'Facebook', threads: 'Threads', youtube: 'YouTube', tiktok: 'TikTok', x: 'X', twitter: 'X', wordpress: '블로그' }
+const linkHost = value => { try { return new URL(value).hostname.replace(/^www\./, '') } catch { return '링크' } }
 export default function ClientReportOverview({ brand, campaign, performance, kpi, posts = [], totals, owned, actions = {}, costMissing = 0, hasCost, hasRevenue, hasEfficiency = true, showContent = true }) {
   const total = performance.total
   const waiting = total ? Math.max(0, total.recruited - total.uploaded) : 0
@@ -53,6 +55,9 @@ export default function ClientReportOverview({ brand, campaign, performance, kpi
         <header><h4>자체 제작</h4><span>{owned.status === 'ready' && owned.connected ? `발행 ${owned.published}건 · 예약 ${owned.scheduled}건` : owned.status === 'loading' ? '확인 중' : owned.status === 'error' ? '확인하지 못함' : owned.status === 'off' ? '캠페인 선택 필요' : '제작 브랜드 미연결'}</span></header>
         <dl>{['views', 'likes', 'comments'].map(key => <div key={key}><dt>{LABEL[key]}</dt>{owned.published ? figure(owned.metrics?.[key]) : <dd className="is-missing"><strong>발행 후 표시</strong></dd>}</div>)}
           <div><dt>다음 발행</dt>{owned.next ? <dd><strong>{new Date(owned.next).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</strong></dd> : <dd className="is-missing"><strong>예약 없음</strong></dd>}</div></dl>
+        {owned.links?.length > 0 && <ul className="client-report-uploads" aria-label="자체 제작 업로드 링크">{owned.links.map(link => <li key={link.url}>
+          <a href={link.url} target="_blank" rel="noopener noreferrer">{PLATFORM[link.platform] || link.platform || '게시물'} · {linkHost(link.url)}</a>
+          <span>{link.views == null ? '조회수 미확인' : `조회 ${link.views.toLocaleString('ko-KR')}`}</span></li>)}</ul>}
         <footer>원천: 연결된 제작 브랜드의 발행 기록 · 협업 수치와 합산하지 않습니다{owned.status === 'ready' && !owned.connected && owned.onConnect ? <> · <button type="button" className="client-report-link" onClick={owned.onConnect}>제작 브랜드 연결</button></> : null}</footer>
       </section>}
     </div>

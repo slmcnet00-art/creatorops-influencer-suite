@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { seal, unseal } from './integrationStore.js'
 import { selectedShortformPlan, currentCampaignStrategy } from '../shared/shortformGuideLink.js'
 import { shortformPlanText } from '../shared/shortformPlanning.js'
-import { productionBoard, sharedPerformanceSummary } from '../shared/integratedWorkspace.js'
+import { productionBoard, sharedPerformanceSummary, publicContentLink, productionPostMetrics } from '../shared/integratedWorkspace.js'
 
 const JOB = 'unified-content-connection.v1'
 const fail = (status, message) => Object.assign(new Error(message), { status })
@@ -73,7 +73,7 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const [status, data] = await Promise.all([remote(req, brandId, connection, 'status'), remote(req, brandId, connection, 'workspace?'+query)])
     res.json({ data: { connected: true, ...status, ...data, connectionUrl: CONTENTFLOW_ORIGIN + '/unified/' } })
   }))
-  // The report's owned-content summary: totals only (no titles, drafts, comments or DMs), so advertiser (Client)
+  // The report's owned-content summary: totals and the public links of published posts (no drafts, comments or DMs), so advertiser (Client)
   // accounts with access to the brand may read it too. Everything else under /unified stays operating-team only.
   app.get('/unified/report-summary', route(async (req, res) => {
     const brandId = req.query.brandId, campaignId = req.query.campaignId
@@ -87,8 +87,11 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const rows = productionBoard(data, campaignId).flatMap(group => group.rows).filter(row => row.recordKind === 'post')
     const upcoming = rows.filter(row => row.status === 'pending' && row.scheduledAt).map(row => row.scheduledAt).sort()
     const metrics = sharedPerformanceSummary({ campaignId, remote: data })[1].metrics
+    // Published posts are public on the platform already; share only their link, platform and public numbers.
+    const links = rows.filter(row => row.status === 'done').map(row => ({ url: publicContentLink(row.url), platform: String(row.platform || '').slice(0, 30),
+      ...Object.fromEntries(productionPostMetrics(row).map((metric, index) => [['views', 'likes', 'comments'][index], metric.value])) })).filter(row => row.url).slice(0, 50)
     res.json({ data: { connected: true, published: rows.filter(row => row.status === 'done').length, scheduled: rows.filter(row => row.status === 'pending').length,
-      next: upcoming[0] || null, metrics: Object.fromEntries(['views', 'likes', 'comments'].map(key => [key, metrics?.[key] ?? null])) } })
+      next: upcoming[0] || null, links, metrics: Object.fromEntries(['views', 'likes', 'comments'].map(key => [key, metrics?.[key] ?? null])) } })
   }))
   const pair = async (req, brandId, code, detail) => {
     // Confirm vault configuration before consuming a one-time scope claim.

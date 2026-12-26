@@ -114,3 +114,8 @@
 .client-report-gaps small { color: #5b6675; font-size: 12px; }
 .client-report-wide { margin-top: 28px; }
 @media(max-width: 850px) { .client-report-lanes, .client-report-money { grid-template-columns: 1fr; } .client-report-lane dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .client-report-lane dl > div:nth-child(2n) { border-right: 0; } .client-report-lane dl > div:nth-child(-n+2) { border-bottom: 1px solid #eef1f5; } }
+
+.client-report-uploads { list-style: none; margin: 0; padding: 10px 16px; display: grid; gap: 6px; border-top: 1px solid #e6eaf0; font-size: 12px; }
+.client-report-uploads li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.client-report-uploads a { color: #2563eb; overflow-wrap: anywhere; }
+.client-report-uploads span { color: #5b6675; white-space: nowrap; }
