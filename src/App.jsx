@@ -10945,12 +10945,12 @@ function AppContent() {
     },
     references: {
       eyebrow: '콘텐츠 레퍼런스',
-      title: '콘텐츠 레퍼런스',
-      description: `${selectedCampaign?.name ?? activeBrand.name} 제작에 차용할 영상/이미지 레퍼런스`,
+      title: integratedEntry ? '레퍼런스' : '콘텐츠 레퍼런스',
+      description: `${selectedCampaign?.name ?? activeBrand.name} 제작에 참고할 영상·이미지 레퍼런스`,
     },
     groups: {
       eyebrow: '크리에이터 저장소',
-      title: '저장한 크리에이터',
+      title: integratedEntry ? '크리에이터 풀' : '저장한 크리에이터',
       description: creatorGroupBrandScope === 'all' ? '접근 권한이 있는 브랜드의 그룹을 함께 확인합니다.' : `${activeBrand.name}에 저장한 그룹 · 다른 캠페인에서도 다시 활용할 수 있습니다.`,
     },
     dataRoom: {
@@ -10961,7 +10961,7 @@ function AppContent() {
     campaigns: {
       eyebrow: '캠페인 운영',
       title: '캠페인',
-      description: `${brandCampaigns.length}개 캠페인 · 섭외 완료 풀 · 배송/수동 정산`,
+      description: `캠페인 ${brandCampaigns.length}개 · 목표, 일정, 섭외·배송·정산 기록을 캠페인별로 관리합니다.`,
     },
     report: {
       eyebrow: '성과 리포트',
@@ -19675,7 +19675,7 @@ function AppContent() {
           <div className="creator-group-summary">
             <Stat label="후보 그룹" value={`${creatorGroupSummary.groups}개`} />
             <Stat label="누적 멤버" value={`${creatorGroupSummary.creators}명`} />
-            <Stat label="총 Subscribers / 팔로워" value={compactNumber(creatorGroupSummary.avgFollowers)} />
+            <Stat label="총 구독자·팔로워" value={compactNumber(creatorGroupSummary.avgFollowers)} />
             <Stat label="총 평균 조회" value={compactNumber(creatorGroupSummary.avgViews)} />
             <Stat label="평균 단가" value={creatorGroupSummary.avgPrice ? won(creatorGroupSummary.avgPrice) : '산정 전'} />
           </div>

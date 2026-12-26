@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 
 const STATUS = { pending: ['info', '예약됨'], publishing: ['info', '발행 중'], done: ['ok', '발행 완료'], failed: ['danger', '보류·실패'] }
-const LEVEL = { green: ['ok', '출고 가능'], yellow: ['warn', '확인 필요'], red: ['danger', '수정 필요'] }
+const MEDIA_LABEL = { reel: '릴스', short: '숏폼', shorts: '숏폼', video: '영상', image: '이미지', carousel: '캐러셀', story: '스토리', article: '글', text: '글' }
+const LEVEL = { green: ['ok', '발행 가능'], yellow: ['warn', '확인 필요'], red: ['danger', '수정 필요'] }
 const PLATFORM = { instagram: 'Instagram', youtube: 'YouTube', tiktok: 'TikTok', facebook: 'Facebook', threads: 'Threads', x: 'X' }
 const clock = value => value ? value.replace('T', ' ') : '시간 미정'
 
@@ -121,7 +122,7 @@ export function OwnedPosts({ brandId, canWrite, request, attentionOnly = false }
     {creating && <NewPost brandId={brandId} request={request} onClose={() => setCreating(false)} onDone={message => { setCreating(false); setNotice(message); setStatus('open'); setTick(value => value + 1) }}/>}
     <div className="iw-table-wrap"><table><thead><tr><th>콘텐츠</th><th>계정·플랫폼</th><th>{status === 'done' && !attentionOnly ? '발행 시각' : '예약 시간'}</th><th>상태</th><th>검수</th><th><span className="visually-hidden">열기</span></th></tr></thead><tbody>
       {rows.map(post => { const [tone, label] = STATUS[post.status] || ['type', post.status]; const level = post.guardian && LEVEL[post.guardian.level]; const open = openId === post.id; return [
-        <tr key={post.id}><td><strong>{post.title || '제목 없음'}</strong><small>{post.mediaType}{post.fileName ? ` · ${post.fileName}` : ''}</small></td>
+        <tr key={post.id}><td><strong>{post.title || '제목 없음'}</strong><small>{MEDIA_LABEL[post.mediaType] || post.mediaType}{post.fileName ? ` · ${post.fileName}` : ''}</small></td>
           <td>{post.accountName}<small>{post.platforms.map(item => PLATFORM[item] || item).join(' · ')}</small></td>
           <td>{clock(post.status === 'done' ? post.publishedAt : post.scheduledAt)}</td>
           <td><span className={`wc-chip wc-chip-${tone}`}>{label}</span>{post.error && <small>{post.error}</small>}</td>

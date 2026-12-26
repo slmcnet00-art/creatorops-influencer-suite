@@ -3,7 +3,7 @@ import { GenerationJobs } from './OwnedGeneration.jsx'
 import { BatchLocalize, BatchSchedule } from './OwnedBatchExtras.jsx'
 
 const TYPE = { shortform: '숏폼', image: '이미지·카드뉴스', article: '글' }
-const LEVEL = { green: ['ok', '출고 가능'], yellow: ['warn', '확인 필요'], red: ['danger', '보류'], pending: ['type', '검수 전'] }
+const LEVEL = { green: ['ok', '발행 가능'], yellow: ['warn', '확인 필요'], red: ['danger', '보류'], pending: ['type', '검수 전'] }
 const ITEM = { draft_planned: ['type', '계획됨'], draft_approved: ['ok', '승인'], draft_hold: ['warn', '보류'] }
 const blank = () => ({ type: 'shortform', subject: '', goal: '', schedule: '', instructions: '' })
 const counts = batch => Object.entries(batch.typeCounts).map(([key, value]) => `${TYPE[key] || key} ${value}`).join(' · ') || '미확인'

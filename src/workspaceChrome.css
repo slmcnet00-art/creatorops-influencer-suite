@@ -290,3 +290,17 @@
   .integrated-entry .sidebar.nav-open .nav-list .nav-item{width:100%;justify-content:flex-start}
   .integrated-entry .sidebar.nav-open .nav-list>.nav-item:first-child{grid-column:1/-1}
 }
+
+/* Older pages inside the unified shell: same page header as the unified pages, and inner blocks aligned with their heading. */
+.integrated-entry header.topbar{background:none;border:0;border-bottom:1px solid var(--iw-line,#e3e8ef);border-radius:0;box-shadow:none;padding:0 0 22px;margin-bottom:24px}
+.integrated-entry header.topbar h1{font-size:26px;line-height:1.25;letter-spacing:-.01em}
+.integrated-entry .panel>.reference-mode-tabs,.integrated-entry .panel>.collection-panel,.integrated-entry .panel>.youtube-data-policy-note,.integrated-entry .panel>.creator-group-summary,.integrated-entry .panel>.creator-group-toolbar,.integrated-entry .panel>.creator-group-workspace,.integrated-entry .panel>.sync-status-card,.integrated-entry .panel>.integration-checklist{margin-inline:18px;width:auto;max-width:calc(100% - 36px)}
+.integrated-entry .panel>.creator-group-workspace{margin-bottom:18px}
+.integrated-entry .creator-group-grid>.empty-state{grid-column:1/-1;justify-self:center;text-align:center}
+@media (max-width:960px){.integrated-entry header.topbar h1{font-size:22px}}
+
+.integrated-entry .creator-group-toolbar{grid-template-columns:200px minmax(240px,1fr) 200px}
+.integrated-entry .creator-group-toolbar select{border:1px solid var(--iw-line,#dfe5ef);border-radius:8px;background:#fff;padding:0 12px}
+@media (max-width:760px){.integrated-entry .creator-group-toolbar{grid-template-columns:1fr}}
+.integrated-entry .panel>.sync-status-card{margin-bottom:12px}
+@media (max-width:800px){.integrated-entry .iw-header{flex-direction:column;gap:12px}.integrated-entry .iw-header-actions{justify-content:flex-start;flex-wrap:wrap}}
