@@ -18,6 +18,7 @@ function ReferenceSlot({ role, reference, onChoose, onChange, goal, busy, canAna
   return <section className={`sf-reference sf-reference-${role.toLowerCase()}`} aria-label={`${role} 레퍼런스`}>
     <div className="sf-reference-heading"><span className="sf-role">{role}</span><div><h4>{role === 'A' ? '형식을 가져올 영상' : '내용을 가져올 영상'}</h4><p>{role === 'A' ? '첫 장면 · 컷 길이 · 리듬 · 화면 배치' : '주제 · 문제 제기 · 설명의 흐름'}</p></div></div>
     {reference ? <><div className="sf-source">{shortformReferenceThumbnail(reference) ? <img className={reference.platform === 'YouTube' ? 'wide' : 'square'} src={shortformReferenceThumbnail(reference)} alt="" loading="lazy" onError={e => { e.currentTarget.hidden = true }}/>:<Film size={22}/>}<div><strong>{reference.title || reference.name}</strong><p>{reference.platform} · {status.views === null ? '조회수 미확인' : `${status.views.toLocaleString()}회`}</p><small>{status.basis} · {reference.viewsAsOf || reference.collectedAt || '수집 시점 미확인'}</small></div><a aria-label={`${role} 원본 영상 열기`} href={reference.url} target="_blank" rel="noreferrer"><ExternalLink size={16}/></a></div><label>원본을 보고 확인한 장면·멘트<textarea value={reference.observation || ''} onChange={e => onChange({ ...reference, observation: e.target.value })} placeholder={role === 'A' ? '예: 첫 1초 양쪽 결과 제시 → 2초마다 손동작 전환. 직접 본 내용만 기록하세요.' : '예: 왜 필요한가? → 사용 과정 → 결과 → 선택 이유. 직접 확인한 내용만 기록하세요.'}/></label><small>{status.analysis}</small>{goal !== 'exposure' && <details className="sf-conversion"><summary>구매 성과 자료가 있다면 기록</summary>{[['purchases','구매 수'],['source','자료 출처'],['measuredAt','측정일']].map(([key,label]) => <label key={key}>{label}<input type={key === 'purchases' ? 'number' : key === 'measuredAt' ? 'date' : 'text'} min={key === 'purchases' ? '0' : undefined} value={reference.conversionEvidence?.[key] || ''} onChange={e => onChange({ ...reference, conversionEvidence:{ ...reference.conversionEvidence, [key]:e.target.value } })}/></label>)}</details>}</> : <div className="sf-empty-source"><Film size={26}/><p>라이브러리에서 참고할 영상을 선택하세요. 비워두면 새 장면으로 제안합니다.</p></div>}
+    {Number(reference?.duration) > 180 && <p className="sf-help" role="note">이 영상은 3분을 넘어 자동 영상 분석을 할 수 없습니다. 3분 이하 영상을 고르거나, 사용 권한이 있는 MP4를 올려주세요.</p>}
     <ReferenceVideoEvidence reference={reference} role={role} busy={busy} canAnalyze={canAnalyze} onAnalyze={onAnalyze}/>
     <button type="button" className="secondary-button" onClick={onChoose}>{reference ? '다른 영상 선택' : `${role} 영상 선택`}<ArrowRight size={14}/></button>
   </section>
@@ -70,7 +71,7 @@ export default function ShortformStudio({ campaigns = [], brand, picked = {}, re
         upload = { mimeType: 'video/mp4', base64 }
       }
       const response = await fetch(`${base}/ai/reference-video-analysis`, { method: 'POST', headers: await getAuthenticatedApiHeaders(), signal: AbortSignal.timeout(230000), body: JSON.stringify({ campaignId, reference: { url: reference.url }, upload, refresh }) })
-      const payload = await response.json(); if (!response.ok) throw Error(payload.message || '원본 영상 분석에 실패했습니다. MP4 업로드로 다시 시도할 수 있습니다.')
+      const payload = await response.json(); if (!response.ok) throw Object.assign(Error(payload.message || '원본 영상 분석에 실패했습니다. MP4 업로드로 다시 시도할 수 있습니다.'), { status: response.status })
       const next = { ...reference, videoAnalysis: payload.data, analysisReceiptId: payload.data.receiptId }
       setForm(f => ({ ...f, references: { ...f.references, [role]: next } }))
       return next
@@ -87,7 +88,7 @@ export default function ShortformStudio({ campaigns = [], brand, picked = {}, re
       if (input.requireVideoAnalysis) {
         const roles = ['A', 'B'].filter(role => references[role]?.url)
         // The provider is often briefly overloaded; a finished analysis is cached, so one more try only repeats the role that failed.
-        const analyzeOnce = async role => [role, analyzedReference(references[role]) ? references[role] : await analyzeReference(role, references[role], null, false).catch(() => analyzeReference(role, references[role], null, false))]
+        const analyzeOnce = async role => [role, analyzedReference(references[role]) ? references[role] : await analyzeReference(role, references[role], null, false).catch(error => error.status >= 500 || error.name === 'TimeoutError' ? analyzeReference(role, references[role], null, false) : Promise.reject(error))]
         const results = await Promise.allSettled(roles.map(analyzeOnce))
         const failures = results.flatMap((result,index) => result.status === 'rejected' ? [`${roles[index]}: ${result.reason?.message || '영상 분석 실패'}`] : [])
         if (failures.length) throw Error(failures.join(' / ') + ' — 급하면 위의 「실제 영상·음성 분석 후 조합하기」를 끄고 검증 전 초안으로 먼저 만들 수 있습니다.')

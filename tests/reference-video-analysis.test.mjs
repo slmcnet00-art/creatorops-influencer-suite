@@ -167,3 +167,10 @@ test('analysis store pins every lookup to workspace and campaign and never store
   assert.equal(writes[0].workspace_id, 'workspace-one'); assert.equal(writes[0].metadata.actorId, user.id); assert.equal(writes[0].metadata.analysis, undefined)
   assert.ok(writes[0].metadata.encryptedAnalysis.data); assert.ok(!JSON.stringify(writes[0].metadata).includes('음성 요약'))
 })
+test('small timestamp slips in an analysis are repaired while large gaps still fail', () => {
+  const slip = footage(); slip.segments[1].start += 1; slip.segments.at(-1).end = source.duration + 1.5
+  const fixed = parseVideoAnalysis(JSON.stringify(slip), source)
+  assert.equal(fixed.segments[1].start, fixed.segments[0].end); assert.equal(fixed.segments.at(-1).end, source.duration)
+  const broken = footage(); broken.segments[1].start += 5
+  assert.throws(() => parseVideoAnalysis(JSON.stringify(broken), source), /시간대/)
+})

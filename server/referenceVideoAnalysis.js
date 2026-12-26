@@ -14,6 +14,9 @@ export function parseVideoAnalysis(raw, source) {
   const form = Object.fromEntries(['hook', 'composition', 'pacing', 'editing'].map(k => [k, text(data.form?.[k])]))
   const content = Object.fromEntries(['topic', 'problem', 'progression', 'proof', 'cta'].map(k => [k, text(data.content?.[k])]))
   if (Object.values(form).some(v => !v) || Object.values(content).some(v => !v) || !Array.isArray(data.segments) || data.segments.length < 2 || data.segments.length > 24) throw issue(502, '형식·내용·시간대별 장면 분석이 누락되었습니다.')
+  // Small timestamp slips (a gap or overlap under 1.5s, an end a little past the real length) are fixed here instead of
+  // throwing away a finished analysis. Larger mismatches still fail below.
+  { let at = 0; for (const s of data.segments) { if (!s || !Number.isFinite(s.start) || !Number.isFinite(s.end)) break; if (Math.abs(s.start - at) <= 1.5) s.start = at; if (s.end > source.duration && s.end <= source.duration + 2) s.end = source.duration; at = s.end } }
   let cursor = 0
   const segments = data.segments.map((s, i) => {
     if (!Number.isFinite(s.start) || !Number.isFinite(s.end) || Math.abs(s.start - cursor) > 0.25 || s.end <= s.start || s.end > source.duration + 0.5 || (i === 0 && s.end > 3) || !text(s.visual) || !text(s.transition)) throw issue(502, '영상 분석의 시간대가 겹치거나 원본 범위를 벗어났습니다.')
@@ -119,7 +122,9 @@ export function createReferenceVideoAnalyzer({ store, resolve = resolveReference
       const work = (async () => {
         const source = await resolve({ url }, upload)
         const prompt = VIDEO_ANALYSIS_PROMPT + `\nSource duration measured independently: ${source.duration} seconds. Audio track: ${source.hasAudio === null ? 'provider must inspect' : source.hasAudio ? 'present; inspect whether speech/music/silent' : 'absent; audioStatus must be silent'}. No title or performance statistics are supplied as scene evidence.`
-        const raw = await run(source, prompt, { actorId: user.id, model: env.VIDEO_ANALYSIS_MODEL || 'gemini-3.8-flash', validateOutput: text => parseVideoAnalysis(text, source) })
+        const attempt = extra => run(source, prompt + extra, { actorId: user.id, model: env.VIDEO_ANALYSIS_MODEL || 'gemini-3.8-flash', validateOutput: text => parseVideoAnalysis(text, source) })
+        // An answer that fails our own format checks (502) gets one more run with the reason; provider outages are handled inside the call.
+        const raw = await attempt('').catch(error => error?.status === 502 && /분석|시간대|누락|구간/.test(error.message) ? attempt(`\nYour previous answer was rejected: ${error.message} Segments must start at 0, be contiguous without gaps or overlaps, the first segment must end at or before 3 seconds, and the last must end at the measured duration.`) : Promise.reject(error))
         const result = parseVideoAnalysis(raw, source)
         if (source.kind === 'uploaded-mp4') result.limitations.push('사용자 제공 MP4 분석이며 원본 링크와 동일한 영상인지 자동 검증하지 않음')
         return store.put(campaignId, user, { schema: VIDEO_ANALYSIS_VERSION, status: 'analyzed', referenceKey: key, sourceUrl: url, sourceKind: source.kind, sourceHash: source.sha256, requestHash: hash, analyzedAt: now(), model: env.VIDEO_ANALYSIS_MODEL || 'gemini-3.8-flash', fps: 2, ...result })

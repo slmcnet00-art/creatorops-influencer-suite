@@ -330,3 +330,5 @@
 .integrated-entry .reference-mode-tabs button>span,.integrated-entry .reference-mode-tabs button>small{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:0}
 .integrated-entry .reference-mode-tabs button>span{font-size:13px}
 .integrated-entry .reference-mode-tabs>button{padding:10px 8px}
+.reference-length{color:#5b6675;font-size:12px;align-self:center}
+.reference-length.is-long{color:#a15c00;font-weight:600}

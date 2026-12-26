@@ -45,10 +45,28 @@ export function normalizePlanningInput(input = {}) {
   if (unverified.length && input.allowUnverified !== true) fail(`${unverified.map(r => r.role).join('·')} 레퍼런스에 성과·장면 미확인 자료가 있습니다. 원본을 보고 관찰을 적거나, ‘성과·장면 미확인 자료는 검증 전 기획 초안으로 사용’을 선택해주세요.`)
   return { goal, duration, brand, references, structures: (Array.isArray(input.structures) ? input.structures : []).filter(v => SHORTFORM_STRUCTURES.includes(v)).slice(0, 7), hooks: (Array.isArray(input.hooks) ? input.hooks : []).filter(v => SHORTFORM_HOOKS.includes(v)).slice(0, 7), allowUnverified: unverified.length > 0, requireVideoAnalysis: input.requireVideoAnalysis === true && references.length > 0 }
 }
+// Models often return a timeline that is a second short or long, or has a small gap. Those are arithmetic slips, not a
+// planning failure, so close gaps, cap the first shot at 3s and end on the requested duration instead of rejecting the plan.
+export function repairTimeline(timeline, duration) {
+  if (!Array.isArray(timeline) || timeline.length < 2 || timeline.some(s => !s || typeof s.start !== 'number' || typeof s.end !== 'number')) return
+  const total = timeline.at(-1).end - timeline[0].start
+  if (!(total > 0) || Math.abs(total - duration) > duration * 0.25) return
+  const lengths = timeline.map(shot => Math.max(shot.end - shot.start, 0.5))
+  if (lengths[0] > 3) lengths[0] = 3
+  if (lengths.length > 2 && lengths.at(-1) > 5 && lengths.at(-1) <= 7) lengths[lengths.length - 1] = 5
+  // Put any missing or extra seconds into the longest middle shot, so the hook and the closing CTA keep their length.
+  const middle = lengths.map((length, index) => [length, index]).slice(1, lengths.length > 2 ? -1 : undefined).sort((a, b) => b[0] - a[0])[0][1]
+  lengths[middle] += duration - lengths.reduce((sum, length) => sum + length, 0)
+  if (lengths[middle] < 0.5) return
+  let cursor = 0
+  timeline.forEach((shot, index) => { shot.start = Math.round(cursor * 10) / 10; cursor += lengths[index]; shot.end = Math.round(cursor * 10) / 10 })
+  timeline.at(-1).end = duration
+}
 export function parseShortformPlan(text, input, { enforceConfirmed = true } = {}) {
   let plan
   try { plan = JSON.parse(String(text).replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')) } catch { fail('촬영 패키지 형식이 올바르지 않습니다. 다시 생성해주세요.') }
   if (!plan || typeof plan !== 'object') fail('촬영 패키지가 비어 있습니다.')
+  repairTimeline(plan.timeline, input.duration)
   for (const key of ['title', 'summary', 'caption']) if (typeof plan[key] !== 'string' || !plan[key].trim()) fail(`${key} 내용이 누락되었습니다.`)
   const roles = new Set(input.references.map(r => r.role))
   if ((roles.has('A') && !plan.combination?.fromA) || (roles.has('B') && !plan.combination?.fromB) || !plan.combination?.newIdea || !plan.combination?.doNotCopy) fail('A 형식·B 내용의 조합 근거가 누락되었습니다.')
