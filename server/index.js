@@ -231,7 +231,7 @@ app.post('/ai/reference-video-analysis', async (request, response, next) => {
     response.json({ data: analysis })
   } catch (error) { next(error) }
 })
-createUnifiedContent({ app, authenticate: requireWorkspaceAccess, getClient: getSupabaseAdminClient, workspaceId: WORKSPACE_ID, authorizeBrand: readUnifiedBrand })
+createUnifiedContent({ app, authenticate: requireWorkspaceAccess, getClient: getSupabaseAdminClient, workspaceId: WORKSPACE_ID, authorizeBrand: readUnifiedBrand, generateText: (prompt, actorId) => callOpenAIText(prompt, { featureKey: 'channel-strategy', actorId }) })
 async function readUnifiedBrand(request, brandId, writing) {
   const user = request.workspaceUser, client = getSupabaseAdminClient()
   if (!['Owner', 'Admin'].includes(user.role)) {

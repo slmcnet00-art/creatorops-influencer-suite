@@ -8,6 +8,7 @@ import { productionBoard, sharedPerformanceSummary, publicContentLink, productio
 const JOB = 'unified-content-connection.v1'
 const fail = (status, message) => Object.assign(new Error(message), { status })
 export { CONTENTFLOW_ORIGIN }
+import { buildChannelStrategyPrompt, channelStrategyForm, normalizeChannelStrategyInput, parseChannelStrategy } from '../shared/channelStrategy.js'
 export function connectionScope(workspace, brand, user) { return createHash('sha256').update(JSON.stringify([String(workspace), String(brand), String(user)])).digest('hex') }
 export function handoffPayload(campaign, brand) {
   const record = selectedShortformPlan(campaign)
@@ -30,7 +31,7 @@ export function handoffPayload(campaign, brand) {
   payload.sourceKey += ':wf2:'+createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0,12)
   return payload
 }
-export function createUnifiedContent({ app, authenticate, getClient, workspaceId, authorizeBrand, env = process.env, fetchImpl = fetch }) {
+export function createUnifiedContent({ app, authenticate, getClient, workspaceId, authorizeBrand, env = process.env, fetchImpl = fetch, generateText }) {
   app.use('/unified', authenticate)
   const store = () => { const c = getClient(); if (!c) throw fail(503, '공유 DB 연결이 필요합니다.'); return c }
   const userScope = (req, brandId, writing) => {
@@ -621,6 +622,19 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const { brandId, referenceId } = req.body || {}
     const connection = await connected(req, brandId, true)
     res.json({ data: await remote(req, brandId, connection, `references/${threadId(referenceId)}/${action}`, {}, '레퍼런스를 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+  }))
+  // AI first draft of an organic channel strategy. Returns text for the form only: nothing is saved, sent or published here.
+  app.post('/unified/strategies/draft', route(async (req, res) => {
+    userScope(req, req.body?.brandId, true)
+    await authorizeBrand(req, req.body.brandId, true)
+    if (!generateText) throw fail(503, 'AI 초안 기능이 이 서버에 설정되지 않았습니다.')
+    const input = normalizeChannelStrategyInput(req.body)
+    const prompt = buildChannelStrategyPrompt(input)
+    let draft
+    for (let attempt = 0; ; attempt += 1) {
+      try { draft = parseChannelStrategy(await generateText(prompt, req.workspaceUser.id)); break } catch (error) { if (attempt >= 1 || error?.status !== 422) throw error }
+    }
+    res.json({ data: { draft, form: channelStrategyForm(draft, input) } })
   }))
   // Channel strategies: the brand's planning notes kept in ContentFlow's data room. Nothing is sent or published.
   app.get('/unified/strategies', route(async (req, res) => {

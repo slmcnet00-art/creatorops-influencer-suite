@@ -7,6 +7,7 @@ const rhythm = row => [row.shortformPerDay && `숏폼 하루 ${row.shortformPerD
 // The brand's channel strategies: who speaks, to whom, about what, and how often.
 export function OwnedStrategy({ brandId, canWrite, request }) {
   const [data, setData] = useState(null), [error, setError] = useState(''), [tick, setTick] = useState(0)
+  const [ai, setAi] = useState({ product: '', target: '', differentiator: '', goal: 'awareness' }), [drafting, setDrafting] = useState(false), [draftError, setDraftError] = useState('')
   const [form, setForm] = useState(null), [busy, setBusy] = useState(false), [saveError, setSaveError] = useState(''), [notice, setNotice] = useState(''), [openId, setOpenId] = useState(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -18,6 +19,9 @@ export function OwnedStrategy({ brandId, canWrite, request }) {
   const set = key => event => setForm({ ...form, [key]: event.target.type === 'number' ? Math.max(0, Math.floor(Number(event.target.value) || 0)) : event.target.value })
   const save = async event => { event.preventDefault(); if (busy) return; setBusy(true); setSaveError('')
     try { await request('strategies', { brandId, ...form }); setForm(null); setNotice('채널 전략을 저장했습니다.'); setTick(value => value + 1) } catch (e) { setSaveError(e.message) } finally { setBusy(false) } }
+  // AI fills the form with a first draft; the person edits it and saves. Nothing is saved or published by drafting.
+  const draft = async () => { if (drafting) return; setDrafting(true); setDraftError('')
+    try { const result = await request('strategies/draft', { brandId, ...ai, platform: form.platform, channelName: form.channelName }); setForm({ ...form, ...result.form, channelName: form.channelName || result.form.channelName }) } catch (e) { setDraftError(e.message) } finally { setDrafting(false) } }
   // A saved strategy is a record: changing it means saving a new one that starts from its values.
   const copy = row => { setForm({ ...Object.fromEntries(Object.keys(EMPTY).map(key => [key, row[key]])), contentPillars: row.contentPillars.join('\n'), series: row.series.join('\n') }); setNotice(''); setSaveError('') }
   return <section className="op" aria-label="채널 전략">
@@ -26,6 +30,15 @@ export function OwnedStrategy({ brandId, canWrite, request }) {
     {error && <p role="alert" className="iw-alert">{error}</p>}{notice && <p role="status" className="iw-notice">{notice}</p>}
     {form && <section className="wc-card op-new" aria-label="채널 전략 작성">
       <div className="wc-card-head"><h2>채널 전략 작성</h2><span className="oi-spacer"/><button type="button" className="iw-button" onClick={() => setForm(null)}>닫기</button></div>
+      <fieldset className="os-ai op-pad"><legend>AI로 초안 만들기 (오가닉 숏폼 전략)</legend>
+        <p className="iw-context">제품과 대상 고객을 적으면 화자·주제·시리즈·훅 공식·4주 실험 계획·업로드 횟수를 아래 양식에 채웁니다. 저장 전에는 어디에도 반영되지 않으며, 내용은 고쳐서 저장하세요. (30초~1분)</p>
+        <label>제품·서비스<input value={ai.product} maxLength={300} onChange={event => setAi({ ...ai, product: event.target.value })}/></label>
+        <label>대상 고객<input value={ai.target} maxLength={300} onChange={event => setAi({ ...ai, target: event.target.value })}/></label>
+        <label>차별점 (확인된 사실만)<input value={ai.differentiator} maxLength={500} onChange={event => setAi({ ...ai, differentiator: event.target.value })}/></label>
+        <label>채널 목표<select value={ai.goal} onChange={event => setAi({ ...ai, goal: event.target.value })}><option value="awareness">브랜드 인지도·도달</option><option value="followers">팔로워·구독자 성장</option><option value="leads">문의·구매 전환</option></select></label>
+        {draftError && <p role="alert" className="iw-alert">{draftError}</p>}
+        <div className="iw-actions"><button type="button" className="iw-button" disabled={drafting || !ai.product.trim() || !ai.target.trim()} onClick={draft}>{drafting ? '초안 만드는 중…' : 'AI로 초안 채우기'}</button></div>
+      </fieldset>
       <form className="op-editor op-pad" onSubmit={save}>
         <label>채널 이름<input value={form.channelName} maxLength={100} required onChange={set('channelName')}/></label>
         <label>플랫폼<select value={form.platform} onChange={set('platform')}>{(data?.platforms || Object.keys(PLATFORM)).map(id => <option key={id} value={id}>{PLATFORM[id] || id}</option>)}</select></label>
@@ -33,7 +46,7 @@ export function OwnedStrategy({ brandId, canWrite, request }) {
         <label>대상 고객<textarea rows={2} value={form.targetAudience} maxLength={1000} onChange={set('targetAudience')}/></label>
         <label>말투<input value={form.tone} maxLength={500} onChange={set('tone')}/></label>
         <label>콘텐츠 주제 (한 줄에 하나)<textarea rows={3} value={form.contentPillars} maxLength={2000} onChange={set('contentPillars')}/></label>
-        <label>시리즈 (한 줄에 하나)<textarea rows={2} value={form.series} maxLength={2000} onChange={set('series')}/></label>
+        <label>시리즈 · 훅 공식 · 4주 계획 (한 줄에 하나)<textarea rows={form.series.split('\n').length > 3 ? 9 : 2} value={form.series} maxLength={2000} onChange={set('series')}/></label>
         <fieldset className="os-counts"><legend>업로드 횟수</legend>
           <label>숏폼 / 하루<input type="number" min={0} max={20} value={form.shortformPerDay} onChange={set('shortformPerDay')}/></label>
           <label>이미지 / 주<input type="number" min={0} max={50} value={form.imagePerWeek} onChange={set('imagePerWeek')}/></label>
