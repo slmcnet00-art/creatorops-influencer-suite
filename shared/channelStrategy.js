@@ -1,3 +1,5 @@
+import { unsupportedClaims } from './shortformPlanning.js'
+
 // AI first draft of an own-channel (organic) strategy. The person edits it in the form before saving; nothing is published.
 const GOALS = { awareness: '브랜드 인지도·도달', followers: '팔로워·구독자 성장', leads: '문의·구매 전환' }
 const PLATFORMS = ['instagram', 'youtube', 'tiktok', 'threads', 'facebook', 'twitter', 'wordpress']
@@ -14,6 +16,12 @@ export function buildChannelStrategyPrompt(input) {
   return `You plan an ORGANIC own-channel short-form strategy for a Korean brand. No paid ads, no influencer sponsorship, no fake reviews or seeding.
 Write everything in Korean. Use ONLY the facts in INPUT about the product; never invent efficacy, numbers, awards, prices or testimonials. Where proof is needed, propose a scene that SHOWS it (comparison, process, close-up) instead of claiming it.
 INPUT: ${JSON.stringify({ ...input, goal: GOALS[input.goal] })}
+Rules:
+- Use the brand's own wording for product attributes. If INPUT says "백탁이 적은", never write "백탁 없는/없이/없음"; never write 안심, 걱정 없이, 순한, 자극 없는 or any feel/effect word INPUT does not contain. This applies to every field, including commentKeyword.
+- persona: a role anyone on the brand team can honestly hold (for example the person who makes or tests the product). Never give the speaker a credential, profession or expertise INPUT does not state (no doctor, dermatologist, expert, editor).
+- fourWeekPlan.experiment compares TWO VERSIONS OF THE SAME VIDEO IDEA that differ in one production variable only (hook wording, first-second visual, length, caption on/off, thumbnail text, posting time). It is never a comparison against another product or a competitor.
+- fourWeekPlan.metric names one number the platform shows (3초 유지율, 평균 시청 시간, 저장 수, 프로필 방문, 팔로우 전환).
+- Rhythm for a small team: shortformPerDay is 1 unless INPUT asks for more.
 Return ONE JSON object only, with exactly these keys:
 {"persona": "who speaks on this channel and from what position (2-3 sentences)",
  "targetAudience": "the viewer, their situation and what makes them stop scrolling (2 sentences)",
@@ -46,4 +54,12 @@ export function channelStrategyForm(draft, input) {
   return { channelName: input.channelName, platform: input.platform, persona: draft.persona, targetAudience: draft.targetAudience, tone: draft.tone, contentPillars: draft.contentPillars.join('\n'),
     series: [...draft.series, ...draft.hookFormulas.map(line => `훅 공식: ${line}`), ...draft.fourWeekPlan.map(row => `${row.week}주차: ${row.focus} / 실험: ${row.experiment} / 판단: ${row.metric}`)].join('\n').slice(0, 2000),
     shortformPerDay: draft.shortformPerDay, imagePerWeek: draft.imagePerWeek, articlePerWeek: draft.articlePerWeek, commentKeyword: draft.commentKeyword, dmTemplate: draft.dmTemplate }
+}
+
+// Words the draft uses that the input never backed: absolute or feel/effect claims, and credentials given to the speaker.
+export function channelStrategyClaims(draft, input) {
+  const text = [draft.persona, draft.targetAudience, draft.tone, ...draft.contentPillars, ...draft.series, ...draft.hookFormulas, ...draft.fourWeekPlan.flatMap(row => [row.focus, row.experiment]), draft.commentKeyword, draft.dmTemplate].join('\n')
+  const supplied = JSON.stringify(input).replace(/\s+/g, '')
+  const credentials = (text.match(/피부과|전문의|의사|약사|전문\s*지식|전문가|에디터|수상|인증\s*받/g) || []).filter(word => !supplied.includes(word.replace(/\s+/g, '')))
+  return [...new Set([...unsupportedClaims({ caption: text }, { brand: input }), ...credentials])].slice(0, 10)
 }

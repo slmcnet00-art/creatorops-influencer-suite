@@ -7,7 +7,7 @@ const rhythm = row => [row.shortformPerDay && `숏폼 하루 ${row.shortformPerD
 // The brand's channel strategies: who speaks, to whom, about what, and how often.
 export function OwnedStrategy({ brandId, canWrite, request }) {
   const [data, setData] = useState(null), [error, setError] = useState(''), [tick, setTick] = useState(0)
-  const [ai, setAi] = useState({ product: '', target: '', differentiator: '', goal: 'awareness' }), [drafting, setDrafting] = useState(false), [draftError, setDraftError] = useState('')
+  const [ai, setAi] = useState({ product: '', target: '', differentiator: '', goal: 'awareness' }), [drafting, setDrafting] = useState(false), [claims, setClaims] = useState([]), [draftError, setDraftError] = useState('')
   const [form, setForm] = useState(null), [busy, setBusy] = useState(false), [saveError, setSaveError] = useState(''), [notice, setNotice] = useState(''), [openId, setOpenId] = useState(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -21,7 +21,7 @@ export function OwnedStrategy({ brandId, canWrite, request }) {
     try { await request('strategies', { brandId, ...form }); setForm(null); setNotice('채널 전략을 저장했습니다.'); setTick(value => value + 1) } catch (e) { setSaveError(e.message) } finally { setBusy(false) } }
   // AI fills the form with a first draft; the person edits it and saves. Nothing is saved or published by drafting.
   const draft = async () => { if (drafting) return; setDrafting(true); setDraftError('')
-    try { const result = await request('strategies/draft', { brandId, ...ai, platform: form.platform, channelName: form.channelName }); setForm({ ...form, ...result.form, channelName: form.channelName || result.form.channelName }) } catch (e) { setDraftError(e.message) } finally { setDrafting(false) } }
+    try { const result = await request('strategies/draft', { brandId, ...ai, platform: form.platform, channelName: form.channelName }); setForm({ ...form, ...result.form, channelName: form.channelName || result.form.channelName }); setClaims(result.claimsToCheck || []) } catch (e) { setDraftError(e.message) } finally { setDrafting(false) } }
   // A saved strategy is a record: changing it means saving a new one that starts from its values.
   const copy = row => { setForm({ ...Object.fromEntries(Object.keys(EMPTY).map(key => [key, row[key]])), contentPillars: row.contentPillars.join('\n'), series: row.series.join('\n') }); setNotice(''); setSaveError('') }
   return <section className="op" aria-label="채널 전략">
@@ -37,6 +37,7 @@ export function OwnedStrategy({ brandId, canWrite, request }) {
         <label>차별점 (확인된 사실만)<input value={ai.differentiator} maxLength={500} onChange={event => setAi({ ...ai, differentiator: event.target.value })}/></label>
         <label>채널 목표<select value={ai.goal} onChange={event => setAi({ ...ai, goal: event.target.value })}><option value="awareness">브랜드 인지도·도달</option><option value="followers">팔로워·구독자 성장</option><option value="leads">문의·구매 전환</option></select></label>
         {draftError && <p role="alert" className="iw-alert">{draftError}</p>}
+        {claims.length > 0 && <p role="note" className="od-claims">저장 전 근거 확인이 필요한 표현: {claims.join(' · ')} — 입력한 내용에 없는 단정·자격 표현입니다. 아래 양식에서 고쳐주세요.</p>}
         <div className="iw-actions"><button type="button" className="iw-button" disabled={drafting || !ai.product.trim() || !ai.target.trim()} onClick={draft}>{drafting ? '초안 만드는 중…' : 'AI로 초안 채우기'}</button></div>
       </fieldset>
       <form className="op-editor op-pad" onSubmit={save}>

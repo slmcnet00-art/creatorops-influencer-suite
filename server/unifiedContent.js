@@ -8,7 +8,7 @@ import { productionBoard, sharedPerformanceSummary, publicContentLink, productio
 const JOB = 'unified-content-connection.v1'
 const fail = (status, message) => Object.assign(new Error(message), { status })
 export { CONTENTFLOW_ORIGIN }
-import { buildChannelStrategyPrompt, channelStrategyForm, normalizeChannelStrategyInput, parseChannelStrategy } from '../shared/channelStrategy.js'
+import { buildChannelStrategyPrompt, channelStrategyClaims, channelStrategyForm, normalizeChannelStrategyInput, parseChannelStrategy } from '../shared/channelStrategy.js'
 export function connectionScope(workspace, brand, user) { return createHash('sha256').update(JSON.stringify([String(workspace), String(brand), String(user)])).digest('hex') }
 export function handoffPayload(campaign, brand) {
   const record = selectedShortformPlan(campaign)
@@ -634,7 +634,16 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     for (let attempt = 0; ; attempt += 1) {
       try { draft = parseChannelStrategy(await generateText(prompt, req.workspaceUser.id)); break } catch (error) { if (attempt >= 1 || error?.status !== 422) throw error }
     }
-    res.json({ data: { draft, form: channelStrategyForm(draft, input) } })
+    // Like the short-form plan: one rewrite when the draft claims more than the input states; what is left is listed.
+    let claims = channelStrategyClaims(draft, input)
+    if (claims.length) {
+      try {
+        const softened = parseChannelStrategy(await generateText(prompt + '\nRequired correction: these expressions are not backed by INPUT: ' + claims.join(', ') + '. Rewrite every line that holds one, using only what INPUT states. Change nothing else. Return the SAME complete JSON.\nDRAFT TO REVISE:\n' + JSON.stringify(draft), req.workspaceUser.id))
+        const left = channelStrategyClaims(softened, input)
+        if (left.length <= claims.length) { draft = softened; claims = left }
+      } catch { /* the first draft stays */ }
+    }
+    res.json({ data: { draft, form: channelStrategyForm(draft, input), claimsToCheck: claims } })
   }))
   // Channel strategies: the brand's planning notes kept in ContentFlow's data room. Nothing is sent or published.
   app.get('/unified/strategies', route(async (req, res) => {
