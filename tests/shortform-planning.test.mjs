@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { normalizePlanningInput, parseShortformPlan, referenceAssessment, saveShortformPlan, shortformCreativeContext, shortformPlanText, SHORTFORM_STRUCTURES, SHORTFORM_HOOKS } from '../shared/shortformPlanning.js'
+import { unsupportedClaims, normalizePlanningInput, parseShortformPlan, referenceAssessment, saveShortformPlan, shortformCreativeContext, shortformPlanText, SHORTFORM_STRUCTURES, SHORTFORM_HOOKS } from '../shared/shortformPlanning.js'
 import { campaignGenerationInput } from '../shared/campaignGenerationInput.js'
 import { buildShortformPrompt, generateShortformPlan } from '../server/shortformPlanning.js'
 const ref = (role, url) => ({ role,url,title:role+' 원본',views:600000,platform:'YouTube',source:'공식 API',viewsAsOf:'2026-12-15',observation:'사용자 관찰: 첫 1초 비교, 손동작 컷' })
@@ -60,4 +60,9 @@ test('absolute claims the brand never made get one rewrite, and what remains is 
   calls = 0
   const clean = await generateShortformPlan({ input, run: async () => { calls++; return JSON.stringify(fixture(input)) } })
   assert.equal(calls, 2); assert.equal(clean.editorialReview.claimsToCheck, undefined)
+})
+test('feel-and-effect words the brand never used count as claims for care products only', () => {
+  const plan = { caption: '촉촉하게 흡수되고 진정까지', hashtags: ['#보습'] }
+  assert.deepEqual(unsupportedClaims(plan, { brand: { product: '무기자차 선크림', differentiator: '보습 성분 함유' } }).sort(), ['진정', '촉촉'].sort())
+  assert.deepEqual(unsupportedClaims({ caption: '촉촉한 계란말이' }, { brand: { product: '계란말이 팬' } }), [])
 })

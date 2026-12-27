@@ -8,7 +8,10 @@ export function unsupportedClaims(plan, input) {
   const squeeze = text => String(text || '').replace(/\s+/g, '')
   const supplied = squeeze(JSON.stringify(input?.brand || {}))
   const copy = [plan?.title, plan?.summary, plan?.caption, ...(plan?.hooks || []).map(h => h?.copy), ...(plan?.timeline || []).flatMap(s => [s?.narration, s?.subtitle]), ...(plan?.hashtags || []), plan?.dm?.message, plan?.dm?.followUp].filter(Boolean).join('\n')
-  return [...new Set((copy.match(ABSOLUTE_CLAIM) || []).map(found => found.trim()).filter(found => !supplied.includes(squeeze(found))))].slice(0, 8)
+  // For skin-care and health products, feel-and-effect words the brand never used are claims too.
+  const care = /피부|화장|선크림|크림|세럼|스킨|로션|뷰티|영양제|건강기능/.test(supplied)
+  const found = [...(copy.match(ABSOLUTE_CLAIM) || []), ...(care ? copy.match(/촉촉|보습|수분\s*(충전|공급|감)|진정|미백|주름|탄력|피부\s*장벽|트러블\s*(완화|케어)|항산화|저자극|순한|순하/g) || [] : [])]
+  return [...new Set(found.map(text => text.trim()).filter(text => !supplied.includes(squeeze(text))))].slice(0, 8)
 }
 export const BANNED_CERTAINTY_PHRASES = ['걱정 끝', '하나로 해결', '무조건 효과', '효과가 입증', '구매 보장', '조회수 보장']
 export const SHORTFORM_STRUCTURES = ['템플릿형', '비포애프터형', '밈·이벤트형', '정보제공형', '문제해결형', '스토리텔링형', '캡션형']
