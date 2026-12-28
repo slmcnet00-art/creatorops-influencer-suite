@@ -299,7 +299,7 @@ footer{padding:36px 0;font-size:14px;color:var(--mute);border-top:1px solid var(
 </div></nav>
 <a class="event" id="event" href="#consult" hidden>
   <span class="ev-tag" data-ev="tag">12월 한정</span>
-  <span class="ev-text"><span data-ev="until">12월 31일까지</span> 신청하면 기획 전략분석 <b data-ev="off">20% 할인</b></span>
+  <span class="ev-text"><span data-ev="until">12월 31일까지</span> 신청하면 기획 전략분석 <b data-ev="off">50% 할인</b></span>
   <span class="ev-clock" role="timer" aria-label="이벤트 종료까지 남은 시간"><b data-cd="d">0</b>일 <b data-cd="h">00</b>시간 <b data-cd="m">00</b>분 <b data-cd="s">00</b>초</span>
   <span class="ev-go">신청하기 →</span>
 </a>
@@ -465,7 +465,7 @@ footer{padding:36px 0;font-size:14px;color:var(--mute);border-top:1px solid var(
 
 <section id="consult" class="yellow"><div class="wrap">
   <div class="ev-box" id="event2" hidden>
-    <p><b><span data-ev="tag">12월 한정</span> 이벤트</b> · <span data-ev="until">12월 31일까지</span> 신청하신 분께 기획 전략분석 <span data-ev="off">20% 할인</span></p>
+    <p><b><span data-ev="tag">12월 한정</span> 이벤트</b> · <span data-ev="until">12월 31일까지</span> 신청하신 분께 기획 전략분석 <span data-ev="off">50% 할인</span></p>
     <p class="ev-clock big" role="timer" aria-label="이벤트 종료까지 남은 시간"><b data-cd="d">0</b>일 <b data-cd="h">00</b>시간 <b data-cd="m">00</b>분 <b data-cd="s">00</b>초 남음</p>
   </div>
   <div class="head">
@@ -617,8 +617,8 @@ function start(saved) {
 // 이벤트 종료 시각은 고정값이다. 지나면 띠와 안내가 사라지고 다시 시작되지 않는다.
 // 순서대로 적용되고 마지막이 끝나면 안내가 사라진다. 바꿀 때는 Code.gs의 EVENTS도 함께 바꾼다.
 const EVENTS = [
-  { end: Date.parse('2027-01-01T00:00:00+09:00'), tag: '12월 한정', until: '12월 31일까지', off: '20% 할인' },
-  { end: Date.parse('2027-02-01T00:00:00+09:00'), tag: '1월 한정', until: '1월 31일까지', off: '10% 할인' },
+  { end: Date.parse('2027-01-01T00:00:00+09:00'), tag: '12월 한정', until: '12월 31일까지', off: '50% 할인' },
+  { end: Date.parse('2027-02-01T00:00:00+09:00'), tag: '1월 한정', until: '1월 31일까지', off: '40% 할인' },
 ]
 function tick() {
   const now = Date.now(), ev = EVENTS.find(e => now < e.end), on = Boolean(ev)
