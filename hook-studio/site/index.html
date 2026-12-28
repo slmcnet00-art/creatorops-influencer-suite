@@ -298,8 +298,8 @@ footer{padding:36px 0;font-size:14px;color:var(--mute);border-top:1px solid var(
   <a class="btn" href="#consult">무료 진단 신청</a>
 </div></nav>
 <a class="event" id="event" href="#consult" hidden>
-  <span class="ev-tag">12월 한정</span>
-  <span class="ev-text">12월 31일까지 신청하면 기획 전략분석 <b>20% 할인</b></span>
+  <span class="ev-tag" data-ev="tag">12월 한정</span>
+  <span class="ev-text"><span data-ev="until">12월 31일까지</span> 신청하면 기획 전략분석 <b data-ev="off">20% 할인</b></span>
   <span class="ev-clock" role="timer" aria-label="이벤트 종료까지 남은 시간"><b data-cd="d">0</b>일 <b data-cd="h">00</b>시간 <b data-cd="m">00</b>분 <b data-cd="s">00</b>초</span>
   <span class="ev-go">신청하기 →</span>
 </a>
@@ -465,7 +465,7 @@ footer{padding:36px 0;font-size:14px;color:var(--mute);border-top:1px solid var(
 
 <section id="consult" class="yellow"><div class="wrap">
   <div class="ev-box" id="event2" hidden>
-    <p><b>12월 한정 이벤트</b> · 12월 31일 자정까지 신청하신 분께 기획 전략분석 20% 할인</p>
+    <p><b><span data-ev="tag">12월 한정</span> 이벤트</b> · <span data-ev="until">12월 31일까지</span> 신청하신 분께 기획 전략분석 <span data-ev="off">20% 할인</span></p>
     <p class="ev-clock big" role="timer" aria-label="이벤트 종료까지 남은 시간"><b data-cd="d">0</b>일 <b data-cd="h">00</b>시간 <b data-cd="m">00</b>분 <b data-cd="s">00</b>초 남음</p>
   </div>
   <div class="head">
@@ -615,12 +615,17 @@ function start(saved) {
   render()
 }
 // 이벤트 종료 시각은 고정값이다. 지나면 띠와 안내가 사라지고 다시 시작되지 않는다.
-const EVENT_END = new Date('2026-12-31T23:59:59+09:00').getTime()
+// 순서대로 적용되고 마지막이 끝나면 안내가 사라진다. 바꿀 때는 Code.gs의 EVENTS도 함께 바꾼다.
+const EVENTS = [
+  { end: Date.parse('2027-01-01T00:00:00+09:00'), tag: '12월 한정', until: '12월 31일까지', off: '20% 할인' },
+  { end: Date.parse('2027-02-01T00:00:00+09:00'), tag: '1월 한정', until: '1월 31일까지', off: '10% 할인' },
+]
 function tick() {
-  const left = EVENT_END - Date.now(), on = left > 0
+  const now = Date.now(), ev = EVENTS.find(e => now < e.end), on = Boolean(ev)
   for (const id of ['event', 'event2']) { const el = document.getElementById(id); if (el) el.hidden = !on }
   if (!on) return
-  const t = Math.floor(left / 1000), v = { d: Math.floor(t / 86400), h: Math.floor(t % 86400 / 3600), m: Math.floor(t % 3600 / 60), s: t % 60 }
+  for (const el of document.querySelectorAll('[data-ev]')) { const text = ev[el.dataset.ev]; if (el.textContent !== text) el.textContent = text }
+  const t = Math.floor((ev.end - now) / 1000), v = { d: Math.floor(t / 86400), h: Math.floor(t % 86400 / 3600), m: Math.floor(t % 3600 / 60), s: t % 60 }
   for (const el of document.querySelectorAll('[data-cd]')) { const k = el.dataset.cd; el.textContent = k === 'd' ? v.d : String(v[k]).padStart(2, '0') }
   setTimeout(tick, 1000)
 }
