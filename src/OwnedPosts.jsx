@@ -60,7 +60,7 @@ const MEDIA_ACCEPT = { short: 'video/', video: 'video/', image: 'image/', carous
 // A new scheduled post: an account, where it goes, a Drive file, the text and a future time.
 function NewPost({ brandId, request, onDone, onClose }) {
   const [options, setOptions] = useState(null), [files, setFiles] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState('')
-  const [form, setForm] = useState({ accountId: '', mediaType: 'short', platforms: [], title: '', caption: '', hashtags: '', driveFileId: '', scheduledAt: '' })
+  const [form, setForm] = useState({ accountId: '', staggerMinutes: 30, mediaType: 'short', platforms: [], title: '', caption: '', hashtags: '', driveFileId: '', scheduledAt: '' })
   const [preview, setPreview] = useState(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -69,6 +69,8 @@ function NewPost({ brandId, request, onDone, onClose }) {
       .catch(e => { if (!controller.signal.aborted && e.name !== 'AbortError') setError(e.message) })
     return () => controller.abort()
   }, [brandId, request])
+  // A value of g:<id> means an account group: one post per account in it, on each account's own platform.
+  const group = form.accountId.startsWith('g:') ? (options?.groups || []).find(item => 'g:' + item.id === form.accountId) : null
   const media = options?.mediaTypes.find(item => item.id === form.mediaType), needsFile = media?.needsFile !== false
   const set = key => event => { setForm({ ...form, [key]: event.target.value }); if (['title', 'caption', 'hashtags'].includes(key)) setPreview(null) }
   const run = async (label, operation) => { if (busy) return; setBusy(label); setError(''); try { await operation() } catch (e) { setError(e.message) } finally { setBusy('') } }
@@ -77,17 +79,19 @@ function NewPost({ brandId, request, onDone, onClose }) {
   const shownFiles = (files || []).filter(file => !MEDIA_ACCEPT[form.mediaType] || file.mimeType.startsWith(MEDIA_ACCEPT[form.mediaType]))
   const chosen = (files || []).find(file => file.id === form.driveFileId)
   const save = () => run('save', async () => {
-    const result = await request('posts/create', { brandId, accountId: Number(form.accountId), mediaType: form.mediaType, platforms: form.platforms, title: form.title, caption: form.caption, hashtags: form.hashtags, driveFileId: needsFile ? form.driveFileId : '', driveFileName: needsFile ? chosen?.name || '' : '', scheduledAt: form.scheduledAt })
+    const result = await request('posts/create', { brandId, ...(group ? { groupId: group.id, staggerMinutes: Number(form.staggerMinutes) || 0 } : { accountId: Number(form.accountId) }), mediaType: form.mediaType, platforms: group ? [] : form.platforms, title: form.title, caption: form.caption, hashtags: form.hashtags, driveFileId: needsFile ? form.driveFileId : '', driveFileName: needsFile ? chosen?.name || '' : '', scheduledAt: form.scheduledAt })
+    if (result.posts?.length > 1) return onDone(`계정 ${result.posts.length}개에 예약을 한 건씩 만들었습니다.${result.posts.some(post => post.status === 'failed') ? ' 일부는 검수에서 막혀 보류됐습니다. 목록에서 문구를 고쳐 다시 저장하세요.' : ''}`)
     onDone(result.post.status === 'failed' ? '예약을 만들었지만 검수에서 막혀 발행이 보류됐습니다. 목록에서 문구를 고쳐 다시 저장하세요.' : '예약을 만들었습니다. 예약 시간에 발행됩니다.')
   })
   const toggle = id => setForm({ ...form, platforms: form.platforms.includes(id) ? form.platforms.filter(item => item !== id) : [...form.platforms, id] })
-  const ready = form.accountId && form.platforms.length && form.scheduledAt && (needsFile ? form.driveFileId : form.caption.trim())
+  const ready = form.accountId && (group || form.platforms.length) && form.scheduledAt && (needsFile ? form.driveFileId : form.caption.trim())
   return <section className="wc-card op-new" aria-label="새 예약 만들기">
     <div className="wc-card-head"><h2>새 예약 만들기</h2><span className="oi-spacer"/><button type="button" className="iw-button" onClick={onClose}>닫기</button></div>
     {!options ? <p className="iw-context op-pad" role={error ? 'alert' : undefined}>{error || '불러오는 중…'}</p> : !options.accounts.length ? <p className="iw-context op-pad" role="status">이 브랜드에 연결된 채널 계정이 없습니다. 채널 계정 탭에서 계정을 먼저 연결해주세요.</p> : <form className="op-editor op-pad" onSubmit={event => { event.preventDefault(); save() }}>
-      <label>발행 계정<select value={form.accountId} onChange={set('accountId')}>{options.accounts.map(item => <option key={item.id} value={item.id}>{item.name} ({PLATFORM[item.platform] || item.platform})</option>)}</select></label>
+      <label>발행 계정<select value={form.accountId} onChange={set('accountId')}>{options.accounts.map(item => <option key={item.id} value={item.id}>{item.name} ({PLATFORM[item.platform] || item.platform})</option>)}{options.groups?.length > 0 && <optgroup label="계정 그룹 (계정마다 한 건씩)">{options.groups.map(item => <option key={'g' + item.id} value={'g:' + item.id}>{item.name} · 계정 {item.accountIds.length}개</option>)}</optgroup>}</select></label>
+      {group && <label>계정 사이 간격 (분)<input type="number" min={0} max={1440} value={form.staggerMinutes} onChange={set('staggerMinutes')}/><small>그룹의 계정 {group.accountIds.length}개에 예약이 한 건씩 생기고, 두 번째 계정부터 이 간격만큼 늦게 발행됩니다. 같은 영상을 동시에 올리면 노출이 줄 수 있어 간격을 두는 편이 안전합니다. 각 예약은 그 계정의 플랫폼으로만 나갑니다.</small></label>}
       <label>콘텐츠 유형<select value={form.mediaType} onChange={event => setForm({ ...form, mediaType: event.target.value, driveFileId: '' })}>{options.mediaTypes.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-      <fieldset className="op-platforms"><legend>발행 플랫폼</legend>{options.platforms.map(id => <label key={id}><input type="checkbox" checked={form.platforms.includes(id)} onChange={() => toggle(id)}/>{PLATFORM[id] || id}</label>)}<small>이 브랜드에 계정이 연결된 플랫폼만 고를 수 있습니다.</small></fieldset>
+            {!group && <fieldset className="op-platforms"><legend>발행 플랫폼</legend>{options.platforms.map(id => <label key={id}><input type="checkbox" checked={form.platforms.includes(id)} onChange={() => toggle(id)}/>{PLATFORM[id] || id}</label>)}<small>이 브랜드에 계정이 연결된 플랫폼만 고를 수 있습니다.</small></fieldset>}
       {needsFile && <div className="op-files"><small>올릴 파일 (Google Drive)</small>
         {files === null ? <button type="button" className="iw-button" disabled={Boolean(busy)} onClick={loadFiles}>{busy === 'files' ? '불러오는 중…' : 'Drive 파일 불러오기'}</button> : shownFiles.length ? <select aria-label="Drive 파일" value={form.driveFileId} onChange={set('driveFileId')}><option value="">파일 선택</option>{shownFiles.map(file => <option key={file.id} value={file.id}>{file.name}</option>)}</select> : <p className="iw-context">이 유형에 맞는 파일이 없습니다. Drive에 올린 뒤 다시 불러오세요.</p>}
         {files !== null && <button type="button" className="iw-button" disabled={Boolean(busy)} onClick={loadFiles}>다시 불러오기</button>}

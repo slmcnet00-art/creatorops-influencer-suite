@@ -384,6 +384,21 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     const data = await remote(req, brandId, connection, 'account-wordpress', body)
     res.json({ data: { id: data?.id, name: String(data?.name || ''), active: data?.active === true } })
   }))
+  // Account groups: a named set of the brand's own channel accounts, used to schedule to several accounts at once.
+  app.get('/unified/accounts/groups', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'accounts/groups') })
+  }))
+  app.post('/unified/accounts/groups', route(async (req, res) => {
+    const { brandId, groupId, remove, name, accountIds } = req.body || {}
+    const connection = await connected(req, brandId, true)
+    const missing = '계정 그룹이나 계정을 찾을 수 없습니다. 목록을 새로고침해주세요.'
+    if (remove === true) return res.json({ data: await remote(req, brandId, connection, `accounts/groups/${threadId(groupId)}/delete`, {}, missing) })
+    if (!Array.isArray(accountIds) || !accountIds.length || accountIds.length > 50) throw fail(422, '그룹에 넣을 계정을 1개 이상 50개 이하로 골라주세요.')
+    const body = { name: text(name, 60).trim(), accountIds: accountIds.map(id => Number(threadId(id))) }
+    if (!body.name) throw fail(422, '그룹 이름을 입력해주세요.')
+    res.json({ data: await remote(req, brandId, connection, groupId == null ? 'accounts/groups' : `accounts/groups/${threadId(groupId)}/update`, body, missing) })
+  }))
   // Pausing, resuming or disconnecting a channel account. Disconnecting forgets its tokens on the ContentFlow side.
   for (const action of ['pause', 'resume', 'disconnect']) app.post('/unified/accounts/' + action, route(async (req, res) => {
     const { brandId, accountId } = req.body || {}
@@ -690,11 +705,12 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     res.json({ data: await remote(req, req.query.brandId, connection, 'posts/drive-files') })
   }))
   app.post('/unified/posts/create', route(async (req, res) => {
-    const { brandId, accountId, mediaType, platforms, title, caption, hashtags, driveFileId = '', driveFileName = '', scheduledAt, sourceItemId } = req.body || {}
+    const { brandId, accountId, mediaType, platforms, title, caption, hashtags, driveFileId = '', driveFileName = '', scheduledAt, sourceItemId, groupId, staggerMinutes = 0 } = req.body || {}
     if (!['short', 'video', 'image', 'carousel', 'article', 'text'].includes(mediaType)) throw fail(422, '콘텐츠 유형을 확인해주세요.')
-    if (!Array.isArray(platforms) || !platforms.length || platforms.length > 7 || platforms.some(item => !['instagram', 'youtube', 'tiktok', 'facebook', 'threads', 'twitter', 'wordpress'].includes(item))) throw fail(422, '발행 플랫폼을 골라주세요.')
+    if (groupId != null && (!Number.isInteger(staggerMinutes) || staggerMinutes < 0 || staggerMinutes > 1440)) throw fail(422, '계정 사이 간격은 0분에서 1440분 사이로 정해주세요.')
+    if (groupId == null && (!Array.isArray(platforms) || !platforms.length || platforms.length > 7 || platforms.some(item => !['instagram', 'youtube', 'tiktok', 'facebook', 'threads', 'twitter', 'wordpress'].includes(item)))) throw fail(422, '발행 플랫폼을 골라주세요.')
     if (typeof scheduledAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(scheduledAt)) throw fail(422, '예약 시간을 정해주세요.')
-    const body = { accountId: Number(threadId(accountId)), mediaType, platforms, title: text(title, 300), caption: text(caption, 5000), hashtags: text(hashtags, 2000), driveFileId: text(driveFileId, 200), driveFileName: text(driveFileName, 300), scheduledAt, ...(sourceItemId == null ? {} : { sourceItemId: Number(threadId(sourceItemId)) }) }
+    const body = { ...(groupId != null ? { groupId: Number(threadId(groupId)), staggerMinutes } : { accountId: Number(threadId(accountId)), platforms }), mediaType, title: text(title, 300), caption: text(caption, 5000), hashtags: text(hashtags, 2000), driveFileId: text(driveFileId, 200), driveFileName: text(driveFileName, 300), scheduledAt, ...(sourceItemId == null ? {} : { sourceItemId: Number(threadId(sourceItemId)) }) }
     const connection = await connected(req, brandId, true)
     res.json({ data: await remote(req, brandId, connection, 'posts/create', body, '발행 계정이나 원본 초안을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
   }))

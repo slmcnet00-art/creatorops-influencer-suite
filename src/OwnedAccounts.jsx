@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { ExternalLink } from 'lucide-react'
+import OwnedAccountGroups from './OwnedAccountGroups.jsx'
 
 const PLATFORM = { instagram: 'Instagram', youtube: 'YouTube', tiktok: 'TikTok', facebook: 'Facebook', threads: 'Threads', twitter: 'X', wordpress: 'WordPress', naver_blog: '네이버 블로그', meta_ad: 'Meta 광고' }
 const FEATURE_TONE = { granted: 'ok', missing: 'warn', expired: 'danger', inactive: 'danger', unknown: '' }
@@ -77,5 +78,6 @@ export default function OwnedAccounts({ brandId, canWrite, request }) {
         </div></td></tr>}
       </Fragment> })}
     </tbody></table>{!data && !error && <div className="iw-empty"><p>불러오는 중…</p></div>}{data && !data.accounts.length && <div className="iw-empty"><h3>연결된 계정이 없습니다</h3><p>계정을 연결해야 예약·발행과 댓글·DM을 쓸 수 있습니다.</p></div>}</div>
+    <OwnedAccountGroups brandId={brandId} canWrite={canWrite} request={request} accounts={(connect?.accounts || []).map(item => ({ id: item.id, name: item.name, platform: item.platform }))} reload={tick}/>
   </section>
 }

@@ -336,3 +336,5 @@
 .od-claims{margin:8px 0;padding:8px 10px;border:1px solid #f1d9a6;border-radius:8px;background:#fff8e8;color:#7a4b00;font-size:13px}
 
 .os-ai{margin:0 0 4px;border:1px solid #dce3ef;border-radius:10px;background:#f7f9fd;display:grid;gap:8px}.os-ai legend{padding:0 6px;font-weight:700;font-size:13px}.os-ai label{display:grid;gap:4px;font-size:13px}
+
+.oag{margin-top:20px;display:grid;gap:8px}.oag-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}.oag-list li{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 12px;border:1px solid #dce3ef;border-radius:10px;background:#fff}.oag-list li>div{display:grid;gap:2px;min-width:0}.oag-list small{color:#53647e}.oag-form{padding:12px;border:1px solid #dce3ef;border-radius:10px;background:#f7f9fd}
