@@ -284,6 +284,7 @@ footer{padding:36px 0;font-size:14px;color:var(--mute);border-top:1px solid var(
 @media(max-width:760px){.rv{grid-template-columns:1fr;gap:30px}.rv blockquote:nth-child(n){grid-column:auto}.rv blockquote{padding:18px 20px;margin-right:24px!important}.rv blockquote:nth-child(even){margin:0 0 0 24px!important}#reviews .rv-main{padding:22px;margin-bottom:34px}}
 .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 @media(max-width:560px){#event2 .ev-clock.big{font-size:16px}#event2 .ev-clock.big b{font-size:19px;padding:3px 8px}}
+.ev-clock[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -299,8 +300,8 @@ footer{padding:36px 0;font-size:14px;color:var(--mute);border-top:1px solid var(
   <a class="btn" href="#consult">무료 진단 신청</a>
 </div></nav>
 <a class="event" id="event" href="#consult" hidden>
-  <span class="ev-tag" data-ev="tag">12월 오픈 특가</span>
-  <span class="ev-text"><span data-ev="until">12월 31일까지</span> 신청하면 채널 기획컨설팅 <b data-ev="price">50만원</b></span>
+  <span class="ev-tag" data-ev="tag">12월 한정</span>
+  <span class="ev-text"><span data-ev="until">12월 31일까지</span> 신청하면 기획 전략분석 <b data-ev="off">50% 할인</b></span>
   <span class="ev-clock" role="timer" aria-label="이벤트 종료까지 남은 시간"><b data-cd="d">0</b>일 <b data-cd="h">00</b>시간 <b data-cd="m">00</b>분 <b data-cd="s">00</b>초</span>
   <span class="ev-go">신청하기 →</span>
 </a>
@@ -466,7 +467,7 @@ footer{padding:36px 0;font-size:14px;color:var(--mute);border-top:1px solid var(
 
 <section id="consult" class="yellow"><div class="wrap">
   <div class="ev-box" id="event2" hidden>
-    <p><b data-ev="tag">12월 오픈 특가</b> · <span data-ev="until">12월 31일까지</span> 신청하시면 채널 기획컨설팅 <b data-ev="price">50만원</b>. <span data-ev="next">1월에는 60만원, 2월부터 70만원입니다.</span></p>
+    <p><b data-ev="tag">12월 한정</b> · <span data-ev="until">12월 31일까지</span> 신청하시면 기획 전략분석 <b data-ev="off">50% 할인</b></p>
     <p class="ev-clock big" role="timer" aria-label="이벤트 종료까지 남은 시간"><b data-cd="d">0</b>일 <b data-cd="h">00</b>시간 <b data-cd="m">00</b>분 <b data-cd="s">00</b>초 남음</p>
   </div>
   <div class="head">
@@ -531,7 +532,7 @@ footer{padding:36px 0;font-size:14px;color:var(--mute);border-top:1px solid var(
   <div class="head"><p class="tc">자주 묻는 질문</p><h2>신청 전에 많이 묻는 것</h2></div>
   <details open><summary>촬영과 편집도 맡길 수 있나요?</summary><p>네, 촬영과 편집까지 모두 합니다. 한 편씩 맡기는 단건 제작과 매달 맡기는 운영대행이 있습니다. 다만 기획 없이 제작부터 시작하지는 않습니다. 방향이 정해져야 만든 영상이 성과로 이어지기 때문에, 기획컨설팅을 먼저 진행한 뒤 제작으로 넘어갑니다.</p></details>
   <details><summary>컨설팅만 받고 제작은 직접 해도 되나요?</summary><p>됩니다. 기획서에 컷 구성과 썸네일 문구까지 들어 있어 내부 인력으로 바로 만들 수 있습니다. 제작을 맡기는 것은 선택입니다.</p></details>
-  <details><summary>비용은 얼마인가요?</summary><p>채널 기획컨설팅은 지금 신청하시면 <b data-ev="price">50만원</b>입니다. <span data-ev="next">1월에는 60만원, 2월부터 70만원입니다.</span> 채널이 여러 개이거나 촬영·편집까지 맡기실 때는 무료 진단 통화에서 범위를 확인한 뒤 따로 견적을 드립니다.</p></details>
+  <details><summary>비용은 얼마인가요?</summary><p>채널 수와 분석 범위에 따라 달라집니다. 무료 진단 통화에서 범위를 확인한 뒤 견적을 드립니다.</p></details>
   <details><summary>이미 영상을 올리고 있는데 처음부터 다시 해야 하나요?</summary><p>아닙니다. 올린 영상 중 반응이 있었던 것을 먼저 분석하고, 살릴 것과 바꿀 것을 나눕니다.</p></details>
   <details><summary>얼굴이 나오지 않아도 되나요?</summary><p>됩니다. 내레이션과 자료 화면으로 만드는 비촬영형 채널을 여러 개 운영했습니다. 촬영형과 비촬영형 중 무엇이 맞는지도 컨설팅에서 정합니다.</p></details>
   <details><summary>조회수를 보장하나요?</summary><p>특정 조회수를 약속하지는 않습니다. 대신 왜 이 주제와 구성을 골랐는지 근거를 기획서에 적어 드립니다.</p></details>
@@ -616,15 +617,16 @@ function start(saved) {
   render()
 }
 // 이벤트 종료 시각은 고정값이다. 지나면 띠와 안내가 사라지고 다시 시작되지 않는다.
-// 순서대로 적용되고 마지막이 끝나면 특가 안내는 사라지고 REGULAR 가격만 남는다. 바꿀 때는 Code.gs의 EVENTS도 함께 바꾼다.
+// 순서대로 적용되고 마지막이 끝나면 카운트다운은 사라지고 REGULAR 할인만 남는다. 바꿀 때는 Code.gs의 EVENTS도 함께 바꾼다.
 const EVENTS = [
-  { end: Date.parse('2027-01-01T00:00:00+09:00'), tag: '12월 오픈 특가', until: '12월 31일까지', price: '50만원', next: '1월에는 60만원, 2월부터 70만원입니다.' },
-  { end: Date.parse('2027-02-01T00:00:00+09:00'), tag: '1월 특가', until: '1월 31일까지', price: '60만원', next: '2월부터 70만원입니다.' },
+  { end: Date.parse('2027-01-01T00:00:00+09:00'), tag: '12월 한정', until: '12월 31일까지', off: '50% 할인' },
+  { end: Date.parse('2027-02-01T00:00:00+09:00'), tag: '1월 한정', until: '1월 31일까지', off: '40% 할인' },
 ]
-const REGULAR = { price: '70만원', next: '' }
+const REGULAR = { tag: '할인 중', until: '지금', off: '30% 할인' }
 function tick() {
   const now = Date.now(), ev = EVENTS.find(e => now < e.end), on = Boolean(ev), show = ev || REGULAR
-  for (const id of ['event', 'event2']) { const el = document.getElementById(id); if (el) el.hidden = !on }
+  for (const id of ['event', 'event2']) { const el = document.getElementById(id); if (el) el.hidden = false }
+  for (const el of document.querySelectorAll('.ev-clock')) el.hidden = !on
   for (const el of document.querySelectorAll('[data-ev]')) { const text = show[el.dataset.ev]; if (text !== undefined && el.textContent !== text) el.textContent = text }
   if (!on) return
   const t = Math.floor((ev.end - now) / 1000), v = { d: Math.floor(t / 86400), h: Math.floor(t % 86400 / 3600), m: Math.floor(t % 3600 / 60), s: t % 60 }
