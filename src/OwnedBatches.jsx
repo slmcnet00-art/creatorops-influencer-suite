@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { GenerationJobs } from './OwnedGeneration.jsx'
+import { FormatSelect } from './OwnedFormats.jsx'
+import { useFormats } from './useFormats.js'
 import { BatchLocalize, BatchSchedule } from './OwnedBatchExtras.jsx'
 
 const TYPE = { shortform: '숏폼', image: '이미지·카드뉴스', article: '글' }
 const LEVEL = { green: ['ok', '발행 가능'], yellow: ['warn', '확인 필요'], red: ['danger', '보류'], pending: ['type', '검수 전'] }
 const ITEM = { draft_planned: ['type', '계획됨'], draft_approved: ['ok', '승인'], draft_hold: ['warn', '보류'] }
-const blank = () => ({ type: 'shortform', subject: '', goal: '', schedule: '', instructions: '' })
+const blank = () => ({ type: 'shortform', subject: '', goal: '', schedule: '', instructions: '', formatId: null })
 const counts = batch => Object.entries(batch.typeCounts).map(([key, value]) => `${TYPE[key] || key} ${value}`).join(' · ') || '미확인'
 
 function Detail({ id, brandId, canWrite, request, onChanged }) {
@@ -45,6 +47,7 @@ function Detail({ id, brandId, canWrite, request, onChanged }) {
 
 // Batch production: plan several pieces at once, then fill each with a draft and its check.
 export function OwnedBatches({ brandId, canWrite, request }) {
+  const formats = useFormats(brandId, request)
   const [data, setData] = useState(null), [error, setError] = useState(''), [tick, setTick] = useState(0), [openId, setOpenId] = useState(null), [notice, setNotice] = useState('')
   const [form, setForm] = useState(null), [busy, setBusy] = useState(false), [saveError, setSaveError] = useState('')
   useEffect(() => {
@@ -56,7 +59,7 @@ export function OwnedBatches({ brandId, canWrite, request }) {
   }, [brandId, request, tick])
   const setRow = (index, key) => event => setForm({ ...form, rows: form.rows.map((row, i) => i === index ? { ...row, [key]: event.target.value } : row) })
   const save = async event => { event.preventDefault(); if (busy) return; setBusy(true); setSaveError('')
-    try { const result = await request('batches', { brandId, title: form.title, rows: form.rows }); setForm(null); setNotice('배치를 저장했습니다.'); setOpenId(result.batch.id); setTick(value => value + 1) } catch (e) { setSaveError(e.message) } finally { setBusy(false) } }
+    try { const result = await request('batches', { brandId, title: form.title, rows: form.rows.map(({ formatId, ...row }) => row.type === 'shortform' && formatId ? { ...row, formatId } : row) }); setForm(null); setNotice('배치를 저장했습니다.'); setOpenId(result.batch.id); setTick(value => value + 1) } catch (e) { setSaveError(e.message) } finally { setBusy(false) } }
   return <section className="op" aria-label="대량 제작">
     <div className="oi-toolbar"><h3>대량 제작 {data ? `${data.batches.length}건` : ''}</h3><span className="oi-spacer"/>
       {canWrite && !form && data && <button type="button" className="iw-button iw-primary" onClick={() => { setForm({ title: '', rows: [blank()] }); setNotice(''); setSaveError('') }}>새 배치</button>}</div>
@@ -70,7 +73,8 @@ export function OwnedBatches({ brandId, canWrite, request }) {
           <label>소재<input value={row.subject} maxLength={200} required onChange={setRow(index, 'subject')}/></label>
           <label>목표<input value={row.goal} maxLength={300} onChange={setRow(index, 'goal')}/></label>
           <label>예약 슬롯<input value={row.schedule} maxLength={100} placeholder="예: 월 09:00" onChange={setRow(index, 'schedule')}/></label>
-          <label className="ob-wide">제작 지시<input value={row.instructions} maxLength={2000} onChange={setRow(index, 'instructions')}/></label>
+          {row.type === 'shortform' && formats.length > 0 && <label>영상 틀<FormatSelect formats={formats} value={row.formatId} onChange={formatId => setForm({ ...form, rows: form.rows.map((item, i) => i === index ? { ...item, formatId } : item) })}/></label>}
+          <label className={row.type === 'shortform' && formats.length > 0 ? 'ob-rest' : 'ob-wide'}>제작 지시<input value={row.instructions} maxLength={2000} onChange={setRow(index, 'instructions')}/></label>
           {form.rows.length > 1 && <button type="button" className="iw-button" onClick={() => setForm({ ...form, rows: form.rows.filter((_, i) => i !== index) })}>항목 삭제</button>}</fieldset>)}
         {saveError && <p role="alert" className="iw-alert">{saveError}</p>}
         <div className="iw-actions"><button type="button" className="iw-button" disabled={form.rows.length >= 30} onClick={() => setForm({ ...form, rows: [...form.rows, blank()] })}>항목 추가 ({form.rows.length}/30)</button><button type="submit" className="iw-button iw-primary" disabled={busy || form.rows.some(row => !row.subject.trim())}>{busy ? '저장 중…' : '배치 저장'}</button></div>

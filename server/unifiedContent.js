@@ -46,12 +46,12 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     // the code to the member who connected it, so calls keep presenting that member's scope.
     return { id: data[0].id, connectedBy: data[0].metadata.actorId || req.workspaceUser.id, ...unseal(data[0].metadata.encryptedConnection, env) }
   }
-  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references|autoscan|accounts\/|batches|generation\/|avatars|keywords$|analyze$|account-(connect|wordpress)$|flow-steps$|metricool)/.test(path)) {
+  async function remote(req, brandId, connection, path, body, notFound, detail = /^(posts\/|guardian\/|flows\/|drafts\/|seo\/|strategies$|references|autoscan|accounts\/|batches|generation\/|avatars|keywords$|analyze$|account-(connect|wordpress)$|flow-steps$|metricool|formats|performance)/.test(path)) {
     const { code, connectedBy = req.workspaceUser.id } = connection
-    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^(drafts\/(shortform|image|article)|(references|batches)\/\d+\/(analyze|generate|localize)|metrics\/refresh|keywords|analyze|metricool\/\d+\/run)$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
+    const response = await fetchImpl(CONTENTFLOW_ORIGIN + '/unified/bridge/' + path, { method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(/^(drafts\/(shortform|image|article)|(references|batches)\/\d+\/(analyze|generate|localize)|metrics\/refresh|keywords|analyze|metricool\/\d+\/run|posts\/bulk\/(plan|create))$/.test(path) ? 150000 : 25000), redirect: 'error', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json', 'X-Workspace-Scope': connectionScope(workspaceId, brandId, connectedBy) }, ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!response.ok && notFound && response.status === 404) { await response.body?.cancel(); throw fail(404, notFound) }
     // A failed generation says why (no AI key, generation not allowed): pass that on instead of a generic message.
-    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$|batches\/\d+\/(generate|review|schedule|localize)$|generation\/|avatars|keywords$|analyze$|metricool)/.test(path) && body ? [403, 409, 422, 502] : /^(posts\/|autoscan\/save$|accounts\/|account-(connect|wordpress)$)/.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
+    if (!response.ok && detail && (/^(drafts\/|references\/\d+\/analyze$|batches\/\d+\/(generate|review|schedule|localize)$|generation\/|avatars|keywords$|analyze$|metricool)/.test(path) && body ? [403, 409, 422, 502] : /^(posts\/|autoscan\/save$|accounts\/|account-(connect|wordpress)$|formats|performance\/)/.test(path) && body ? [403, 409, 422] : [409, 422]).includes(response.status)) { const reason = (await response.json().catch(() => ({}))).detail; throw fail(response.status, typeof reason === 'string' && reason.length < 200 ? reason : '요청을 처리하지 못했습니다.') }
     if (!response.ok) { await response.body?.cancel(); throw fail([401, 403, 409, 422].includes(response.status) ? response.status : 502, response.status === 409 ? '기존 전달 버전과 내용이 다릅니다. 새 기획으로 저장한 뒤 전달해주세요.' : 'ContentFlow 연결·브랜드 권한을 확인해주세요. 기존 데이터는 변경하지 않았습니다.') }
     return response.json()
   }
@@ -534,6 +534,7 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
       if (!row || typeof row !== 'object' || !['shortform', 'image', 'article'].includes(row.type)) throw fail(422, '항목의 콘텐츠 유형을 확인해주세요.')
       const entry = { type: row.type, subject: text(row.subject, 200).trim(), goal: text(row.goal, 300), schedule: text(row.schedule, 100), instructions: text(row.instructions, 2000) }
       if (!entry.subject) throw fail(422, '항목마다 소재를 입력해주세요.')
+      if (row.formatId != null) entry.formatId = Number(threadId(row.formatId))
       return entry }) }
     const connection = await connected(req, brandId, true)
     res.json({ data: await remote(req, brandId, connection, 'batches', body) })
@@ -694,6 +695,68 @@ export function createUnifiedContent({ app, authenticate, getClient, workspaceId
     if (!list.length) throw fail(422, '확인할 키워드를 1개 이상 입력해주세요.')
     const connection = await connected(req, brandId, false)
     res.json({ data: await remote(req, brandId, connection, 'seo/naver-rank', { blogUrl: blogUrl.trim(), keywords: list }) })
+  }))
+  // Video formats: the brand's saved scene orders. A format can be put on a batch item, on a bulk upload row or on a published video.
+  const noFormat = '영상 틀을 찾을 수 없습니다. 목록을 새로고침해주세요.'
+  app.get('/unified/formats', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'formats') })
+  }))
+  app.post('/unified/formats', route(async (req, res) => {
+    const { brandId, formatId, archive, presets, name, summary, length, rules, steps } = req.body || {}
+    if (archive === true) { const id = threadId(formatId), connection = await connected(req, brandId, true); return res.json({ data: await remote(req, brandId, connection, `formats/${id}/archive`, {}, noFormat) }) }
+    if (presets !== undefined) {
+      if (!Array.isArray(presets) || !presets.length || presets.length > 20 || presets.some(key => typeof key !== 'string' || !/^[a-z-]{2,30}$/.test(key))) throw fail(422, '불러올 기본 틀을 확인해주세요.')
+      const connection = await connected(req, brandId, true)
+      return res.json({ data: await remote(req, brandId, connection, 'formats/presets', { keys: presets }) })
+    }
+    if (!Array.isArray(steps) || !steps.length || steps.length > 20 || steps.some(row => !row || typeof row !== 'object')) throw fail(422, '순서를 1~20개 입력해주세요.')
+    const body = { name: text(name, 80).trim(), summary: text(summary, 500), length: text(length, 60), rules: text(rules, 2000), steps: steps.map(row => ({ label: text(row.label, 60), line: text(row.line, 500) })) }
+    if (!body.name) throw fail(422, '틀 이름을 입력해주세요.')
+    const path = formatId == null ? 'formats' : `formats/${threadId(formatId)}/update`
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, path, body, noFormat) })
+  }))
+  // Per-video performance: what was measured for each published video, and which format it was made with.
+  app.get('/unified/performance', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'performance') })
+  }))
+  app.post('/unified/performance/tag', route(async (req, res) => {
+    const { brandId, postIds, formatId = null, topic } = req.body || {}
+    if (!Array.isArray(postIds) || !postIds.length || postIds.length > 100 || postIds.some(id => !Number.isInteger(id) || id < 1)) throw fail(422, '틀을 지정할 영상을 골라주세요.')
+    const body = { postIds, formatId: formatId === null ? null : Number(threadId(formatId)), ...(topic === undefined ? {} : { topic: text(topic, 200) }) }
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, 'performance/tag', body, '영상이나 틀을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+  }))
+  // Bulk upload: many finished videos from Drive, planned onto the brand's channels. Creating needs the key of the plan that was shown.
+  app.get('/unified/posts/bulk', route(async (req, res) => {
+    const connection = await connected(req, req.query.brandId, false)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'posts/bulk') })
+  }))
+  app.get('/unified/posts/bulk/files', route(async (req, res) => {
+    const folder = req.query.folder ?? ''
+    if (typeof folder !== 'string' || folder.length > 500) throw fail(422, 'Google Drive 폴더 주소를 확인해주세요.')
+    const connection = await connected(req, req.query.brandId, true)
+    res.json({ data: await remote(req, req.query.brandId, connection, 'posts/bulk/files?' + new URLSearchParams({ folder })) })
+  }))
+  for (const step of ['plan', 'create']) app.post('/unified/posts/bulk/' + step, route(async (req, res) => {
+    const { brandId, name, items, accountIds, groupId, mediaType, spread, startAt, perDay, minutesBetween, staggerMinutes, ai, ad, tiktok, key } = req.body || {}
+    if (!Array.isArray(items) || !items.length || items.length > 100 || items.some(item => !item || typeof item !== 'object')) throw fail(422, '올릴 영상을 1~100개 골라주세요.')
+    if (typeof startAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(startAt)) throw fail(422, '첫 영상이 올라갈 시간을 정해주세요.')
+    if (groupId == null && (!Array.isArray(accountIds) || !accountIds.length || accountIds.length > 50)) throw fail(422, '올릴 채널을 골라주세요.')
+    if ([perDay, minutesBetween, staggerMinutes].some(value => !Number.isInteger(value) || value < 0 || value > 1440)) throw fail(422, '하루 개수와 간격을 확인해주세요.')
+    if (!['short', 'video'].includes(mediaType) || !['split', 'all'].includes(spread) || !['none', 'own', 'paid'].includes(ad)) throw fail(422, '올리는 방법을 확인해주세요.')
+    const body = { items: items.map(item => ({ fileId: text(item.fileId, 200), fileName: text(item.fileName, 300), title: text(item.title, 300), caption: text(item.caption, 5000), hashtags: text(item.hashtags, 2000), topic: text(item.topic, 200), ...(item.formatId == null ? {} : { formatId: Number(threadId(item.formatId)) }) })),
+      ...(groupId == null ? { accountIds: accountIds.map(id => Number(threadId(id))) } : { groupId: Number(threadId(groupId)) }), mediaType, spread, startAt, perDay, minutesBetween, staggerMinutes, ai: ai === true, ad,
+      tiktok: { mode: tiktok?.mode === 'direct' ? 'direct' : 'draft', privacy: text(tiktok?.privacy, 40) }, ...(step === 'create' ? { name: text(name, 100), key: text(key, 64) } : {}) }
+    const connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, 'posts/bulk/' + step, body, '채널 계정이나 영상 틀을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
+  }))
+  app.post('/unified/posts/bulk/cancel', route(async (req, res) => {
+    const { brandId, recordId } = req.body || {}
+    const id = threadId(recordId), connection = await connected(req, brandId, true)
+    res.json({ data: await remote(req, brandId, connection, `posts/bulk/${id}/cancel`, {}, '대량 예약 기록을 찾을 수 없습니다. 목록을 새로고침해주세요.') })
   }))
   // What a new post can be made from, and the files of the brand's linked Drive.
   app.get('/unified/posts/options', route(async (req, res) => {

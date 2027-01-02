@@ -12,6 +12,9 @@ import { OwnedPosts, OwnedReview } from './OwnedPosts.jsx'
 import { OwnedDraftPanel } from './OwnedDraft.jsx'
 import { OwnedSeo } from './OwnedSeo.jsx'
 import { OwnedBatches } from './OwnedBatches.jsx'
+import { OwnedFormats } from './OwnedFormats.jsx'
+import { OwnedBulkUpload } from './OwnedBulkUpload.jsx'
+import { OwnedPerformance } from './OwnedPerformance.jsx'
 import { OwnedAvatars } from './OwnedAvatars.jsx'
 import { OwnedAutoScan } from './OwnedAutoScan.jsx'
 import { OwnedReferences } from './OwnedReferences.jsx'
@@ -26,7 +29,7 @@ import './integratedWorkspace.css'
 const api = import.meta.env.VITE_CREATOROPS_API_BASE_URL || ''
 const titles = { home: '콘텐츠 운영', plan: '콘텐츠 기획·전략', owned: '자체 제작', collaboration: '인플루언서 협업', references: '공유 레퍼런스', connection: '제작 브랜드 연결', brand: '브랜드·제품 정보' }
 // The owned screen keeps five everyday tabs; replies and the production tools sit one level down.
-const OWNED_SUB = { inbox: [['dm', 'DM'], ['comment', '댓글'], ['flows', '자동 응답 규칙']], tools: [['batch', '대량 제작'], ['avatar', '아바타'], ['lab', '레퍼런스 랩'], ['strategy', '채널 전략'], ['autoscan', '폴더 자동 스캔'], ['seo', '검색 순위']] }
+const OWNED_SUB = { posts: [['posts', '예약 목록'], ['bulk', '대량 올리기'], ['performance', '성과표']], inbox: [['dm', 'DM'], ['comment', '댓글'], ['flows', '자동 응답 규칙']], tools: [['formats', '영상 틀'], ['batch', '대량 제작'], ['avatar', '아바타'], ['lab', '레퍼런스 랩'], ['strategy', '채널 전략'], ['autoscan', '폴더 자동 스캔'], ['seo', '검색 순위']] }
 const subtitles = { owned: '확정한 기획에서 만든 숏폼·이미지·글의 진행 상황과 자체 채널 응대를 관리합니다.', collaboration: '발굴부터 업로드 확인까지 한 화면에서 이어집니다.', plan: '레퍼런스를 고르고 두 실행 영역이 함께 쓰는 기획을 만듭니다.' }
 // "업로드 마감 5월 28일 · D-12" from the campaign's saved date; nothing when no date is saved.
 function dueLabel(campaign) {
@@ -179,15 +182,18 @@ export default function IntegratedWorkspace({ brand, campaigns, campaign, canWri
       <SectionTabs label="자체 제작 화면" active={ownedGroup} onSelect={pickBoard} tabs={[
         { id: 'board', label: '제작 보드', icon: <LayoutGrid size={15} aria-hidden="true"/>, count: loading ? null : rowCount },
         { id: 'review', label: '검수', icon: <ShieldCheck size={15} aria-hidden="true"/>, count: waiting('review'), disabled: !remote?.connected },
-        { id: 'posts', label: '예약·발행', icon: <CalendarClock size={15} aria-hidden="true"/>, count: waiting('posts') },
+        { id: 'posts', label: '예약·발행·성과', icon: <CalendarClock size={15} aria-hidden="true"/>, count: waiting('posts') },
         { id: 'inbox', label: '댓글·DM', icon: <MessagesSquare size={15} aria-hidden="true"/>, count: waiting('comment') == null && waiting('dm') == null ? null : (waiting('comment') || 0) + (waiting('dm') || 0), disabled: !remote?.connected },
         { id: 'accounts', label: '채널 계정', icon: <Link2 size={15} aria-hidden="true"/>, disabled: !remote?.connected },
         { id: 'tools', label: '제작 도구', icon: <Wrench size={15} aria-hidden="true"/>, disabled: !remote?.connected },
       ]}/>
-      {OWNED_SUB[ownedGroup] && <div className="wc-subtabs" role="group" aria-label={ownedGroup === 'inbox' ? '댓글·DM 화면' : '제작 도구 화면'}>{OWNED_SUB[ownedGroup].map(([id, label]) => <button type="button" key={id} aria-pressed={boardView === id} onClick={() => pickBoard(id)}>{label}{['comment', 'dm'].includes(id) && waiting(id) != null && <span>{waiting(id)}</span>}</button>)}</div>}
+      {OWNED_SUB[ownedGroup] && (ownedGroup !== 'posts' || remote?.connected) && <div className="wc-subtabs" role="group" aria-label={{ inbox: '댓글·DM 화면', posts: '예약·발행·성과 화면' }[ownedGroup] || '제작 도구 화면'}>{OWNED_SUB[ownedGroup].map(([id, label]) => <button type="button" key={id} aria-pressed={boardView === id} onClick={() => pickBoard(id)}>{label}{['comment', 'dm'].includes(id) && waiting(id) != null && <span>{waiting(id)}</span>}</button>)}</div>}
       {remote?.connected && ['comment','dm'].includes(boardView) && <OwnedInbox key={boardView} brandId={brand.id} channel={boardView} canWrite={canWrite} request={request} onRules={() => { setBoardView('flows'); setNotice(''); setError('') }}/>}
       {remote?.connected && boardView === 'review' && <OwnedReview brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'posts' && <OwnedPosts brandId={brand.id} canWrite={canWrite} request={request}/>}
+      {remote?.connected && boardView === 'bulk' && <OwnedBulkUpload key={brand.id} brandId={brand.id} canWrite={canWrite} request={request} onAccounts={() => pickBoard('accounts')} onPosts={() => setBoardView('posts')}/>}
+      {remote?.connected && boardView === 'performance' && <OwnedPerformance key={brand.id} brandId={brand.id} canWrite={canWrite} request={request}/>}
+      {remote?.connected && boardView === 'formats' && <OwnedFormats key={brand.id} brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'flows' && <OwnedAutomations brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'batch' && <OwnedBatches brandId={brand.id} canWrite={canWrite} request={request}/>}
       {remote?.connected && boardView === 'avatar' && <OwnedAvatars brandId={brand.id} canWrite={canWrite} request={request}/>}

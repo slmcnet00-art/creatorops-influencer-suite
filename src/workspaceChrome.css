@@ -338,3 +338,26 @@
 .os-ai{margin:0 0 4px;border:1px solid #dce3ef;border-radius:10px;background:#f7f9fd;display:grid;gap:8px}.os-ai legend{padding:0 6px;font-weight:700;font-size:13px}.os-ai label{display:grid;gap:4px;font-size:13px}
 
 .oag{margin-top:20px;display:grid;gap:8px}.oag-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}.oag-list li{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 12px;border:1px solid #dce3ef;border-radius:10px;background:#fff}.oag-list li>div{display:grid;gap:2px;min-width:0}.oag-list small{color:#53647e}.oag-form{padding:12px;border:1px solid #dce3ef;border-radius:10px;background:#f7f9fd}
+/* 영상 틀 · 성과표 · 대량 올리기 */
+.ob-row .ob-rest{grid-column:2/-2}
+.of-steps,.of-list,.of-presets,.of-read{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.of-steps{counter-reset:step}.of-steps li{counter-increment:step;display:grid;grid-template-columns:24px 190px minmax(0,1fr) auto;gap:8px;align-items:start}
+.of-steps li::before{content:counter(step);font-weight:700;color:var(--wc-ink-3);padding-top:9px;text-align:right}
+.of-steps input,.of-steps textarea{width:100%}
+.of-presets{padding:6px 18px 16px;gap:0}.of-presets li{display:flex;align-items:center;gap:16px;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--wc-line)}.of-presets li:last-child{border-bottom:0}.of-presets small{display:block;color:var(--wc-ink-3);margin-top:2px}.of-presets button{flex:none}
+.of-list>li{padding:14px 18px}.of-head{display:flex;gap:16px;justify-content:space-between;align-items:flex-start}.of-head strong{font-size:14px}.of-head small{margin-left:8px;color:var(--wc-ink-3)}.of-head p{margin:4px 0 0;color:var(--wc-ink-2)}.of-head .iw-actions{flex:none;margin:0}
+.of-read{counter-reset:step;gap:0;margin-top:12px;border-top:1px solid var(--wc-line)}.of-read li{counter-increment:step;display:grid;grid-template-columns:200px minmax(0,1fr);gap:12px;padding:8px 0;border-bottom:1px solid var(--wc-line)}.of-read strong::before{content:counter(step) ". "}.of-read span{white-space:pre-wrap}
+.of-rules{margin-top:12px}.of-rules ul{margin:4px 0 0;padding-left:18px;color:var(--wc-ink-2)}
+.op-filterbar{gap:18px;margin:14px 0 8px;font-size:13px}.op-filterbar label{display:inline-flex;align-items:center;gap:6px}
+.op-perf td:nth-last-child(-n+6){font-variant-numeric:tabular-nums;white-space:nowrap}
+.op-warn{color:var(--wc-warn,#9A5B00)!important}.op-none{color:var(--wc-ink-3)}
+.obu-stack{display:grid;gap:14px}.obu-stack>*{min-width:0;margin:0}
+.obu-accounts,.obu-refused{list-style:none;margin:0;padding:0;display:grid;gap:8px}.obu-accounts{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.obu-accounts li{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--wc-line);border-radius:10px;padding:10px 12px}.obu-accounts label{display:flex;align-items:center;gap:10px}.obu-accounts small{display:block;color:var(--wc-ink-3)}
+.obu-refused small{display:block;color:var(--wc-ink-3)}
+.obu-folder{display:grid;gap:10px}.obu-folder>label,.obu-sheet>label,.obu-common label{display:grid;gap:5px;font-size:12px;font-weight:600;color:var(--wc-ink-2)}.obu-folder input,.obu-sheet textarea,.obu-common input,.obu-common textarea{width:100%}
+.obu-common{border:1px solid var(--wc-line);border-radius:10px;padding:12px;display:grid;grid-template-columns:2fr 1.4fr 1fr;gap:12px;align-items:start}.obu-common legend{padding:0 6px;font-weight:600;font-size:13px}
+.obu-sheet{display:grid;gap:8px;justify-items:start}.obu-sheet>label{width:100%}.obu-left{justify-content:flex-start}
+.obu-files{max-height:560px;overflow:auto}.obu-files table{min-width:1080px}.obu-files td{vertical-align:top}.obu-files td input:not([type=checkbox]),.obu-files td textarea,.obu-files td select{width:100%;min-width:110px}.obu-files td:nth-child(2){width:180px}.obu-name{overflow-wrap:anywhere}.obu-off td{color:var(--wc-ink-3)}
+.obu-plan{max-height:420px;overflow:auto}
+@media (max-width:900px){.ob-row .ob-rest{grid-column:auto}.of-steps li{grid-template-columns:20px minmax(0,1fr)}.of-steps li>textarea,.of-steps li>.iw-actions{grid-column:2}.of-head,.of-presets li{flex-direction:column;align-items:flex-start}.of-read li{grid-template-columns:1fr;gap:2px}.obu-common{grid-template-columns:1fr}}

@@ -4,11 +4,11 @@ const PLATFORM = { instagram: 'Instagram', youtube: 'YouTube', tiktok: 'TikTok',
 const fresh = platforms => ({ folderId: '', folderName: '', platforms: platforms.slice(0, 1), mediaType: 'reel', tone: '친근한', keywords: '', mode: 'queue', startAt: '', intervalDays: 1, dailyLimit: 1, skipWeekends: false })
 
 // Picks a Drive folder by walking down from the top of the brand's linked Drive.
-export function FolderPicker({ brandId, request, value, name, onPick, emptyText = '폴더를 고르지 않으면 Drive 전체를 봅니다' }) {
+export function FolderPicker({ brandId, request, value, name, onPick, title = '감시할 Drive 폴더', emptyText = '폴더를 고르지 않으면 Drive 전체를 봅니다' }) {
   const [trail, setTrail] = useState(null), [folders, setFolders] = useState([]), [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const load = async next => { if (busy) return; setBusy(true); setError('')
     try { const parent = next.at(-1)?.id || 'root'; const result = await request(`autoscan/folders?brandId=${encodeURIComponent(brandId)}&parentId=${encodeURIComponent(parent)}`); setFolders(result.folders); setTrail(next); if (result.error) setError(result.error) } catch (e) { setError(e.message) } finally { setBusy(false) } }
-  return <div className="op-files"><small>감시할 Drive 폴더</small>
+  return <div className="op-files"><small>{title}</small>
     <span>{value ? name || '선택한 폴더' : emptyText}</span>
     {trail === null ? <button type="button" className="iw-button" disabled={busy} onClick={() => load([])}>{busy ? '불러오는 중…' : '폴더 고르기'}</button> : <>
       <div className="oa-trail"><button type="button" className="iw-button" disabled={busy} onClick={() => load([])}>내 드라이브</button>{trail.map((item, index) => <button type="button" className="iw-button" key={item.id} disabled={busy} onClick={() => load(trail.slice(0, index + 1))}>{item.name}</button>)}</div>
